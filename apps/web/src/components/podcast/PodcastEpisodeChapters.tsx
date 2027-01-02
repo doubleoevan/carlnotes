@@ -1,5 +1,6 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { InspectionFindingThumbs } from "@carlnotes/core/components/InspectionFindingPopup"
 import { PodcastEpisodeChapterStatus } from "@carlnotes/core/components/PodcastEpisodeChapterStatus"
 import {
@@ -63,7 +64,7 @@ export function PodcastEpisodeChapters({
 			isExpanded={isExpanded}
 			chapterTopicFeed={chapterTopicFeed}
 			inspectionTopicId={
-				chapterTopicFeed.isRatable && chapterTopicFeed.topic.inspectionKind ? chapterTopicFeed.topic.id : undefined
+				chapterTopicFeed.isRatable && isInspectionTopic(chapterTopicFeed.topic) ? chapterTopicFeed.topic.id : undefined
 			}
 			List={ChapterList}
 			Row={PodcastEpisodeChapterRow}

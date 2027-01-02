@@ -126,6 +126,22 @@ test("the filter leaves a filtered finding for each Finding it removes, before i
 	expect(findingDelete?.values).toEqual(["b", "d"])
 })
 
+test("the Finding of a page that was not chosen is removed before the limit counts", async () => {
+	// two places, three chosen pages, and two pages that were not chosen. one of these two pages is exempt
+	spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue()
+	stubTopicFindings(2, [
+		toTopicFindingRow("unchosen", 0.9),
+		toTopicFindingRow("marked", 0.8, { isExempt: true }),
+		toTopicFindingRow("a", 0.7),
+		toTopicFindingRow("b", 0.6),
+		toTopicFindingRow("spare", 0.5),
+	])
+	const chosenPageUrls = new Set(["a", "b", "spare"].map((id) => `https://example.com/${id}`))
+	const { keptFindingUrls, filteredFindingCount } = await filterTopicFindings("topic-1", chosenPageUrls)
+	expect([...keptFindingUrls].map((url) => url.split("/").at(-1))).toEqual(["marked", "a", "b"])
+	expect(filteredFindingCount).toBe(2)
+})
+
 test("a Topic within its limit removes nothing and writes nothing", async () => {
 	// The existing Dashboard snapshots stay in place.
 	const rebuild = spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue()

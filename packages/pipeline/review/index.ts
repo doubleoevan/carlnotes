@@ -14,6 +14,7 @@ import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimi
 import { loadFilteredResourceIdsForContext } from "./filteredFindings"
 import { filterTopicFindings } from "./maxTopicFindings"
 import { isCarlNotesGeneratedContentUrl, isOwnTopicPageUrl } from "./ownTopicPages"
+import { loadReleasePageList, toListedPageUrls, toNextResources, toResourcesToReview } from "./releasePageList"
 import { loadResourceTopicMemories } from "./resourceTopicMemories"
 import { fetchAndScoreResources } from "./score"
 import { loadScoreExamplePages } from "./scoreExamplePages"
@@ -67,15 +68,21 @@ export async function reviewScan(
 	const topicScanContext = await buildTopicScanContext({ topicId, purpose: "review" })
 	const topicContextHash = toReviewContextHash(topicScanContext)
 
+	// on Open Source Releases code chose the pages and their order, so nothing else is reviewed and no bonus counts
+	const releasePageList = await loadReleasePageList({ topicId, discoveredResources, topicContextHash })
+	const personalSourceScoreBonuses = releasePageList ? new Map() : personalSourcesReview.personalSourceScoreBonuses
+
 	// select what this Scan has to review: never reviewed, reviewed against another context, or older content, a page
 	// filtered before that an open place takes, and never one of the topic's own pages that an earlier Finding holds
 	const resourcesToReview = (
-		await loadResourcesToReview({
-			topicId,
-			discoveredResources,
-			topicContextHash,
-			personalSourceScoreBonuses: personalSourcesReview.personalSourceScoreBonuses,
-		})
+		releasePageList
+			? toResourcesToReview(releasePageList)
+			: await loadResourcesToReview({
+					topicId,
+					discoveredResources,
+					topicContextHash,
+					personalSourceScoreBonuses,
+				})
 	)
 		.filter(
 			({ url: resourceUrl }) =>
@@ -83,7 +90,7 @@ export async function reviewScan(
 		)
 		.map((reviewResource) => ({
 			...reviewResource,
-			personalSourceScoreBonus: personalSourcesReview.personalSourceScoreBonuses.get(reviewResource.url) ?? 0,
+			personalSourceScoreBonus: personalSourceScoreBonuses.get(reviewResource.url) ?? 0,
 		}))
 	// existing durable Findings already considered these links against this exact context or an explicit down rating
 	const reviewUrls = new Set(resourcesToReview.map(({ url: resourceUrl }) => resourceUrl))
@@ -92,9 +99,13 @@ export async function reviewScan(
 		scanId: topicScan.id,
 		urls: [...personalSourcesReview.claimedUrls].filter((resourceUrl) => !reviewUrls.has(resourceUrl)),
 	})
+	// remember whether the review kept each page, for the filter at the end
+	const isPageKeptByUrl = new Map<string, boolean>()
+	const filterFindingsAfterReview = (): ReturnType<typeof filterTopicFindings> =>
+		filterTopicFindings(topicId, toListedPageUrls(releasePageList, isPageKeptByUrl))
 	if (resourcesToReview.length === 0) {
 		// filter anyway, so a lowered max topic findings takes effect even when a scan finds nothing new
-		const { filteredFindingCount } = await filterTopicFindings(topicId)
+		const { filteredFindingCount } = await filterFindingsAfterReview()
 		return { ...emptyReviewSummary(), addedOrFilteredFindingCount: filteredFindingCount }
 	}
 
@@ -130,15 +141,17 @@ export async function reviewScan(
 		topicContextHash,
 		resourceIds: resourceIdsToReview,
 	})
-	const gateExemptResourceIds = new Set([...priorityResourceIds, ...filteredResourceIds])
+	const gateExemptResourceIds = new Set(
+		releasePageList ? resourceIdsToReview : [...priorityResourceIds, ...filteredResourceIds],
+	)
 
 	// the running totals for this review. each stage below traces as its own span with what it spent
 	const reviewOutcome = emptyReviewOutcome()
-	if (personalSourcesReview.claimedUrls.size > 0) {
-		reviewOutcome.onResourceConsidered = async (resourceUrl, resourceOutcome) => {
-			if (personalSourcesReview.claimedUrls.has(resourceUrl)) {
-				await considerReviewLinks({ topicId, scanId: topicScan.id, urls: [resourceUrl], ...resourceOutcome })
-			}
+	reviewOutcome.onResourceConsidered = async (resourceUrl, resourceOutcome) => {
+		// the review gives a reason for a page that it drops
+		isPageKeptByUrl.set(resourceUrl, !resourceOutcome?.reviewReason)
+		if (personalSourcesReview.claimedUrls.has(resourceUrl)) {
+			await considerReviewLinks({ topicId, scanId: topicScan.id, urls: [resourceUrl], ...resourceOutcome })
 		}
 	}
 
@@ -177,24 +190,26 @@ export async function reviewScan(
 		(relevantResources) => ({ toReviewCount: resourcesToReview.length, relevantCount: relevantResources.length }),
 	)
 
-	// dedupe personal links first, followed by priority Resources and remaining similarity-ranked candidates
-	const resourcesBySimilarity = rankBySimilarity(relevantResources, priorityResourceIds)
-	const resourcesToScore = await traceStage(
-		"dedupe",
-		scanBudget,
-		() =>
-			dedupeResources({
-				topicId,
-				relevantResources: resourcesBySimilarity,
-				candidateIds: resourceIdsToReview,
-				reviewOutcome,
-				urlSourcePageIds,
-			}),
-		(deduplicatedResources) => ({
-			relevantCount: relevantResources.length,
-			toScoreCount: deduplicatedResources.length,
-		}),
-	)
+	// dedupe personal links first, followed by priority Resources and remaining similarity-ranked candidates. the pages
+	// of Open Source Releases are in their order already, and no two of them are about the same release
+	const resourcesToScore = releasePageList
+		? relevantResources.map(({ resource }) => resource)
+		: await traceStage(
+				"dedupe",
+				scanBudget,
+				() =>
+					dedupeResources({
+						topicId,
+						relevantResources: rankBySimilarity(relevantResources, priorityResourceIds),
+						candidateIds: resourceIdsToReview,
+						reviewOutcome,
+						urlSourcePageIds,
+					}),
+				(deduplicatedResources) => ({
+					relevantCount: relevantResources.length,
+					toScoreCount: deduplicatedResources.length,
+				}),
+			)
 
 	// collect custom Source URLs so each Finding can receive the strongest applicable bonus
 	const customSourceUrls = new Set(
@@ -207,8 +222,15 @@ export async function reviewScan(
 	let resourceOffset = 0
 	while (resourceOffset < resourcesToScore.length && canScoreResource(scanBudget, stopSignal)) {
 		const remainingResourceCount = scanBudget.maxScoredResources - scoredResourcesCount(scanBudget)
-		const resourceBatch = resourcesToScore.slice(resourceOffset, resourceOffset + remainingResourceCount)
+
+		// on Open Source Releases a page waits until a place is free for it
+		const waitingResources = resourcesToScore.slice(resourceOffset)
+		const nextResources = toNextResources({ releasePageList, waitingResources, isPageKeptByUrl })
+		const resourceBatch = nextResources.slice(0, remainingResourceCount)
 		resourceOffset += resourceBatch.length
+		if (resourceBatch.length === 0) {
+			break
+		}
 		// share one read across concurrent scorers and skip batches where every fetch failed
 		let pageTextTopicMemoryCount = 0
 		let batchTopicMemories: ReturnType<typeof loadResourceTopicMemories> | undefined
@@ -269,7 +291,7 @@ export async function reviewScan(
 
 	// count this scan's new findings, then keep only the topic's top maxTopicFindings
 	const newFindingCount = reviewOutcome.keptFindings.filter((topicFinding) => topicFinding.isNew).length
-	const { keptFindingUrls, filteredFindingCount } = await filterTopicFindings(topicId)
+	const { keptFindingUrls, filteredFindingCount } = await filterFindingsAfterReview()
 	reviewOutcome.keptFindings = reviewOutcome.keptFindings.filter((topicFinding) =>
 		keptFindingUrls.has(topicFinding.url),
 	)

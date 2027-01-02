@@ -7,7 +7,7 @@ import type { ScanCalendarElements } from "@carlnotes/core/components/ScanCalend
 import type { ScanCalendarScheduleElements } from "@carlnotes/core/components/ScanCalendarScheduleCard"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { CalendarDays, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react"
-import { type ComponentProps, useId, useState } from "react"
+import { type ComponentProps, useState } from "react"
 import { LabeledSwitch } from "@/components/common/LabeledSwitch"
 import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
@@ -160,27 +160,15 @@ function ScanCalendarTopicRow({ topic, titleAside, action }: ComponentProps<Scan
 			<div className="flex min-w-0 items-center gap-3">
 				<div className="flex min-w-0 flex-1 items-center gap-0.5">
 					<ResultTitleLink path={path} title={topic.name} />
-					<TopicNotePopover
-						topicId={topic.id}
-						inspectionKind={topic.inspectionKind}
-						isOpen={isNoteOpen}
-						onOpenChange={setIsNoteOpen}
-					/>
+					<TopicNotePopover topicId={topic.id} rowTopic={topic} isOpen={isNoteOpen} onOpenChange={setIsNoteOpen} />
 				</div>
 				{titleAside}
 			</div>
 			<div className="flex items-center gap-3">
 				<div className={cn(ROW_METADATA_LINE_CLASS, "min-w-0 flex-1")}>
-					<TopicImageLink
-						packageSkill={topic.packageSkill}
-						image={topic.image}
-						size="thumbnail"
-						name={topic.name}
-						path={path}
-					/>
+					<TopicImageLink topic={topic} image={topic.image} size="thumbnail" name={topic.name} path={path} />
 					<TopicSearchResultDetails
-						packageSkill={topic.packageSkill}
-						inspectionKind={topic.inspectionKind}
+						topic={topic}
 						viewerCount={topic.viewerCount}
 						subscriberCount={topic.subscriberCount}
 						latestPodcastEpisode={topic.latestPodcastEpisode}

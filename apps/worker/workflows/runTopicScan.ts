@@ -4,6 +4,7 @@ import { PODCAST_EPISODE_TASK_QUEUE, toPodcastEpisodeWorkflowId } from "@carlnot
 import { isWorkflowAlreadyStarted, toWorkflowFailureReason } from "@carlnotes/contracts/scanFailure"
 import { SKILL_EXTRACTION_TASK_QUEUE, toSkillExtractionWorkflowId } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
+import { EXPLAINER_TOPIC_POST_WORKFLOW, TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import type { ScanTrigger } from "@carlnotes/pipeline/scanWorkflowClient"
 // the attempt counts the retry policies that the temporal activities read
@@ -28,6 +29,8 @@ import {
 	proxyActivities,
 	startChild,
 } from "@temporalio/workflow"
+// the workflow that publishes the explainer Topic Post
+import type { publishExplainerTopicPostWorkflow } from "./publishTopicPost"
 // the workflow that records a succeeded Scan's Podcast Episode
 import { recordPodcastEpisodeWorkflow } from "./recordPodcastEpisode"
 import type * as scanActivities from "./runTopicScanActivities"
@@ -99,6 +102,7 @@ export async function runTopicScanWorkflow(
 	try {
 		const ingestResult = await ingestForScan(scanId, topicId)
 		spentBudget = ingestResult.budget
+		await startExplainerTopicPost(topicId, ingestResult)
 
 		const reviewResult = await reviewForScan(scanId, topicId, ownerId, ingestResult, ingestResult.budget)
 		spentBudget = reviewResult.budget
@@ -164,6 +168,30 @@ export async function runTopicScanWorkflow(
 		// end the email's wait if the podcast episode recording never started
 		if (!isPodcastEpisodeRecordingStarted) {
 			await signalPodcastEpisodeOutlineSettled(scanId)
+		}
+	}
+}
+
+// start the workflow of a due explainer Topic Post, as a child that outlives this workflow.
+// a Scan that replays from before the patch starts none, and after a failed start the Topic's next Scan tries again
+async function startExplainerTopicPost(
+	topicId: string,
+	{ isExplainerTopicPostDue }: scanActivities.IngestStageResult,
+): Promise<void> {
+	if (!isExplainerTopicPostDue || !patched("explainer-topic-post")) {
+		return
+	}
+	try {
+		await startChild<typeof publishExplainerTopicPostWorkflow>(EXPLAINER_TOPIC_POST_WORKFLOW, {
+			workflowId: `explainer-topic-post-${topicId}`,
+			taskQueue: TOPIC_POST_TASK_QUEUE,
+			parentClosePolicy: ParentClosePolicy.ABANDON,
+			args: [topicId],
+		})
+	} catch (error) {
+		// log a failed start, unless an earlier child still works on this Topic
+		if (!isWorkflowAlreadyStarted(error)) {
+			log.warn("could not start the explainer topic post", { topicId })
 		}
 	}
 }

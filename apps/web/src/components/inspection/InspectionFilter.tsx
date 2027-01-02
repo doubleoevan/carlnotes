@@ -12,15 +12,13 @@ import {
 	Check,
 	ChevronDown,
 	Clock,
-	Coffee,
-	CpuAi,
 	type LucideIcon,
 	PawPrint,
 	SlidersHorizontal,
 } from "lucide-react"
-import { InspectionIcon } from "@/components/inspection/inspectionIcon"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { SELECT_TRIGGER_CLASS } from "@/components/primitives/select"
+import { TOPIC_KIND_ICONS } from "@/components/topic/topicKindIcons"
 import { MENU_OPTION_CLASS, MENU_OPTION_SELECTED_CLASS, PLAIN_PAGE_SELECT_CLASS } from "@/lib/styleClasses"
 /** Shared inspection choices in the platform's popover. */
 export function InspectionFilter(props: InspectionFilterProps) {
@@ -85,10 +83,8 @@ const FILTER_CHOICE_ICONS: Record<Exclude<FilterChoiceIcon, "🚀">, LucideIcon>
 	clock: Clock,
 	calendarDays: CalendarDays,
 	calendarClock: CalendarClock,
-	brews: Coffee,
-	inspection: InspectionIcon,
-	skill: CpuAi,
 	followed: PawPrint,
+	...TOPIC_KIND_ICONS,
 }
 
 // a choice's icon, or its emoji

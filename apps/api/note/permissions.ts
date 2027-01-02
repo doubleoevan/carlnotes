@@ -1,6 +1,7 @@
 // the access checks for notes, decided per visibility from the page access loaded once per request
 import type { noteVisibilities } from "@carlnotes/contracts/enums"
 import type { NotePageLink } from "@carlnotes/contracts/seo"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { toUnreportedFilter } from "@carlnotes/db/contentFilters"
 import { notes } from "@carlnotes/db/schema/notes"
@@ -17,7 +18,7 @@ type PageTeam = Pick<typeof teams.$inferSelect, "id" | "isPublic" | "name">
 
 // the note's page: the topic page or the team page it lives on
 export type NotePage =
-	| { kind: "topic"; topic: NamedTopic & { packageSkill?: typeof topics.$inferSelect.packageSkill } }
+	| { kind: "topic"; topic: NamedTopic & Partial<Pick<typeof topics.$inferSelect, "inspectionKind">> }
 	| { kind: "team"; team: PageTeam }
 
 // what the visibility checks read about one page
@@ -28,7 +29,8 @@ export type PageAccess = {
 	isHoldingTeamMember: boolean
 	// whether the user owns the page. a team page has no owner
 	isPageOwner: boolean
-	// whether the user is an admin, who reads and deletes every note whatever its visibility
+	// whether the user is an admin, who reads and deletes every note whatever its visibility. an admin who can't open an
+	// inspection has no right to its notes
 	isAdmin: boolean
 }
 
@@ -49,7 +51,7 @@ export async function loadPageAccess(userId: string | null, page: NotePage): Pro
 			canSeePage: isPageVisible,
 			isHoldingTeamMember: holdingMemberTopicIds.has(page.topic.id),
 			isPageOwner: userId !== null && page.topic.ownerId === userId,
-			isAdmin,
+			isAdmin: isAdmin && (isPageVisible || !isInspectionTopic(page.topic)),
 		}
 	}
 
@@ -104,7 +106,8 @@ export function canSeeNote(
 }
 
 /**
- * Whether the user may write the note's content or comments. Reading plus the visibility's write rule.
+ * Whether the user may write the note's content or comments. Reading plus the visibility's write rule. The admin role
+ * reads every note and writes none by itself.
  */
 export function canEditNote(
 	userId: string | null,
@@ -112,7 +115,7 @@ export function canEditNote(
 	access: PageAccess,
 ): boolean {
 	// writing starts from reading, and a signed-out visitor never writes
-	if (!userId || !canSeeNote(userId, note, access)) {
+	if (!userId || !canSeeNote(userId, note, { ...access, isAdmin: false })) {
 		return false
 	}
 	// public tightens to the page owner and holding-team members. private and team read and write alike
@@ -195,11 +198,11 @@ async function loadNotePage(note: Pick<NoteRow, "topicId" | "teamId">): Promise<
 }
 
 /**
- * Loads a topic as a note page: the gate fields plus the name.
+ * Loads a topic as a note page: the gate fields, the name, and the inspection kind, which names the topic's notes.
  */
 export async function loadTopicPage(topicId: string): Promise<NotePage | null> {
 	const [topic] = await db
-		.select({ ...namedTopicColumns, packageSkill: topics.packageSkill })
+		.select({ ...namedTopicColumns, inspectionKind: topics.inspectionKind })
 		.from(topics)
 		.where(eq(topics.id, topicId))
 	return topic ? { kind: "topic", topic } : null

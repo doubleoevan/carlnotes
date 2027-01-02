@@ -3,6 +3,7 @@
 // title is a button
 
 import type { ScanCalendarEntry as ScanCalendarEntryRow, ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { cn } from "@carlnotes/nightshift/classNames"
 import {
 	type CalendarEntryVariant,
@@ -47,12 +48,12 @@ export function ScanCalendarEntry({
 	const authorLabel = scheduleChange?.author
 		? `, ${toScheduleChangeAuthorLabel(scheduleChange.kind, scheduleChange.author.username)}`
 		: ""
-	const title = topic.packageSkill ? `Skill · ${topic.name}` : topic.name
-	const label = `${title}, ${toScanCalendarEntryStateLabel(entry, Boolean(topic.packageSkill))}${authorLabel}`
+	const title = toTopicKindDefinition(topic).titlePrefix + topic.name
+	const label = `${title}, ${toScanCalendarEntryStateLabel(entry, topic)}${authorLabel}`
 	return (
 		<Box className={cn(calendarEntryBoxVariants({ variant, isFailed, isMuted, isImageOnly }))} label={label}>
 			<TopicImage
-				packageSkill={topic.packageSkill}
+				topic={topic}
 				image={topic.image}
 				size="thumbnail"
 				name={topic.name}

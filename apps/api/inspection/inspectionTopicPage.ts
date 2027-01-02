@@ -10,6 +10,7 @@ import {
 	canStartInspectionsOnPush,
 	inspectionOwnerFrequency,
 } from "@carlnotes/contracts/plans"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -55,7 +56,7 @@ export async function loadInspectionTopicPageFields(
 	userId: string | null,
 	topic: typeof topics.$inferSelect,
 ): Promise<InspectionTopicPageFields> {
-	if (topic.inspectionKind === null) {
+	if (!isInspectionTopic(topic)) {
 		return { inspectionKind: null, inspectionRepository: null }
 	}
 

@@ -1,9 +1,9 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import type { TopicPageResult } from "@carlnotes/client/topicPageResult"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { useQuery } from "@tanstack/react-query"
-import { isInspectionTopic } from "../lib/inspectionTopicPage"
 
 export const TOPIC_NOTE_UNAVAILABLE_TEXT = "Carl couldn't open this topic's note."
 

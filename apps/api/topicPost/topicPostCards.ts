@@ -9,6 +9,7 @@ import { toTopicPostImageUrls } from "@carlnotes/contracts/topicImages"
 import type { TopicPostCard, TopicPostCardsPage } from "@carlnotes/contracts/topicPosts"
 // the tables the cards join, and the author's identity and the reactions each card shows
 import { type DbHandle, db } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -253,8 +254,10 @@ export async function loadTopicPageTopicPosts(
 
 /**
  * Loads one zero-based page of the published Topic Posts that match the filter in profile order, with where the page
- * sits and how many of the whole list are featured. A page past the end is the last page.
+ * sits and how many of the whole list are featured. A page past the end is the last page. Explainer Topic Posts
+ * are left out.
  */
 export async function loadProfileOrderTopicPostPage(filter: SQL | undefined, page: number): Promise<TopicPostPageRows> {
-	return loadClampedTopicPostPage(and(isNotNull(topicPosts.publishedAt), filter), PROFILE_TOPIC_POST_ORDER, page)
+	const isListedTopicPost = and(isNotNull(topicPosts.publishedAt), isNotExplainerTopicPost, filter)
+	return loadClampedTopicPostPage(isListedTopicPost, PROFILE_TOPIC_POST_ORDER, page)
 }

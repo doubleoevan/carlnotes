@@ -17,13 +17,14 @@ import {
 	type SQLWrapper,
 	sql,
 } from "drizzle-orm"
-import { db } from "./index"
+import { type DbHandle, db } from "./index"
 import { toClosedRepositoryFilter } from "./inspectionMetadata"
 import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
 import { reports } from "./schema/reports"
 import { scans } from "./schema/scans"
 import { teamMembers } from "./schema/teams"
 import { teamTopics } from "./schema/teamTopics"
+import { topicPosts } from "./schema/topicPosts"
 import { sources, subscriptions, topics } from "./schema/topics"
 import { userBlocks } from "./schema/userBlocks"
 import { users } from "./schema/users"
@@ -55,6 +56,10 @@ export const OPEN_OR_CLEARED_REPORT_FILTER = and(
 	isNull(reports.withdrawnAt),
 	or(isNull(reports.resolvedAt), eq(reports.resolution, "cleared")),
 ) as SQL
+
+// a Topic Post other than the explainer Topic Post. many Topics have the same one, so only the page of its own Topic
+// lists it. the query joins the Topic
+export const isNotExplainerTopicPost = sql`${topicPosts.id} is distinct from ${topics.explainerTopicPostId}`
 
 // the ready Sources every user and visitor of a topic may see. a personal Source belongs to its sender
 export const isReadySharedSource = and(eq(sources.status, "ready"), notInArray(sources.kind, [...personalSourceKinds]))
@@ -103,8 +108,16 @@ function toUserBlockBetweenCondition(userId: string | SQLWrapper, otherUserId: s
 /**
  * Returns whether a user block exists between two users, in either direction.
  */
-export async function hasUserBlockBetween(userId: string, otherUserId: string): Promise<boolean> {
-	const [userBlockRow] = await db
+export async function hasUserBlockBetween({
+	userId,
+	otherUserId,
+	handle = db,
+}: {
+	userId: string
+	otherUserId: string
+	handle?: DbHandle
+}): Promise<boolean> {
+	const [userBlockRow] = await handle
 		.select({ blockedUserId: userBlocks.blockedUserId })
 		.from(userBlocks)
 		.where(toUserBlockBetweenCondition(userId, otherUserId))

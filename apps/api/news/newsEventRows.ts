@@ -3,11 +3,13 @@
 
 import { db, isFindingShown } from "@carlnotes/db"
 import {
+	isNotExplainerTopicPost,
 	toActivatedAfterFilter,
 	toActivatedScanFilter,
 	toPlatformAdminFilter,
 	toVisibleAuthorFilter,
 } from "@carlnotes/db/contentFilters"
+import { type ProfileReadAccess, toAdminReadFilter } from "@carlnotes/db/profileReadAccess"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { scheduleChanges } from "@carlnotes/db/schema/scanCalendar"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
@@ -15,6 +17,7 @@ import { comments, reactions } from "@carlnotes/db/schema/social"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { scanTopicFilter } from "@carlnotes/db/topicKindFilters"
 import { toOwningTeamEditFilter, toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
 import type { TopicIdsByUpdatesGroup, TopicUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
 import { and, asc, type Column, count, desc, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm"
@@ -39,13 +42,15 @@ const actors = alias(users, "actors")
 const targetComments = alias(comments, "target_comments")
 const commentAuthors = alias(users, "comment_authors")
 
-// one group's read: its place in the news, every group's Topic ids, whose news it is, who reads it, the window, and
-// the page
+// one group's read: its place in the news, every group's Topic ids, whose news it is, who reads it and how, the window,
+// and the page
 export type LoadNewsEventRowsOptions = {
 	group: TopicUpdatesGroup
 	topicIds: TopicIdsByUpdatesGroup
 	profileUserId: string | null
 	readerUserId: string | null
+	// an admin reads somebody else's news as that person. null for a Team's news
+	profileReadAccess: ProfileReadAccess | null
 	// the window's two ends, and the page inside the group
 	since: Date
 	until: Date
@@ -95,6 +100,7 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 			occurredAt: newsEvents.occurredAt,
 			topicId: newsEvents.topicId,
 			topicName: newsEvents.topicName,
+			topicKind: newsEvents.topicKind,
 			topicInspectionKind: newsEvents.topicInspectionKind,
 			topicPackageSkill: newsEvents.topicPackageSkill,
 			// who did it, the row's title and text, and a reaction's type or count
@@ -147,14 +153,18 @@ function toGroupScopeFilter(
 		return and(groupTopicFilter, sql`(${isOnPersonTarget}) is not true`)
 	}
 
-	// the person opens what their account may open, and every Topic as an admin. anyone else opens a public Topic
-	const { readerUserId, profileUserId } = options
+	// the person opens what their account may open, and as an admin every Topic but an inspection. anyone else opens a
+	// public Topic
+	const { readerUserId, profileUserId, profileReadAccess } = options
 	const isPublicTopic = eq(topics.visibility, "public")
 	const isOpenTopic =
 		readerUserId === profileUserId
-			? or(toTopicAccessFilter(readerUserId), isPublicTopic, toPlatformAdminFilter(readerUserId))
+			? or(toTopicAccessFilter(readerUserId), isPublicTopic, and(scanTopicFilter, toPlatformAdminFilter(readerUserId)))
 			: isPublicTopic
-	return or(groupTopicFilter, and(isOnPersonTarget, isOpenTopic))
+
+	// leave out the inspections that aren't public from an admin's read of another person's news
+	const adminReadFilter = profileReadAccess ? toAdminReadFilter(profileReadAccess) : undefined
+	return or(groupTopicFilter, and(isOnPersonTarget, isOpenTopic, adminReadFilter))
 }
 
 // the group's Podcast Episodes published in the window that the reader may listen to
@@ -214,6 +224,7 @@ function toTopicPostRows(options: LoadNewsEventRowsOptions) {
 				toWindowFilter(topicPosts.publishedAt, options),
 				toActivatedAfterFilter(options.readerUserId, topicPosts.publishedAt),
 				toVisibleAuthorFilter(options.readerUserId, topicPosts.authorUserId),
+				isNotExplainerTopicPost,
 			),
 		)
 }

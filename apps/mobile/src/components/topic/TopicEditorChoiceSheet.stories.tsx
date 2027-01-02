@@ -5,8 +5,8 @@ import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
 import { TopicEditorChoiceSheet } from "./TopicEditorChoiceSheet"
 
-// the choice for a new topic, a new topic with the inspection choice a user with inspections sees, a new topic from a
-// team, and an edit, each opened from a trigger
+// the choices for a new Topic and for an edit, each opened from a trigger.
+// an admin's menu also has the Skill, and the Releases Topic while there is none
 const meta = {
 	title: "Topic/TopicEditorChoiceSheet",
 	component: ChoiceExample,
@@ -16,6 +16,17 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const NewTopic: Story = { args: {} }
 export const AdminNewTopic: Story = { args: { hasInspectionChoice: true, hasSkillChoice: true } }
+export const AdminNewTopicWithReleasesTopic: Story = {
+	args: { hasInspectionChoice: true, hasSkillChoice: true, hasReleasesTopicChoice: true },
+}
+export const AdminCreatingReleasesTopic: Story = {
+	args: {
+		hasInspectionChoice: true,
+		hasSkillChoice: true,
+		hasReleasesTopicChoice: true,
+		isCreatingReleasesTopic: true,
+	},
+}
 export const NewTopicWithInspection: Story = { args: { hasInspectionChoice: true } }
 export const NewTopicFromTeam: Story = { args: { initialTeam: { teamId: "story-team", name: "Roasters" } } }
 export const EditTopic: Story = { args: { topicId: "story-topic" } }
@@ -24,10 +35,12 @@ export const EditTopic: Story = { args: { topicId: "story-topic" } }
 function ChoiceExample({
 	hasInspectionChoice = false,
 	hasSkillChoice = false,
+	hasReleasesTopicChoice = false,
 	...props
-}: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam"> & {
+}: Pick<ComponentProps<typeof TopicEditorChoiceSheet>, "topicId" | "initialTeam" | "isCreatingReleasesTopic"> & {
 	hasInspectionChoice?: boolean
 	hasSkillChoice?: boolean
+	hasReleasesTopicChoice?: boolean
 }) {
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
@@ -41,6 +54,7 @@ function ChoiceExample({
 					{...props}
 					onChooseTopicForm={() => setIsOpen(false)}
 					onChooseSkill={hasSkillChoice ? () => setIsOpen(false) : undefined}
+					onChooseReleasesTopic={hasReleasesTopicChoice ? () => setIsOpen(false) : undefined}
 					onChooseInspection={hasInspectionChoice ? () => setIsOpen(false) : undefined}
 					onClose={() => setIsOpen(false)}
 				/>

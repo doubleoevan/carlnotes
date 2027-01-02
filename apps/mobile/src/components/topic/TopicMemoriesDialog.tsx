@@ -1,7 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
+import { JOURNAL_COPY, type JournalCopy } from "@carlnotes/contracts/journalCopy"
 import {
-	JOURNAL_COPY,
-	type JournalCopy,
 	TopicMemoriesDialog as SharedTopicMemoriesDialog,
 	toScanHistoryCounts,
 	toTopicMemoriesTitle,

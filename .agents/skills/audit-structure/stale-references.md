@@ -1284,7 +1284,53 @@
 - `recoverSkillExtractions` and `collectSkillEvidence` in `packages/pipeline/packageSkills/extractSkillEntries.ts` (now
   in `startSkillExtractions.ts` and `collectSkillEvidence.ts`), and `publicGuideLinks` (now `loadPublicSourceUrls` in
   `loadSkillEvidence.ts`)
+- `hasNamedRelease` in `packages/pipeline/packageSkills/` (now `findSectionRelease`), `readSkillEvidence` in
+  `skillGuideSources.ts` (now `readGuidePage` in `readGuidePage.ts`), and `reopenSkillGuideJobs.ts` with
+  `REOPENED_SKILL_JOB_IDS`, `UNREAD_CHANGELOG_GAP`, `unfinishedSkillJobFilter` and `repeatRefusedSkillRequests` (gone)
 - `toArchitectureAndRecheckLimitCents` in `packages/pipeline/inspections/inspectionCost.ts` (now
   `toArchitectureAndCheckLimitCents`), and `architectureAndRecheckCentLimit` in `packages/contracts/inspectionKinds.ts`
   (now `architectureAndCheckMinimumCents`)
 - `loadInspectionHistories` in `packages/db/inspectionEstimates.ts` (now in `packages/db/inspectionHistories.ts`)
+- `INSPECTION_TOPIC_EDIT_REFUSAL`, `isInspectionTopicSettingsEdit` and `isInspectionTopicUpdateChange` in
+  `apps/api/topic/inspectionTopicEdits.ts` (now the kind's `fixedSettings` in `packages/contracts/topicKinds.ts` and
+  `toFixedSettingRejection` in `apps/api/topic/fixedTopicSettings.ts`), `checkInspectionTopicEdit` there (now
+  `checkInspectionVisibility`), `apps/api/topicPost/linkTopicPostImage.ts` (now
+  `packages/pipeline/topicPosts/linkTopicPostImage.ts`), `toStrictImageModeration` in `apps/api/moderation.ts` (now
+  `packages/pipeline/strictImageModeration.ts`), and `failingTopicMemoryStartTestFixtures.ts` in
+  `apps/worker/workflows/` (now `failingChildStartTestFixtures.ts`)
+- `ownerId` of `inspections` and `podcastEpisodes` in `packages/db/schema/` (now `billedUserId`, on the same `owner_id`
+  columns)
+- `fetchAdminRolePickerUsers` in `packages/client/billingClient.ts` (now `fetchUserSearchPage`), `AdminRolePickerUser`
+  and `AdminRolePickerPage` in `packages/contracts/admin.ts` (now `SearchedUser` and `UserSearchPage`), and
+  `ROLE_PICKER_PAGE_SIZE` in `apps/api/adminConsoleRoute.ts` (now `USER_SEARCH_PAGE_SIZE`)
+- `toTopicBylineLabel`, `toTopicSettingsTitle`, `toTopicOwnerLabel`, `toTopicKindLabel`, `toPodcastEpisodeKindLabel`,
+  `toTopicInfoTitle`, `toTopicPostsTitle`, `toTopicPostsEmptyText`, `toInspectionIssueHeading` and
+  `opensTopicEditFormDirectly` in `packages/core/lib/inspectionTopicPage.ts`, `toTopicNotesTitle` in
+  `packages/contracts/topics.ts`, `toTopicPodcastName`, `TOPIC_VIDEO_SECTION_TITLE`,
+  `PODCAST_EPISODE_VIDEO_SECTION_TITLE`, `toTopicVideoSectionTitle` and `toPodcastEpisodeVideoSectionTitle` in
+  `podcastEpisodeCopy.ts`, `TOPIC_FINDING_NOTE_TOOLTIP` and `toTopicFindingLabels` in `topicFindingCopy.ts`,
+  `STOP_SCAN_LABEL` and `SCAN_RUNNING_LABEL` in `labels.ts`, `toTopicWidgetDialogTitle` in `topicWidget.ts`, and
+  `toScanHistoryCopy` in `TopicMemoriesDialog.tsx` (now fields of `TOPIC_KIND_DEFINITIONS` in
+  `packages/contracts/topicKinds.ts`)
+- `toTopicFeedKind` and `TOPIC_FEED_SELECTIONS` in `packages/contracts/topics.ts` (now the kind's `topicFeedKind`),
+  and `toKeptTopicFeedKind` in `packages/core/lib/searchResultKindCards.ts` (now `toTopicFeedKindsQuery`)
+- `isInspectionTopic` in `packages/core/lib/inspectionTopicPage.ts` (now in `packages/contracts/topicKinds.ts`), and
+  `RepositoryUnavailableRejection` and `SecurityVisibilityRejection` in `apps/api/topic/inspectionTopicEdits.ts` (now
+  `InspectionVisibilityRejection`)
+- `loadInspectionMediaOwnerId` in `packages/db/inspectionMedia.ts` (now `loadInspectionMediaBilledUserId`),
+  `CustomerGrant` in `packages/db/inspectionExecution.ts` (now `CustomerInspectionGrant` in `inspectionBillingPin.ts`),
+  `priorInspectionNotes` in `packages/pipeline/inspections/inspectionReadHistory.ts` (now `listPriorModuleNotes` in
+  `inspectionModuleNotes.ts`), and `remainingPlatformDollars` in `inspectionProgress.ts` (now
+  `lowerInspectionReservation`)
+- `incompleteSkillAnswer` in `packages/pipeline/packageSkills/skillGuideReads.ts` (now `isIncompleteSkillResponse`),
+  `SearchResult` in `apps/api/mcp/results.ts` (now `SearchFindingsResult` in `findingResults.ts`), `SocialTopic` in
+  `apps/api/social/socialTargets.ts` (now `NamedTopic`), and `downloadTextFile` in `apps/web/src/lib/utils.ts` (now
+  `downloadMarkdownFile` in `markdownFile.ts`)
+- `toInspectionFindingTitle` in `packages/core/lib/inspectionTopicPage.ts` (now `toInspectionIssueTitle` in
+  `packages/contracts/inspectionFindings.ts`)
+- `isUnknownGoModule` in `packages/pipeline/inspections/goModuleProxy.ts` (now `isUnknownPackageError`
+  in `packageRegistryFetch.ts`), `skillReviewIdentity` in `inspectionSkillHistory.ts` (now `loadSkillReviewIdentities`),
+  `skillReviewScope` in `reviewInspectionSkills.ts` (now `toSkillReviewScopes`), and `limitVersionNotes` in
+  `packageChangelog.ts` (gone)
+- `skillGuideBudget` in `packages/pipeline/packageSkills/skillGuideReads.ts` (now `SKILL_GUIDE_BUDGET_DOLLARS` in
+  `packages/contracts/packageSkills.ts`)

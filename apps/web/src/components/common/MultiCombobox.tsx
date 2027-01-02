@@ -4,7 +4,13 @@ import { Check, ChevronsUpDown, Plus, X } from "lucide-react"
 import { useId } from "react"
 import { Badge } from "@/components/primitives/badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
-import { FIELD_TRIGGER_CLASS, MENU_OPTION_CLASS, MENU_OPTION_SELECTED_CLASS } from "@/lib/styleClasses"
+import {
+	FIELD_TRIGGER_CLASS,
+	MENU_OPTION_CLASS,
+	MENU_OPTION_SELECTED_CLASS,
+	MENU_SEARCH_FIELD_CLASS,
+} from "@/lib/styleClasses"
+import { focusSearchField } from "@/lib/utils"
 
 // one choice the combobox offers
 export type ComboboxOption = { value: string; label: string }
@@ -26,6 +32,7 @@ export function MultiCombobox({
 	onNewOption,
 	pinnedOption,
 	isRequired,
+	isChoiceMissing,
 }: {
 	// the trigger's id, which a field label names it by
 	id?: string
@@ -44,6 +51,8 @@ export function MultiCombobox({
 	pinnedOption?: ComboboxOption
 	// a required field. a button takes no aria-required, so the trigger's description says it
 	isRequired?: boolean
+	// true if the form opened because this choice is missing. the trigger takes the focus and a red border
+	isChoiceMissing?: boolean
 }) {
 	// The web popover and native sheet share search, selection and closing behavior.
 	const triggerTextId = useId()
@@ -71,6 +80,8 @@ export function MultiCombobox({
 				<PopoverTrigger asChild>
 					<button
 						id={id}
+						// biome-ignore lint/a11y/noAutofocus: the form opened because of this choice
+						autoFocus={isChoiceMissing}
 						disabled={isDisabled}
 						aria-describedby={id ? triggerTextId : undefined}
 						type="button"
@@ -78,6 +89,7 @@ export function MultiCombobox({
 							FIELD_TRIGGER_CLASS,
 							"disabled:cursor-not-allowed disabled:opacity-50",
 							"min-w-0 gap-2",
+							isChoiceMissing && "border-destructive",
 							triggerClassName,
 						)}
 					>
@@ -91,16 +103,19 @@ export function MultiCombobox({
 						<ChevronsUpDown className="size-4 shrink-0 opacity-50" />
 					</button>
 				</PopoverTrigger>
-				<PopoverContent align="start" className="w-(--radix-popover-trigger-width)" bodyClassName="p-1">
-					{/* the filter input, then the rows it leaves. the popover does not move focus when it opens */}
+				<PopoverContent
+					align="start"
+					className="w-(--radix-popover-trigger-width)"
+					bodyClassName="p-1"
+					onOpenAutoFocus={focusSearchField}
+				>
+					{/* the filter input, then the rows it leaves */}
 					<input
-						// biome-ignore lint/a11y/noAutofocus: this field is why the panel opens
-						autoFocus
 						value={filter}
 						onChange={(event) => setFilter(event.target.value)}
 						placeholder="Search…"
 						aria-label="Filter the list"
-						className="placeholder:text-muted-foreground mb-1 w-full bg-transparent px-2 py-1.5 text-sm outline-none"
+						className={MENU_SEARCH_FIELD_CLASS}
 					/>
 					<div className="max-h-56 overflow-y-auto">
 						{/* a selected row is highlighted, with its check on the right */}

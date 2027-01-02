@@ -8,12 +8,13 @@ import {
 	SCAN_SPENT_BUDGET_LABEL,
 	toScanFailureLabel,
 } from "@carlnotes/contracts/scanFailure"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useTopicScanStatusPoll } from "@carlnotes/core/hooks/useTopicScanStatusPoll"
-import { isManualScanShown, toTopicScanAction } from "@carlnotes/core/lib/topicActions"
+import { isManualScanShown } from "@carlnotes/core/lib/topicActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type UseNavigateResult, useNavigate } from "@tanstack/react-router"
-import { CirclePause, Coffee, CpuAi } from "lucide-react"
+import { CirclePause } from "lucide-react"
 import { useCallback, useEffect, useRef } from "react"
 import { toast } from "sonner"
 import { IconButton } from "@/components/common/IconButton"
@@ -21,6 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives
 import { useManualScanProgress, usePollWhileScanning } from "@/hooks/useTopicScan"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS, RAIL_ICON_INSET } from "@/lib/styleClasses"
 import { toSeeAccountToastAction, toSeePlansToastAction } from "@/lib/toastActions"
+import { TOPIC_KIND_ICONS } from "./topicKindIcons"
 
 export { isManualScanShown } from "@carlnotes/core/lib/topicActions"
 
@@ -42,6 +44,7 @@ export function TopicScanButton({
 	scanHint?: string
 }) {
 	const navigate = useNavigate()
+	const { topicKindIcon, startButton } = toTopicKindDefinition(topic)
 	const { isScanning, isRunningScan, isCancellingScan, startScan, stopScan, cancelScan, stopCancelling } =
 		useManualScanProgress(topic?.scans)
 
@@ -79,9 +82,7 @@ export function TopicScanButton({
 			reloadTopicFeed: onScanned,
 			revert: stopScan,
 			logLabel: "manual scan failed",
-			fallbackMessage: topic.packageSkill
-				? "Carl couldn't start this update."
-				: "The machine gave out on that one. Carl suggests you put another pot on.",
+			fallbackMessage: startButton.startFailedText,
 		})
 	}
 
@@ -97,9 +98,7 @@ export function TopicScanButton({
 			// the scan is still going. the stop icon comes back
 			revert: stopCancelling,
 			logLabel: "stopping the scan failed",
-			fallbackMessage: topic.packageSkill
-				? "Carl couldn't stop this update."
-				: "Carl didn't catch that. That brew is still going.",
+			fallbackMessage: startButton.stopFailedText,
 		})
 	}
 
@@ -110,14 +109,13 @@ export function TopicScanButton({
 	const { manualScansRemaining, manualScanLimit, isManualScanPaused, isSpendExhausted } = topic
 
 	// Keep the same status during the optimistic start and the running Scan.
-	const scanAction = toTopicScanAction(Boolean(topic.packageSkill))
 	if (isRunningScan || isScanning) {
 		return (
 			<div className={cn(RAIL_ICON_INSET, "flex h-9 items-center gap-1")}>
-				<span className="shimmer-text text-base font-semibold sm:text-lg">{scanAction.runningLabel}</span>
+				<span className="shimmer-text text-base font-semibold sm:text-lg">{startButton.runningLabel}</span>
 				{/* only a scan with a row to cancel may be stopped, and the icon disappears once clicked */}
 				{isScanning && !isCancellingScan && (
-					<IconButton tooltip={scanAction.stopLabel} onClick={handleCancelScan}>
+					<IconButton tooltip={startButton.stopLabel} onClick={handleCancelScan}>
 						<CirclePause className="size-3.75" />
 					</IconButton>
 				)}
@@ -128,11 +126,11 @@ export function TopicScanButton({
 	// an empty daily quota, a spend past the manual scans cutoff, and a spent budget each block the scan button, which
 	// stays clickable to show what ran out. the two budget stops link the account page, and the daily quota the plans
 	// page
-	const ScanIcon = topic.packageSkill ? CpuAi : Coffee
+	const ScanIcon = TOPIC_KIND_ICONS[topicKindIcon]
 	const buttonContent = (
 		<>
 			<ScanIcon className="size-4 fill-none" aria-hidden="true" />
-			{scanAction.label}
+			{startButton.startLabel}
 		</>
 	)
 	const isBudgetBlocked = isManualScanPaused || isSpendExhausted
@@ -178,7 +176,7 @@ export function TopicScanButton({
 					</button>
 				</TooltipTrigger>
 				<TooltipContent side="bottom">
-					{scanAction.tooltip}
+					{startButton.startTooltip}
 					{manualScansRemaining !== null && manualScanLimit !== null && (
 						<span className="block">
 							{manualScanLimit >= ADMIN_QUOTA

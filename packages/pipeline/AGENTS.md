@@ -110,7 +110,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
 - `attach.ts` ingests a topic attachment and builds a topic's scan context, over `attachContentType.ts` (the canonical
   content type and what each type is), `attachText.ts` (the text extracted from an attachment's bytes, a PDF read one
   page at a time, and `extractTextUpTo`, which stops once its text passes the caller's `maxChars`), and `attachTable.ts`
-  (a table file's rows serialized, clipped, and laid out for the model, written one line at a time). `attachZip.ts`
+  (a table file's rows serialized, clipped, and laid out for the model, written one line at a time). `htmlToMarkdown.ts`
+  turns an uploaded HTML file, a page of release notes or a package's guide into text. It reads each character once,
+  because one hostile page must not hold up a worker. `attachZip.ts`
   reads a zip's directory without unpacking it, from the end of the file, so a zip with other bytes before it is
   read too. It rejects a directory that does not hold every entry it declares and a Word file or a workbook that
   declares more than 1 GB unpacked, and reads the records a streaming unzip needs. `attachWorkbook.ts` reads a
@@ -409,6 +411,26 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   markers. `toVideoSceneBuildHash` in `renderVideoScene.ts` maps the hash of a source change that leaves a Scan's frames
   the same to the older build hash, so saved scene plans stay valid. A change to `package.json` or a hashed renderer
   file adds its new hash there.
+- `majorReleases/` — the list of new major versions for Open Source Releases. `collectReleasePages.ts` builds it.
+  `readMajorReleases.ts` reads the nine registries, each on its own, so a registry that fails keeps its last entries.
+  `countPackageUses.ts` counts how many of the most starred public repositories name a package in the manifests that
+  `registryManifests.ts` lists and `manifestPackageNames.ts` reads, through `githubGraphql.ts`. `readRegistrySizes.ts`
+  reads how widely each registry is used. `readPackageHistory.ts` reads a package's versions and `findMajorRelease.ts`
+  finds its newest major version. `readReleaseNotes.ts` finds the maker's page about it with
+  `repositoryReleaseNotes.ts`, `versionSection.ts`, `releaseNotesLinks.ts`, and `readReleaseNotesPage.ts`.
+  `readPublicUrl.ts` reads a public page or file with up to three tries. `skillLookup.ts` says which packages have a
+  Skill, so they take no place. `chooseMajorReleases.ts` applies the rules, joins the packages that one repository
+  releases together, and sets the order. `packageReader.ts` stops a service that fails three times in a row and a
+  package that takes two minutes, and a dead link on a maker's site counts for its package alone.
+  `majorReleaseTestFixtures.ts` and `githubSearchTestFixtures.ts` stand in for the registries.
+- `ingest/packageRegistries.ts` is the one Source of Open Source Releases and stores the pages of `majorReleases/` in
+  their order. `review/releasePageList.ts` says which of these pages and Findings a Scan reviews and lists, because code
+  chooses them there. On an isolated database `review/releasesTopicScans.integration.test.ts` runs eleven Scans in a
+  row, and `review/maxTopicFindings.integration.test.ts` checks that a Finding whose package has a public Skill stays
+  and takes no place.
+- `storedLinkPreviews.ts` — the link preview that a url keeps for everybody who shows its link: fetched once and stored
+  with its image. The api and the worker's Topic Posts read the one copy.
+- `strictImageModeration.ts` — the image check that fails closed, for an image that other users see in public.
 - `uprightImageSize.ts` — an image's pixel size as it shows, read from its metadata, which the film's stills, the
   topic image originals, and the Resource Images share.
 - `resourceImages/` — a Resource's images for the films that narrate it. `fetchResourceImages.ts` returns each
@@ -512,7 +534,12 @@ labels.
   author's key and stores it, with a link Topic Post's word count from its page text alone. A link Topic Post whose call
   fails or whose second summary still repeats the page keeps no summary. `linkTopicPostArticleText.ts` gives a link
   Topic Post's summary and discussion their article: the page's stored text at any age, or the stored link preview's
-  title and description if the page has none, and nothing for a page marked unsafe. `topicPostImageRenders.ts` reads a
+  title and description if the page has none, and nothing for a page marked unsafe. `linkTopicPostImage.ts` gives a link
+  Topic Post its page's preview image. `explainerTopicPost.ts` publishes the explainer Topic Post, which shares the
+  Topic Post about Inspections. A Scan of a Skill or of Open Source Releases asks whether one is due.
+  `EXPLAINER_ARTICLE` holds the address, null until that Topic Post is public, and `topics.explainer_topic_post_id`
+  keeps the id. A changed address updates the same Topic Post, and a deleted one stays deleted.
+  `topicPostImageRenders.ts` reads a
   Topic Post's scene input, starts its first render or a drawn one that replaces a link page's image, and replaces its
   image. `attach.ts` adds a topic's published Topic Posts to a review's context after the attachments, each under its
   title and cut at the longest extract, and a link Topic Post as its summary and its note. `linkTopicPostScreen.ts`

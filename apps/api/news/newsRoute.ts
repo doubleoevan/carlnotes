@@ -2,9 +2,11 @@
 
 import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageReadRequests"
 import { toUtcDay } from "@carlnotes/contracts/time"
+import { toTopicKind } from "@carlnotes/contracts/topicKinds"
 import {
 	profileTopicUpdatesQuery,
 	type TopicUpdatesResponse,
+	toNewsEventTopicKindFields,
 	topicUpdatesQuery,
 	topicUpdatesRecapQuery,
 } from "@carlnotes/contracts/topicUpdates"
@@ -153,9 +155,9 @@ async function readRecapPage(options: ReadTopicUpdatesOptions): Promise<TopicUpd
 	}
 	// check all Inspection grants together before using any current or earlier recap.
 	const closedTopicIds = await loadClosedInspectionTopicIds(
-		recapPage.newsEvents.map(({ topicId, topicInspectionKind }) => ({
-			id: topicId,
-			inspectionKind: topicInspectionKind ?? null,
+		recapPage.newsEvents.map((newsEvent) => ({
+			id: newsEvent.topicId,
+			topicKind: toTopicKind(toNewsEventTopicKindFields(newsEvent)),
 		})),
 	)
 	return closedTopicIds.size

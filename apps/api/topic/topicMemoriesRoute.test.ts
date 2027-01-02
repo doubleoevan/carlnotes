@@ -65,20 +65,20 @@ test("a page number past the first twenty pages parses from the query string", (
 })
 
 test("a private Topic's Journal never queries topic memories for a visitor", async () => {
-	const queries = stubConnectionPool(() => [["topic-1", "owner-1", "private", null]])
+	const queries = stubConnectionPool(() => [["topic-1", "owner-1", "private", null, "topic"]])
 	expect(await readTopicMemories({ topicId: "topic-1", userId: null, page: 1 })).toBeNull()
 	expect(queries.some(({ text }) => text.includes('from "topic_memories"'))).toBe(false)
 })
 
 test("a visitor can read a public Topic's Journal with no rating controls", async () => {
 	stubConnectionPool(({ text }) =>
-		text.startsWith('select "id", "owner_id", "visibility"') ? [["topic-1", "owner-1", "public", null]] : [],
+		text.startsWith('select "id", "owner_id", "visibility"') ? [["topic-1", "owner-1", "public", null, "topic"]] : [],
 	)
 	expect(await readTopicMemories({ topicId: "topic-1", userId: null, page: 1 })).toEqual({
 		items: [],
 		pageCount: 0,
 		canRate: false,
-		isInspectionTopic: false,
+		topicKind: "topic",
 	})
 })
 
@@ -105,7 +105,7 @@ test("a private Topic's Journal is not found for a signed-in user with no role o
 	// the Topic is private and the caller is neither its owner nor on its team
 	const queries = stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "id", "owner_id", "visibility"')) {
-			return [["topic-1", "owner-1", "private", null]]
+			return [["topic-1", "owner-1", "private", null, "topic"]]
 		}
 		return text.includes('"budget_override_cents" from "users"') ? [FREE_USER_ACCESS_ROW] : []
 	})
@@ -171,11 +171,12 @@ test("a rating with a note past the limit or with no rating field is rejected as
 })
 
 // a public inspection Topic owned by owner-1, as the Journal's Topic read and the feedback write's lock read it
-const INSPECTION_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "performance"]
+const INSPECTION_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "inspection"]
 const INSPECTION_TOPIC = {
 	id: "topic-1",
 	ownerId: "owner-1",
 	visibility: "public",
+	topicKind: "inspection",
 	inspectionKind: "performance",
 } as const
 
@@ -239,7 +240,7 @@ test("an inspection Topic's Journal is its Binder's field notes, with no rating 
 		],
 		pageCount: 1,
 		canRate: false,
-		isInspectionTopic: true,
+		topicKind: "inspection",
 	})
 
 	// only active field notes are read, and no topic memory is

@@ -6,6 +6,7 @@ import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
 import { type ScanSchedule, type ScheduledSlotChange, toScheduledSlots } from "@carlnotes/contracts/scanSchedule"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { DAY_MS, toClockTime, toClockTimeParts } from "@carlnotes/contracts/time"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { isWithinDailyTopicLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/dailyTopicLimits"
 import { toOwningTeamEditFilter } from "@carlnotes/db/topicPermissions"
 import { appUrl } from "@carlnotes/server/appUrl"
@@ -68,7 +69,7 @@ export async function loadScanCalendarFeedIcs({ userId, now }: { userId: string;
 			return [
 				{
 					id,
-					name: topic.packageSkill ? `Skill · ${name}` : name,
+					name: `${toTopicKindDefinition(topic).titlePrefix}${name}`,
 					scheduleVersion,
 					url: `${appUrl()}${toTopicPath(topic)}`,
 					schedule,

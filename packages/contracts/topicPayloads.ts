@@ -6,13 +6,16 @@ import {
 	frequencies,
 	maxTopicFindingsOptions,
 	scheduledInspectionFrequencies,
+	topicKinds,
 	visibilities,
 	weeksOfMonth,
 } from "./enums"
+import { inviteEmailAddress } from "./invites"
 import { packageSkill } from "./packageSkills"
 import { socialId } from "./social"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
 import { scheduledTimePayload, timeZonePayload } from "./time"
+import { displayEnum } from "./tolerantReads"
 import {
 	MAX_ATTACHMENT_CONTEXT_CHARS,
 	MAX_DRAFT_INVITES,
@@ -22,6 +25,7 @@ import {
 	TOPIC_DRAFT_TAG_CHARS,
 	TOPIC_NAME_CHARS,
 	TOPIC_PROMPT_CHARS,
+	topicCreateResponse,
 	updateTopicSource,
 } from "./topics"
 
@@ -88,7 +92,7 @@ export const topicDraftPayload = z.object({
 	name: z.string().trim().max(TOPIC_NAME_CHARS).default(""),
 	prompt: z.string().trim().max(TOPIC_PROMPT_CHARS).default(""),
 	sources: z.array(addTopicSourcePayload).max(MAX_TOPIC_SOURCES).default([]),
-	inviteEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(MAX_DRAFT_INVITES).default([]),
+	inviteEmails: z.array(inviteEmailAddress).max(MAX_DRAFT_INVITES).default([]),
 	// who may read the topic, shared by invite unless the topic draft says otherwise
 	visibility: z.enum(visibilities).default("invite"),
 	// the team the topic joins at the save, one the user leads, or none
@@ -116,6 +120,36 @@ export const createTopicPayload = topicDraftPayload.extend({
 	name: z.string().trim().min(1).max(TOPIC_NAME_CHARS),
 	prompt: z.string().trim().min(1).max(TOPIC_PROMPT_CHARS),
 })
+
+// the payload that creates the Releases Topic: the device's time zone, and the Team that the Topic joins
+export const createReleasesTopicPayload = z.object({
+	scheduledTimeZone: timeZonePayload.optional(),
+	teamId: z.string().trim().min(1).optional(),
+})
+
+export type CreateReleasesTopicPayload = z.infer<typeof createReleasesTopicPayload>
+
+// the payload of Make a Skill. the new Skill's schedule is in the device's time zone
+export const makeSkillPayload = z.object({ scheduledTimeZone: timeZonePayload.optional() })
+
+export type MakeSkillPayload = z.infer<typeof makeSkillPayload>
+
+// the values that the server fills in for a new Skill. the Skill form starts with these values if one is missing
+export const skillDraft = topicDraftPayload
+	.pick({ name: true, prompt: true, tags: true, sources: true, team: true })
+	.extend({ topicKind: displayEnum(topicKinds), packageSkill })
+
+export type SkillDraft = z.infer<typeof skillDraft>
+
+// a Skill that the server could not make: its draft, and the field that is missing in the draft
+const incompleteSkill = z.object({ skillDraft, missingField: displayEnum(["package", "team"]) })
+
+export type IncompleteSkill = z.infer<typeof incompleteSkill>
+
+// what Make a Skill returns: the id of the Skill that opens, or the incomplete Skill that the Skill form opens with
+export const makeSkillResponse = z.union([topicCreateResponse, incompleteSkill])
+
+export type MakeSkillResponse = z.infer<typeof makeSkillResponse>
 
 // the body that turns a topic's podcast switch on or off
 export const topicPodcastPayload = z.object({
@@ -160,7 +194,7 @@ export const updateTopicPayload = z.object({
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: maxTopicFindingsPayload,
 	// the full list of a topic's invited email addresses
-	inviteEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(MAX_TOPIC_INVITES),
+	inviteEmails: z.array(inviteEmailAddress).max(MAX_TOPIC_INVITES),
 	// stored, staged, and prompt-derived Sources are combined into one array and limited to MAX_TOPIC_SOURCES
 	sources: z.array(updateTopicSource).max(MAX_TOPIC_SOURCES),
 })

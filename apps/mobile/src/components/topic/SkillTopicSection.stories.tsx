@@ -11,4 +11,5 @@ const meta: Meta<typeof SkillTopicSection> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Published: Story = {}
+// before the first published entry a Skill has no section
 export const Unpublished: Story = { args: { topic: { ...SKILL_STORY_TOPIC, publishedSkill: null } } }

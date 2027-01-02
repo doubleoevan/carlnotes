@@ -5,9 +5,9 @@ import type { Visibility } from "@carlnotes/contracts/enums"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicFeed } from "@carlnotes/contracts/topics"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
-import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { isFindingRatedDown } from "@carlnotes/core/lib/topicFindingFilters"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ExternalLink, Flag } from "lucide-react"
@@ -27,6 +27,7 @@ import {
 } from "@/lib/styleClasses"
 import { captureVisitEvent, toPublicTopicProperties } from "@/lib/visitAnalytics"
 import { type TopicFeedHandlers, useIsSignedIn } from "@/providers/TopicFeedProvider"
+import { FindingSkillAction } from "./FindingSkillAction"
 import { TOPIC_FINDING_TOGGLE_CLASS, TopicFindingControls } from "./TopicFindingControls"
 import { TopicFindingDetails } from "./TopicFindingDetails"
 import { ResourceMetadata } from "./TopicFindingSummary"
@@ -34,7 +35,7 @@ import { ResourceMetadata } from "./TopicFindingSummary"
 // the topic that the note popover names and links to, with its visibility, and the team or owner its byline names
 // and the image its thumbnail shows where the caller has them
 export type TopicResourceInfoTopic = Partial<
-	Pick<TopicFeed, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | "packageSkill">
+	Pick<TopicFeed, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | keyof TopicKindFields>
 > & {
 	id: string
 	name: string
@@ -82,7 +83,7 @@ export function TopicResourceInfo({
 			    so the click is stopped here instead of reaching the row */}
 			<PopoverContent onClick={(event) => event.stopPropagation()} align="end" className={POPOVER_PANEL_CLASS}>
 				<PopoverCloseButton />
-				<h2 className={POPOVER_HEADING_CLASS}>{toTopicFindingLabels(topic).heading}</h2>
+				<h2 className={POPOVER_HEADING_CLASS}>{toTopicKindDefinition(topic).findingLabels.popupHeading}</h2>
 
 				{/* the topic finding's rank and its title, which is the one way out to the page itself */}
 				<TopicFindingHeading
@@ -109,6 +110,14 @@ export function TopicResourceInfo({
 						})
 						topicFeedHandlers.openTopicFinding(resource.findingId)
 					}}
+					// the action is as tall as one line of the title, so a taller button doesn't move the metadata
+					// line. on a narrow screen a margin keeps the metadata line clear of the button
+					titleAction={
+						<FindingSkillAction
+							finding={resource}
+							className="col-start-2 row-start-1 ml-3 flex h-5 items-center max-sm:has-[button]:mb-2"
+						/>
+					}
 				>
 					<ResourceMetadata resource={resource} />
 					<FindingChapterPill podcastEpisode={podcastEpisode} findingId={resource.findingId} />
@@ -174,13 +183,14 @@ function FindingReportButton({ findingId, subjectLabel }: { findingId: string; s
 }
 
 /**
- * A topic finding's heading in its note popover: the rank if it is not null, the title linked out to the page, the
- * metadata line under the title, and the reactions under that line.
+ * A topic finding's heading in its note popover: the rank if it is not null, the title linked out to the page with the
+ * finding's action at the far right, the metadata line under the title, and the reactions under that line.
  */
 export function TopicFindingHeading({
 	topicFindingRank,
 	title,
 	url,
+	titleAction,
 	reactionRow,
 	onClick,
 	children,
@@ -188,6 +198,7 @@ export function TopicFindingHeading({
 	topicFindingRank: number | null
 	title: string
 	url: string
+	titleAction?: ReactNode
 	reactionRow?: ReactNode
 	onClick?: () => void
 	// the metadata line under the title
@@ -202,16 +213,24 @@ export function TopicFindingHeading({
 				</span>
 			)}
 			<div className="min-w-0 flex-1">
-				<AnchorLink
-					href={url}
-					isUserContent
-					onClick={onClick}
-					className={cn(STANDALONE_LINK_CLASS, "inline-flex items-start gap-1 text-sm font-semibold")}
-				>
-					{title}
-					<ExternalLink className="mt-0.5 size-3.5 shrink-0" />
-				</AnchorLink>
-				<div className={METADATA_LINE_CLASS}>{children}</div>
+				{/* the title, which wraps beside the action, and the metadata line under it. on a narrow screen the line runs
+				under the action too */}
+				<div className="grid grid-cols-[minmax(0,1fr)_auto] items-start">
+					<AnchorLink
+						href={url}
+						isUserContent
+						onClick={onClick}
+						className={cn(
+							STANDALONE_LINK_CLASS,
+							"flex items-start gap-1 justify-self-start text-sm font-semibold wrap-anywhere",
+						)}
+					>
+						{title}
+						<ExternalLink className="mt-0.5 size-3.5 shrink-0" />
+					</AnchorLink>
+					{titleAction}
+					<div className={cn(METADATA_LINE_CLASS, "col-span-2 sm:col-span-1 sm:col-start-1")}>{children}</div>
+				</div>
 				{reactionRow}
 			</div>
 		</div>

@@ -40,6 +40,7 @@ import continueInspectionSubjectTemplate from "./continue-inspection-subject.md"
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
 import summaryNamesTemplate from "./dashboard-summary-names.md" with { type: "text" }
 import extractSkillEntriesTemplate from "./extract-skill-entries.md" with { type: "text" }
+import followPackageReleasesTemplate from "./follow-package-releases.md" with { type: "text" }
 import inspectionArchitectureReadTemplate from "./inspection-architecture-read.md" with { type: "text" }
 import inspectionComponentFindingsTemplate from "./inspection-component-findings.md" with { type: "text" }
 import inspectionFieldNotesTemplate from "./inspection-field-notes.md" with { type: "text" }
@@ -93,6 +94,7 @@ import readInspectionSubjectTemplate from "./read-inspection-subject.md" with { 
 import readQualitySubjectTemplate from "./read-quality-subject.md" with { type: "text" }
 import readSecuritySubjectTemplate from "./read-security-subject.md" with { type: "text" }
 import reconcileTopicMemoryClaimsTemplate from "./reconcile-topic-memory-claims.md" with { type: "text" }
+import scanReviewMajorReleaseTemplate from "./scan-review-major-release.md" with { type: "text" }
 import scanReviewTopicMemoriesTemplate from "./scan-review-topic-memories.md" with { type: "text" }
 import scorePersonalSourceResourceTemplate from "./score-personal-source-resource.md" with { type: "text" }
 import searchTopicTemplate from "./search-topic.md" with { type: "text" }
@@ -167,11 +169,13 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,
 	"scan-review-topic-memories": scanReviewTopicMemoriesTemplate,
+	"scan-review-major-release": scanReviewMajorReleaseTemplate,
 	"topic-memory-claim-context": topicMemoryClaimContextTemplate,
 	"topic-memory-claim-rules": topicMemoryClaimRulesTemplate,
 	"topic-memory-claim-dates": topicMemoryClaimDatesTemplate,
 	"topic-memory-as-of-claims": topicMemoryAsOfClaimsTemplate,
 	"extract-skill-entries": extractSkillEntriesTemplate,
+	"follow-package-releases": followPackageReleasesTemplate,
 	"propose-topic-memories": proposeTopicMemoriesTemplate,
 	"reconcile-topic-memory-claims": reconcileTopicMemoryClaimsTemplate,
 	"check-topic-memory-claims": checkTopicMemoryClaimsTemplate,

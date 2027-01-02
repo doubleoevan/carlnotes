@@ -4,7 +4,12 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import * as linkPreview from "@carlnotes/pipeline/linkPreview"
-import { loadLinkPreviewImage, loadOrFetchLinkPreview, loadUnsafeLinkPreviewUrls } from "./linkPreviews"
+import {
+	fetchAndStoreLinkPreview,
+	loadLinkPreviewImage,
+	loadUnsafeLinkPreviewUrls,
+} from "@carlnotes/pipeline/storedLinkPreviews"
+import { loadOrFetchLinkPreview } from "./linkPreviews"
 
 // put back the connection pool and every spied function after each test
 afterEach(() => {
@@ -45,6 +50,29 @@ test("an unsafe Resource's url gets no preview image", async () => {
 // a url that is not marked unsafe gets its image
 test("a safe url gets its preview image", async () => {
 	expect(await isPreviewImageFetched(false)).toBe(true)
+})
+
+// a page that had an image when it was fetched before, and has none now
+test("a preview that is fetched again drops the image that its page no longer has", async () => {
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith('insert into "link_previews"') ? [["preview-1"]] : [],
+	)
+	spyOn(linkPreview, "fetchLinkPreviewMetadata").mockResolvedValue({
+		title: "A page",
+		description: "What it says",
+		imageUrl: null,
+	})
+	await fetchAndStoreLinkPreview("https://example.com/page", null)
+
+	// the statement that updates the stored row empties both image columns
+	const storeQuery = sentQueries.find(({ text }) => text.startsWith('insert into "link_previews"'))
+	const [, updateText = ""] = storeQuery?.text.split("do update set") ?? []
+	const updatedValues = Object.fromEntries(
+		updateText
+			.matchAll(/"(\w+)" = \$(\d+)/g)
+			.map(([, columnName, valueNumber]) => [columnName, storeQuery?.values[Number(valueNumber) - 1]]),
+	)
+	expect(updatedValues).toMatchObject({ status: "ready", image_object_key: null, image_content_type: null })
 })
 
 // an image stored before its page was judged unsafe is no longer served

@@ -61,7 +61,8 @@ export function Sheet({
 	const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null)
 	const titleRef = useRef<ComponentRef<typeof Text>>(null)
 
-	// open the sheet's scroll at a linked comment, and tell the rows waiting to be seen when a scroll ends
+	// open the sheet's scroll at a linked comment or a form's missing Team field, and tell the rows waiting to be seen
+	// when a scroll ends
 	const { sectionTargetRef, scrollHandlers } = useSectionTargetScroll(scrollRef)
 	const insets = useSafeAreaInsets()
 	const colorMode = useColorMode()
@@ -144,7 +145,7 @@ export function Sheet({
 				onScrollEndDrag={scrollHandlers.onScrollEndDrag}
 				onMomentumScrollEnd={scrollHandlers.onMomentumScrollEnd}
 				onContentSizeChange={(_, height) => {
-					// measure content, reveal its scroll indicator, and stay at a linked comment
+					// measure content, reveal its scroll indicator, and stay at a linked comment or a missing Team field
 					setContentHeight(height)
 					scrollRef.current?.flashScrollIndicators()
 					scrollHandlers.onContentSizeChange()

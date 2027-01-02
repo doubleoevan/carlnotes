@@ -455,6 +455,10 @@ Temporal supplies replayable waits and activity calls.
   post, which waits 30 seconds and summarizes the stored text, so the edits saved in that time share one rewrite. Every
   step is best effort. The image render itself is `renderTopicImageWorkflow`, which stores a Topic Post render's files
   under the post.
+  `publishExplainerTopicPostWorkflow` publishes the explainer Topic Post on a Skill or on Open Source Releases and
+  writes its summary. A Scan starts it by name after its ingest, once `isExplainerTopicPostDue` in the ingest's result
+  says that the Topic lacks it or that something is missing, and behind `patched("explainer-topic-post")`.
+  `packages/pipeline/topicPosts/explainerTopicPost.ts` has its rules.
 
 Topic Post Discussions: `publishTopicPostWorkflow` waits 15 minutes after the summary and the image, then starts the
 post's first discussion, billed to its author, through `startTopicPostPublishDiscussionActivity`.
@@ -479,8 +483,8 @@ before the attempt's own, and reports the last attempt's failure by its error cl
 never by its message. The Scan workflow reports a topic memory child that could not start through
 `reportTopicMemoriesNotStarted` on the closing queue, behind `patched("topic-memory-start-report")`, and a report that
 fails is only logged, so the Scan's podcast episode, email, and push still start.
-`workflows/failingTopicMemoryStartTestFixtures.ts` is the workflow interceptor that the Scan workflow's test loads by
-path to fail that start.
+`workflows/failingChildStartTestFixtures.ts` is the workflow interceptor that the Scan workflow's tests load by path to
+fail that start and the start of the explainer Topic Post.
 
 A recording records its film render version in the child workflow input after the `topic-video-chapter-scenes-v4` patch.
 Earlier histories and automatic backfills keep version 3. New recordings render at version 4 unless

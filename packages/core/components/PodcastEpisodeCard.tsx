@@ -58,13 +58,7 @@ export function PodcastEpisodeCard({
 	const modulePaths = podcastEpisode.inspectionModulePaths ?? []
 	return (
 		<Card path={path} label={label} className={cardClasses.root} onOpen={onOpen}>
-			<Image
-				inspectionKind={podcastEpisode.inspectionKind}
-				packageSkill={podcastEpisode.packageSkill}
-				priority={priority}
-				image={image}
-				name={podcastEpisode.title ?? topic.name}
-			/>
+			<Image topic={podcastEpisode} priority={priority} image={image} name={podcastEpisode.title ?? topic.name} />
 			<Row className={cardClasses.body}>
 				{/* the title, with the audio's play control beside it on a podcast card */}
 				<Row className="flex-row items-center gap-3">

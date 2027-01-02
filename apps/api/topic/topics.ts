@@ -1,6 +1,7 @@
 import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import { skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
+import { isFixedTopicSetting } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { toAttachmentFailureMessage } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
@@ -218,6 +219,7 @@ export async function loadTopicPageWithHeadRows(
 	const { userId: ownerUserId, username, avatarSource, avatarKey } = topicWithOwner.owner
 	const privateNames = await loadPrivateInspectionNames(userId ? [topic] : [])
 	const topicPage: TopicResponse = {
+		topicKind: topic.topicKind,
 		packageSkill: topic.packageSkill,
 		skillVersion: topic.skillVersion,
 		publishedSkill: await readSkill(topic),
@@ -233,6 +235,7 @@ export async function loadTopicPageWithHeadRows(
 		scheduledWeekOfMonth: topic.scheduledWeekOfMonth,
 		scheduledTimeZone: topic.scheduledTimeZone,
 		scheduleVersion: topic.scheduleVersion,
+		isSchedulePaused: topic.schedulePausedAt !== null,
 		maxTopicFindings: topic.maxTopicFindings,
 		visibility: topic.visibility,
 		// what this user may do with the topic
@@ -243,7 +246,8 @@ export async function loadTopicPageWithHeadRows(
 		canRate,
 		canEdit,
 		canReadPersonalSources:
-			canEdit || topicSourceRows.some((source) => userId !== null && source.personalSourcesUserId === userId),
+			canEditTopicSources({ topic, canEdit }) ||
+			topicSourceRows.some((source) => userId !== null && source.personalSourcesUserId === userId),
 		newCount: newTopicFindingCount(topicFindings),
 		subscriberCount: topic.subscriberCount,
 		viewerCount: topic.viewerCount,
@@ -410,6 +414,11 @@ function areTopicOwnerInvitesDeferred({
 	areInvitesDeferred: boolean
 }): boolean {
 	return isTopicOwner && areInvitesDeferred
+}
+
+// whether an editor of the Topic may change its Sources, which are fixed on some kinds of Topic
+function canEditTopicSources({ topic, canEdit }: { topic: typeof topics.$inferSelect; canEdit: boolean }): boolean {
+	return canEdit && !isFixedTopicSetting(topic, "sources")
 }
 
 async function readSkill(topic: Pick<TopicResponse, "id" | "visibility" | "packageSkill">) {

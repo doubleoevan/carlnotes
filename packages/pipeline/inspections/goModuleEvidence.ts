@@ -6,12 +6,12 @@ import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import {
 	type GoModFile,
 	type GoModuleRelease,
-	isUnknownGoModule,
 	readGoModFile,
 	readGoModuleRelease,
 	readGoModuleVersions,
 } from "./goModuleProxy"
 import { toGitHubModule, toGoModulePath } from "./goModules"
+import { isUnknownPackageError } from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createUpstreamEvidenceReader, type PackageUpstream, recordPackageCoverageGap } from "./packageUpstreamEvidence"
 import { isStableVersion, toMajorVersion } from "./packageVersions"
@@ -108,7 +108,7 @@ export async function isPublicGoModule(
 
 async function readModuleHistory(modulePath: string, asOf: Date, signal?: AbortSignal): Promise<GoModuleHistory> {
 	// a module with no release has only its latest commit
-	const moduleVersions = await readGoModuleVersions(modulePath, signal)
+	const moduleVersions = await readUsableModuleVersions(modulePath, signal)
 	const newestVersion = moduleVersions.filter(isStableVersion).at(-1) ?? moduleVersions.at(-1)
 	if (!newestVersion) {
 		const latestRelease = await readGoModuleRelease(modulePath, undefined, signal)
@@ -130,6 +130,21 @@ async function readModuleHistory(modulePath: string, asOf: Date, signal?: AbortS
 	}
 	const latestRelease = await readGoModuleRelease(modulePath, newestVersion, signal)
 	return { versions: moduleVersions, latestRelease, latestModFile }
+}
+
+// list the versions that Go chooses from. a version marked +incompatible is from before the module had a go.mod, so Go
+// leaves the version out once a release has a go.mod
+async function readUsableModuleVersions(modulePath: string, signal?: AbortSignal): Promise<string[]> {
+	const listedVersions = await readGoModuleVersions(modulePath, signal)
+	const compatibleVersions = listedVersions.filter((listedVersion) => !listedVersion.endsWith("+incompatible"))
+	const newestCompatibleVersion = compatibleVersions.at(-1)
+	if (!newestCompatibleVersion || compatibleVersions.length === listedVersions.length) {
+		return listedVersions
+	}
+
+	// check for a go line, because the proxy writes a go.mod without a go line for a release that has no go.mod
+	const { goVersion } = await readGoModFile(modulePath, newestCompatibleVersion, signal)
+	return goVersion ? compatibleVersions : listedVersions
 }
 
 function isRetractedVersion({ retractedRanges }: GoModFile, version: string): boolean {
@@ -179,7 +194,7 @@ async function addNextMajor(releaseEvidence: PackageReleaseEvidence, modulePath:
 		addRelease(releaseEvidence, nextHistory.latestRelease)
 	} catch (error) {
 		// most modules have no next major
-		if (!isUnknownGoModule(error)) {
+		if (!isUnknownPackageError(error)) {
 			recordPackageCoverageGap(releaseEvidence, "Couldn’t check for the next major version.")
 		}
 	}
@@ -194,7 +209,7 @@ async function addInstalledVersion(
 	try {
 		addRelease(releaseEvidence, await readGoModuleRelease(modulePath, installedVersion))
 	} catch (error) {
-		if (!isUnknownGoModule(error)) {
+		if (!isUnknownPackageError(error)) {
 			recordPackageCoverageGap(releaseEvidence, "Couldn’t read the installed version from the Go module proxy.")
 		}
 	}

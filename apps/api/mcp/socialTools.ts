@@ -21,8 +21,9 @@ import { type CommentPostResult, deleteComment, postComment } from "../social/co
 import { type ReactionWriteResult, saveReaction } from "../social/reactions"
 import { type ResolvedSocialTarget, resolveSocialTarget, toSocialReader } from "../social/socialTargets"
 import { hasAcceptedCurrentTerms } from "../termsAcceptance"
+import { toToolReactionCounts } from "./findingResults"
 import { toMcpViewMeta } from "./mcpViewData"
-import { CONNECT_ACCOUNT_TEXT, TERMS_REJECTION_TEXT, toToolReactionCounts, UNTRUSTED_TEXT_NOTICE } from "./results"
+import { CONNECT_ACCOUNT_TEXT, TERMS_REJECTION_TEXT, UNTRUSTED_TEXT_NOTICE } from "./results"
 import { type ToolCaller, toMcpAnalyticsProperties, toToolCallerUserId } from "./toolCaller"
 import { type RegisterToolsOptions, toTextResult } from "./toolShapes"
 

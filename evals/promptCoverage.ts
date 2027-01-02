@@ -128,6 +128,9 @@ export const promptCoverage: Record<string, Coverage> = {
 	"prepare-quality-guidance": ["inspection-findings"],
 	"prepare-security-guidance": ["inspection-findings"],
 	"extract-skill-entries": ["package-skills"],
+	"follow-package-releases": {
+		reason: "It becomes the prompt of a new Skill's Topic, which its admin can edit. No model gets it alone.",
+	},
 	"propose-topic-memories": ["topic-memories"],
 	"rank-upgrade-features": ["inspection-findings"],
 	"read-inspection-subject": ["inspection-findings"],
@@ -142,6 +145,7 @@ export const promptCoverage: Record<string, Coverage> = {
 	"suggest-sources": ["source-suggestions"],
 	"summarize-link-topic-post": ["topic-post-summary"],
 	"summarize-personal-sources-context": ["personal-sources-context"],
+	"scan-review-major-release": ["review-pipeline"],
 	"scan-review-topic-memories": ["review-pipeline", "personal-sources-scoring"],
 	"summarize-resource": ["review-pipeline"],
 	"judge-resource-safety": ["review-pipeline"],

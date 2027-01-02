@@ -45,6 +45,7 @@ type UnreadFinding = {
 	createdAt?: Date
 	contentBytes?: number | null
 	relevanceExplanation?: string
+	packageKey?: string
 }
 
 // a row the ranking and the reading budget read
@@ -85,11 +86,12 @@ function toUnreadRow(unreadFinding: UnreadFinding, unreadCount: number): unknown
 		`Title ${unreadFinding.findingId}`,
 		createdAt,
 		createdAt,
-		// the review
+		// the review, and the package that the Finding is about
 		unreadFinding.relevanceScore ?? 0.8,
 		unreadFinding.relevanceExplanation ?? "Worth reading.",
 		0,
 		null,
+		unreadFinding.packageKey ?? null,
 		// its Topic, its length, its arrival, and the user's own columns
 		"topic-1",
 		"Espresso",

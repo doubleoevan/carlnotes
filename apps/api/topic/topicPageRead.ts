@@ -1,5 +1,6 @@
 // a topic's page read: the head with the page, served to visitors from one copy per topic
 import type { TopicPageRead } from "@carlnotes/contracts/pageReads"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { isInspectionAccessRevoked } from "@carlnotes/db/topicViewAccess"
 import { readVisitorPage, toVisitorTopicPageKey } from "@carlnotes/db/visitorPageCaches"
@@ -40,7 +41,7 @@ export async function readTopicPageRead({
 
 	// the copy holds the first page. a first page that holds every Topic Post is also the last page of a later read
 	const topic = cached?.topic
-	if (topic?.inspectionKind && (await isInspectionAccessRevoked(topic))) {
+	if (isInspectionTopic(topic) && (await isInspectionAccessRevoked(topic))) {
 		return null
 	}
 	// Serve the cached page only after rechecking access.

@@ -5,6 +5,7 @@
 import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import { type ScheduledInspectionHistoryRow, toUpcomingInspectionStarts } from "@carlnotes/contracts/inspectionSchedule"
 import { SCHEDULED_SLOT_LOOKBACK_MS } from "@carlnotes/contracts/scanSchedule"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toUpcomingScanStarts, type UpcomingStart } from "@carlnotes/contracts/upcomingScans"
 import { db } from "@carlnotes/db"
 import { isWithinDailyTopicLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/dailyTopicLimits"
@@ -45,7 +46,7 @@ export async function loadUpcomingStarts({
 }): Promise<Map<string, UpcomingStart[]>> {
 	// the scan Topics' recorded slots, last successes and running Scans, the inspection Topics' latest Inspections, and
 	// the owners' daily topic allowances and daily Scans cutoffs
-	const scanTopics = calendarTopics.filter(({ topic }) => !topic.inspectionKind)
+	const scanTopics = calendarTopics.filter(({ topic }) => !isInspectionTopic(topic))
 	const scanTopicIds = scanTopics.map(({ topic }) => topic.id)
 	const dailyScanTopics = scanTopics.filter(({ topic }) => isDailyFrequency(topic.frequency))
 	const dailyOwnerIds = [...new Set(dailyScanTopics.map(({ topic }) => topic.ownerId))]
@@ -58,7 +59,9 @@ export async function loadUpcomingStarts({
 	] = await Promise.all([
 		loadRecordedScheduledSlotAts(scanTopicIds, now),
 		loadScanTopicLatestScans(scanTopicIds),
-		loadInspectionHistories(calendarTopics.filter(({ topic }) => topic.inspectionKind).map(({ topic }) => topic.id)),
+		loadInspectionHistories(
+			calendarTopics.filter(({ topic }) => isInspectionTopic(topic)).map(({ topic }) => topic.id),
+		),
 		loadDailyTopicIdsForOwners(dailyOwnerIds),
 		loadDailyScansCutoffOwnerIds({ ownerIds: dailyOwnerIds, now, stage: "api-route" }),
 	])

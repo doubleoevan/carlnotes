@@ -45,9 +45,24 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	if (!(await loadPromptFragment("chat-search-topic-memories", { topicMemories: "" }))) {
 		throw new Error("Empty Topic Memory search prompt")
 	}
+	// load the prompt that a new Skill starts with
+	const skillTopicPrompt = await loadPromptFragment("follow-package-releases", {
+		packageDisplayName: "HTTPX",
+		languageName: "Python",
+		packageName: "httpx",
+	})
+	if (!skillTopicPrompt) {
+		throw new Error("Empty prompt of a new Skill")
+	}
 	// the single-purpose prompts
 	const topicMemoryBackground = await loadPromptFragment("scan-review-topic-memories", { topicMemories: "" })
-	const resourceScorePrompt = await buildScorePrompt("sample content", "sample topic context", topicMemoryBackground)
+	const majorReleasePrompt = await loadPromptFragment("scan-review-major-release")
+	const resourceScorePrompt = await buildScorePrompt(
+		"sample content",
+		"sample topic context",
+		topicMemoryBackground,
+		majorReleasePrompt,
+	)
 	const linkSafetyPrompt = await buildLinkSafetyPrompt("sample content", "sample topic context")
 	const topicMemoryDraftPrompt = await buildTopicMemoryDraftPrompt({
 		findings: [

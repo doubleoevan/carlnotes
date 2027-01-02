@@ -35,6 +35,11 @@ export const Inspection: Story = {
 	args: { topic: SCAN_CALENDAR_STORY_TOPICS.inspection },
 }
 
+// Releases, whose weekly frequency is fixed, so only its time and day show
+export const ReleasesTopic: Story = {
+	args: { topic: SCAN_CALENDAR_STORY_TOPICS.releases },
+}
+
 // an inspection Topic that starts on each push, with no week, day or time
 export const InspectionOnPush: Story = {
 	args: { topic: { ...SCAN_CALENDAR_STORY_TOPICS.inspection, scheduledFrequency: "push", slotFrequency: null } },

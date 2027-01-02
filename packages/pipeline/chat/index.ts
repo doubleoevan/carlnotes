@@ -6,7 +6,7 @@ import { toChatTools, toTopicEditPreviewChoice } from "./chatReplyTools"
 
 export { toAvailableTopicActions, toTopicEditPreviewChoice } from "./chatReplyTools"
 
-import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
+import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import type { ChatReplySpend } from "@carlnotes/models/budget"
@@ -91,7 +91,7 @@ export async function streamChatReply(chatTurnInput: ChatTurnInput): Promise<Cha
 		// a Security Topic's reply is priced before its call, so a reply whose cost cannot be charged never starts
 		securityChatPrices = chatTurnInput.customerChat
 			? null
-			: await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
+			: await readSecurityChatPrices(toChatContextTopic(chatContext)?.inspectionKind)
 	} catch (retrievalError) {
 		// keep the chat contents out of error reports
 		const privateModelError = toPrivateModelError(retrievalError)
@@ -101,7 +101,7 @@ export async function streamChatReply(chatTurnInput: ChatTurnInput): Promise<Cha
 	// Use the same privacy settings for typed and spoken answers. A Security Topic's reply runs on Claude Opus.
 	const chatRetryLimit = toChatRetries(chatTurnInput)
 	const canSearchWeb = "topicSettings" in chatContext ? canSearchWebForTopic(chatContext) : true
-	const { model: chatReplyModel, writer } = selectReplyWriter(chatTurnInput, toChatContextInspectionKind(chatContext))
+	const { model: chatReplyModel, writer } = selectReplyWriter(chatTurnInput, toChatContextTopic(chatContext))
 	// a question asked from the podcast player is one structured call with no tools, whose speaker streams first
 	if (chatTurnInput.podcastEpisodeChapter) {
 		return {
@@ -285,11 +285,11 @@ function toChatRetries(chatTurnInput: ChatTurnInput): number | undefined {
 	return chatTurnInput.customerChat || chatTurnInput.shouldReadTopicMemories ? 0 : undefined
 }
 
-// the inspection kind of the Topic a reply reads, which picks its model. a team or new-topic chat reads no Topic
-function toChatContextInspectionKind(
+// the Topic that a reply reads, whose kind picks the reply's model. a team or new-topic chat reads no Topic
+function toChatContextTopic(
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
-): InspectionKind | null {
-	return "inspectionKind" in chatContext ? (chatContext.inspectionKind ?? null) : null
+): Pick<ChatContext, "topicKind" | "inspectionKind"> | null {
+	return "topicSettings" in chatContext ? chatContext : null
 }
 
 /**
@@ -413,16 +413,18 @@ function hasPrivateChatMaterial(
 	)
 }
 
-function selectReplyWriter(input: ChatTurnInput, inspectionKind: InspectionKind | null | undefined) {
+function selectReplyWriter(input: ChatTurnInput, chatTopic: Pick<ChatContext, "topicKind" | "inspectionKind"> | null) {
 	if (input.customerChat) {
 		return { model: customerChatModel(input.customerChat, "reply") }
 	}
+	// a Security Topic's reply runs on Claude Opus
 	const { litellmApiKey } = input
+	const inspectionKind = chatTopic?.inspectionKind
 	if (inspectionKind === "security") {
 		return { model: chatModel({ litellmApiKey, inspectionKind }) }
 	}
 	// Keep the tested Topic and podcast paths together.
-	const writer = chatWritingTask(input, inspectionKind)
+	const writer = chatWritingTask(input, chatTopic)
 	const model =
 		writer === "topicChat" ? chatModel({ litellmApiKey, inspectionKind }) : writingModel(writer, litellmApiKey)
 	return { model, writer }

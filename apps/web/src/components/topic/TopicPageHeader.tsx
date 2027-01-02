@@ -15,6 +15,7 @@ import { toSubscribeTooltip } from "@/lib/utils"
 import { setChatPanelState } from "@/stores/chatPanelStore"
 import { TopicInfoPopover } from "./Topic"
 import { TopicByline } from "./TopicByline"
+import { TopicExplainerLink } from "./TopicExplainerLink"
 import { TopicHeaderImage } from "./TopicImageButton"
 import { TopicTags } from "./TopicTags"
 
@@ -33,8 +34,8 @@ type TopicHeaderProps = {
 
 /**
  * Renders a topic's header: the image, which an editor clicks to edit, with the title and its chat mention badge, the
- * inspection Topic's repository line, the byline and reactions under it, the details line of the page's counts under
- * them, and the tags beside it.
+ * link to the docs page that explains Inspections, the inspection Topic's repository line, the byline and reactions
+ * under it, the details line of the page's counts under them, and the tags beside it.
  */
 export function TopicHeader({
 	topic,
@@ -55,44 +56,47 @@ export function TopicHeader({
 			    in its own text so a wrapped title keeps the icon beside its last word */}
 			<div className={toTopicHeaderGridClass({ hasTags: topic.tags.length > 0, hasActions: false })}>
 				<TopicHeaderImage
-					inspectionKind={topic.inspectionKind}
-					packageSkill={topic.packageSkill}
+					topic={topic}
 					image={topic.image}
 					name={topic.name}
-					editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}
+					editLabel={toEditImageDialogTitle({ ...topic, kind: "topic" })}
 					onEdit={topic.canEdit ? onEditImage : undefined}
 				/>
-				{/* biome-ignore lint/a11y/useKeyWithClickEvents: the note icon in the heading is the keyboard path */}
-				<h1
-					onClick={() => setIsNoteOpen(true)}
-					onMouseEnter={() => setIsNoteHintOpen(true)}
-					onMouseLeave={() => setIsNoteHintOpen(false)}
-					className={cn(TOPIC_HEADER_AREA_CLASSES.title, "font-display cursor-pointer text-2xl leading-tight")}
-				>
-					{/* the chat mention count sits on the name, and its click opens the chat instead of the title's note */}
-					<span className="relative">
-						{topic.name}
-						<PageUpdateCountBadge
-							topicId={topic.id}
-							onClick={(event) => {
-								// the click opens the chat in place, never the link or the title's note
-								event.preventDefault()
-								event.stopPropagation()
-								setChatPanelState("open")
-							}}
-							onMouseEnter={() => setTimeout(() => setIsNoteHintOpen(false), 0)}
-							className="-right-2"
+				<div className={TOPIC_HEADER_AREA_CLASSES.title}>
+					{/* biome-ignore lint/a11y/useKeyWithClickEvents: the note icon in the heading is the keyboard path */}
+					<h1
+						onClick={() => setIsNoteOpen(true)}
+						onMouseEnter={() => setIsNoteHintOpen(true)}
+						onMouseLeave={() => setIsNoteHintOpen(false)}
+						className="font-display cursor-pointer text-2xl leading-tight"
+					>
+						{/* the chat mention count sits on the name, and its click opens the chat instead of the title's note */}
+						<span className="relative">
+							{topic.name}
+							<PageUpdateCountBadge
+								topicId={topic.id}
+								onClick={(event) => {
+									// the click opens the chat in place, never the link or the title's note
+									event.preventDefault()
+									event.stopPropagation()
+									setChatPanelState("open")
+								}}
+								onMouseEnter={() => setTimeout(() => setIsNoteHintOpen(false), 0)}
+								className="-right-2"
+							/>
+						</span>
+						<TopicInfoPopover
+							topic={topic}
+							isInline
+							isOpen={isNoteOpen}
+							onOpenChange={setIsNoteOpen}
+							isHintOpen={isNoteHintOpen}
+							onHintOpenChange={setIsNoteHintOpen}
 						/>
-					</span>
-					<TopicInfoPopover
-						topic={topic}
-						isInline
-						isOpen={isNoteOpen}
-						onOpenChange={setIsNoteOpen}
-						isHintOpen={isNoteHintOpen}
-						onHintOpenChange={setIsNoteHintOpen}
-					/>
-				</h1>
+					</h1>
+					{/* the link to the page that explains Inspections, on an Inspection, a Skill and Releases */}
+					<TopicExplainerLink topic={topic} />
+				</div>
 				{/* tags row, left out for an untagged topic */}
 				<TopicTags tags={topic.tags} />
 				{/* an inspection Topic's repository line, then the byline and the topic's reactions, then the counts of the

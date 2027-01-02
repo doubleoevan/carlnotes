@@ -3,10 +3,10 @@ import {
 	type SkillTopicElements,
 	type SkillTopicSectionProps,
 } from "@carlnotes/core/components/SkillTopicSection"
-import { CpuAi, ExternalLink } from "lucide-react-native"
+import { CpuAi } from "lucide-react-native"
 import { useWindowDimensions, View } from "react-native"
 import { copyText } from "@/clipboard"
-import { AnchorLink } from "@/components/common/AnchorLink"
+import { LaunchLink } from "@/components/common/LaunchLink"
 import { ReadingCard } from "@/components/common/ReadingCard"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -23,6 +23,7 @@ export function SkillTopicSection({ topic }: SkillTopicSectionProps) {
 }
 
 const SKILL_ELEMENTS: SkillTopicElements = {
+	GuideDescription: ({ children }) => <Text className="mb-2 text-sm">{children}</Text>,
 	Card: ReadingCard,
 	Section: ({ title, action, children }) => (
 		<CollapsibleSection
@@ -41,16 +42,7 @@ const SKILL_ELEMENTS: SkillTopicElements = {
 			<Text accessibilityRole="header" className="shrink text-lg font-bold">
 				{packageName}
 			</Text>
-			<AnchorLink
-				onPress={onPress}
-				href={href as `https://${string}`}
-				accessibilityLabel={children}
-				hitSlop={14}
-				className="flex-row shrink-0 items-center gap-1"
-			>
-				<Text className="text-sm text-link">{children}</Text>
-				<Icon as={ExternalLink} className="size-3 text-link" accessible={false} />
-			</AnchorLink>
+			<LaunchLink label={children} href={href} onPress={onPress} className="self-center" />
 		</View>
 	),
 	Markdown: (props) => <SafeNoteText {...props} variant="article" />,

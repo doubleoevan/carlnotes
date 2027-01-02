@@ -1,12 +1,13 @@
 // one page of a profile's or a team's topics in a list's order, with where the page sits and how many of the whole
-// list are featured, the page read that keeps a page past the end at the list's last page, the filter of one topic
-// kind, and the filter of the topics that match either of two filters
+// list are featured, the page read that keeps a page past the end at the list's last page, the filter of the kinds of
+// Topic a list shows, and the filter of the topics that match either of two filters
 
 import { type CardsPagePosition, toShownPageIndex } from "@carlnotes/contracts/cardPages"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
+import { topicKinds } from "@carlnotes/contracts/enums"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import { type DbHandle, db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, count, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
+import { asc, count, inArray, type SQL, sql } from "drizzle-orm"
 
 // a topic's row
 type TopicRow = typeof topics.$inferSelect
@@ -117,19 +118,18 @@ export async function loadClampedPage<PageRow extends Partial<ListCounts>>({
 }
 
 /**
- * Returns the filter of one topic kind: an inspection Topic for inspections and any other topic for topics, or no filter
- * for no kind.
+ * Returns the filter of the kinds of Topic that a list shows, or undefined if the request names no kind. Several kinds
+ * have commas between them.
  */
-export function toTopicFeedKindFilter(topicKind: TopicFeedKind | undefined): SQL | undefined {
-	if (!topicKind) {
+export function toTopicFeedKindFilter(topicFeedKindsQuery: string | undefined): SQL | undefined {
+	if (!topicFeedKindsQuery) {
 		return undefined
 	}
-	const kinds = topicKind.split(",")
-	return or(
-		kinds.includes("inspections") ? isNotNull(topics.inspectionKind) : undefined,
-		kinds.includes("skills") ? isNotNull(topics.packageSkill) : undefined,
-		kinds.includes("topics") ? and(isNull(topics.inspectionKind), isNull(topics.packageSkill)) : undefined,
+	const requestedFeedKinds = topicFeedKindsQuery.split(",")
+	const shownTopicKinds = topicKinds.filter((topicKind) =>
+		requestedFeedKinds.includes(TOPIC_KIND_DEFINITIONS[topicKind].topicFeedKind),
 	)
+	return inArray(topics.topicKind, shownTopicKinds)
 }
 
 // two filters of topics, a missing one adding no topic

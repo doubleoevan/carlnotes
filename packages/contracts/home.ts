@@ -2,13 +2,12 @@
 // cards, and the card shapes both apps draw
 import { z } from "zod"
 import { cardsPagePosition, optionalCardsPageNumber, pagedQuery, toCardsListPage } from "./cardPages"
-import { inspectionKindDisplay } from "./inspections"
-import { packageSkill } from "./packageSkills"
 import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
 import type { ReactionSummary } from "./social"
 import { teamIdentity } from "./teamIdentity"
 import { topicImageUrls } from "./topicImages"
+import { topicKindFields } from "./topicKindFields"
 import { topicPostCard } from "./topicPosts"
 import { topicUpdatesResponse, topicUpdatesWindows } from "./topicUpdates"
 
@@ -32,10 +31,8 @@ export const topicCard = z.object({
 	teamLink: teamIdentity.nullable(),
 	reactionCount: z.number().int().nonnegative(),
 	latestPodcastEpisode: podcastEpisodeSummary.nullable(),
-	// the inspection kind of an inspection Topic, which the card names on a badge. null for a Topic that runs Scans, and
-	// absent from an api older than the field
-	inspectionKind: inspectionKindDisplay.nullable().optional(),
-	packageSkill: packageSkill.nullable().optional(),
+	// the kind of the Topic, which the card names on a badge
+	...topicKindFields,
 })
 
 export type TopicCard = z.infer<typeof topicCard>

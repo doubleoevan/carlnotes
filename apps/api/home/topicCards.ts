@@ -103,6 +103,7 @@ function toTopicCardList(
 			path: toTopicPath(topicRow),
 			image: closedTopicIds.has(topicRow.id) ? null : toTopicImageUrlsOrNull(topicRow.id, topicRow.imageHash),
 			tags: closedTopicIds.has(topicRow.id) ? [] : topicRow.tags,
+			topicKind: topicRow.topicKind,
 			inspectionKind: topicRow.inspectionKind,
 			packageSkill: topicRow.packageSkill,
 			owner: topicOwners.get(topicRow.id)?.owner ?? null,

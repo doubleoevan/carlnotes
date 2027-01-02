@@ -1,5 +1,6 @@
 // the scope of an inspection Topic's repository journal: the Topic with its repository and fact pool, the pool's lock,
 // and the source Topics and facts that a reader of the Topic may read
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { DbHandle } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
 import { repositoryTakeaways as facts, inspectionRepositories } from "@carlnotes/db/schema/inspections"
@@ -9,7 +10,10 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { repositoryPool } from "./repositoryTakeaways"
 
 // an inspection Topic with its repository and the pool its facts belong to
-export type JournalScope = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "teamId" | "visibility"> & {
+export type JournalScope = Pick<
+	typeof topics.$inferSelect,
+	"id" | "ownerId" | "teamId" | "visibility" | "topicKind"
+> & {
 	inspectionKind: NonNullable<typeof topics.$inferSelect.inspectionKind>
 	repositoryId: number
 	repositoryVisibility: string
@@ -21,7 +25,8 @@ const sharedTags = ["performance", "product", "upgrades", "quality"] as const
 
 /**
  * Returns an inspection Topic's journal scope, recomputed from current rows so a transfer or a grant revocation moves
- * every ownership boundary. A Topic without a kind, and a public Topic on a private repository, have none.
+ * every ownership boundary. Returns null for a Topic without Inspections, and for a public Topic on a private
+ * repository.
  */
 export async function loadJournalScope(handle: DbHandle, topicId: string): Promise<JournalScope | null> {
 	const [journalTopicRow] = await handle
@@ -37,16 +42,15 @@ export async function loadJournalScope(handle: DbHandle, topicId: string): Promi
 			and(eq(topics.id, inspectionRepositories.topicId), eq(topics.ownerId, inspectionRepositories.ownerId)),
 		)
 		.where(eq(topics.id, topicId))
-	// refuse a Topic without a kind, and a public Topic on a private repository
+	// refuse a Topic that runs no Inspections, and a public Topic on a private repository
 	if (
-		!journalTopicRow?.inspectionKind ||
+		!isInspectionTopic(journalTopicRow) ||
 		(journalTopicRow.repositoryVisibility !== "public" && journalTopicRow.visibility === "public")
 	) {
 		return null
 	}
 	return {
 		...journalTopicRow,
-		inspectionKind: journalTopicRow.inspectionKind,
 		pool: repositoryPool(journalTopicRow.ownerId, journalTopicRow.teamId, journalTopicRow.repositoryId),
 	}
 }

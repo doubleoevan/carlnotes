@@ -1,6 +1,7 @@
 // a topic finding as its row shows it, and the metadata line under its title
 
 import type { TopicFinding } from "@carlnotes/contracts/findings"
+import { hasFindingSkillAction } from "@carlnotes/core/components/FindingSkillAction"
 import {
 	type ResourceMetadataComponents,
 	ResourceMetadata as SharedResourceMetadata,
@@ -37,16 +38,19 @@ export function toTopicFindingTitleClass(isConsumed: boolean): string {
  */
 export function TopicFindingSummary({ resource, className, children, metadata }: TopicFindingSummaryProps) {
 	const titleClass = cn("max-w-full truncate text-left text-sm", toTopicFindingTitleClass(resource.isConsumed))
+	// a title over other metadata, or beside the Skill action, wraps to two lines, so a long package name doesn't cut
+	// off the version
+	const isWrappingTitle = Boolean(metadata) || hasFindingSkillAction(resource)
 	return (
 		<div className={cn("min-w-0", className)}>
 			{/* the title opens the note, and links out in a browser without JavaScript */}
-			<div className={cn("text-sm", !metadata && "truncate")}>
+			<div className={cn("text-sm", !isWrappingTitle && "truncate")}>
 				<PopoverTrigger asChild>
 					<AnchorLink
 						href={resource.url}
 						isUserContent
 						onClick={(event) => event.preventDefault()}
-						className={cn(titleClass, metadata && "line-clamp-2 whitespace-normal")}
+						className={cn(titleClass, isWrappingTitle && "line-clamp-2 wrap-anywhere whitespace-normal")}
 					>
 						{resource.title ?? resource.url}
 					</AnchorLink>

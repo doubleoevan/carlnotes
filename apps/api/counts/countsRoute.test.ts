@@ -6,9 +6,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { TopicPostKind } from "@carlnotes/contracts/enums"
 import { ZURICH_PLACE } from "@carlnotes/contracts/placeTestFixtures"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { takeDailyCountEntries } from "@carlnotes/db/dailyCountBuffer"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
+import { teams } from "@carlnotes/db/schema/teams"
 import { readViewerEstimate } from "@carlnotes/db/viewerCounts"
 import * as requestPlace from "../requestPlace"
 import type { TopicPostRow } from "../topicPost/topicPosts"
@@ -148,7 +149,7 @@ function stubUserRow(profileViewerCount = 0): void {
 function stubTeamRow(isPublic: boolean, viewerCount = 0): void {
 	stubConnectionPool((sentQuery) =>
 		sentQuery.text.includes('from "teams"')
-			? [["team-1", "Reading Club", null, null, isPublic, viewerCount, new Date(), null, null]]
+			? [toTableRow(teams, { id: "team-1", name: "Reading Club", isPublic, viewerCount, createdAt: new Date() })]
 			: [],
 	)
 }

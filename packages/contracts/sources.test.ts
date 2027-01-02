@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test"
 import {
 	CUSTOM_SOURCE_OPTIONS,
+	isCustomSourceKind,
 	REDDIT_RSS_FALLBACK_MODE,
 	SOURCE_RESULT_LABEL_CHARS,
 	toCustomSourceOption,
@@ -203,4 +204,10 @@ test("toFallbackModeLabel names each keyless feed and passes an unknown mode thr
 	expect(toFallbackModeLabel(REDDIT_RSS_FALLBACK_MODE)).toBe("Reddit's public RSS feed")
 	expect(toFallbackModeLabel(YOUTUBE_ATOM_FALLBACK_MODE)).toBe("YouTube's public feed")
 	expect(toFallbackModeLabel("bluesky-public")).toBe("bluesky-public")
+})
+
+test("a user can add every kind of Source but a default Source and the Source of Open Source Releases", () => {
+	expect(["rss", "reddit", "ai_agent"].filter(isCustomSourceKind)).toEqual(["rss", "reddit", "ai_agent"])
+	expect(["search", "package_registries"].filter(isCustomSourceKind)).toEqual([])
+	expect(toSourceSummary("package_registries", {})).toBe("package registries")
 })

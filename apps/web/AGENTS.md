@@ -47,7 +47,8 @@ per route. `router.tsx` builds the router from the generated `routeTree.gen.ts` 
 writes the browser bundle to `apps/web/dist/client/` and the server build to `apps/web/dist/server/`. The api serves
 the browser bundle and renders pages through the server build, behind its own routes. Nothing imports this app.
 
-- `routes/` — the route tree. `__root.tsx` is the document, the site-wide head, the one toast host every route shares,
+- `routes/` — the route tree. `__root.tsx` is the document, the site-wide head, the one toast host and the one dialog
+  for a refused copy that every route shares,
   and the loader that reads whether the request brings a session cookie. `_layout.tsx` wraps every page but the sign-in
   pages and the join page in the header, search bar, footer, and chat panel, and it turns server rendering off if the
   request brings a session cookie, so a signed-in user's pages render in the browser. A route file names its
@@ -177,6 +178,7 @@ the browser bundle and renders pages through the server build, behind its own ro
 - `components/session/` — the login and signup pages' layout and their sign-in pieces. `SessionLayout.tsx` opens the
   Google, GitHub, and Apple sign-ins and says so if one does not open. `VerifyEmailNotice.tsx` is the
   notice the signup page shows after a password signup, with a button straight into the app.
+  The links between the two pages and the verification email keep the page to come back to.
   `TermsAcceptanceDialog.tsx` renders core's `TermsAcceptanceNotice` in a dialog the layout mounts, for a signed-in
   user whose accepted Terms version is stale or whose write the api rejected for the Terms. It fails open: Not now and
   the close control put it off until the next rejected write, and a session without a version field never sees it. `signupPrompts.ts` holds
@@ -214,6 +216,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   removals, then the invites and the team change, with `MISSING_FIELD_NOTES` and `showSaveError` beside it;
   `EditTopicModal.test.tsx` covers both modules. `TopicSourceEditor.tsx` is the modal's sources field, with its source
   rows in `TopicSource.tsx` and its add a source link and Recommend button in `AddSourceButtons.tsx`.
+  `PodcastSwitch.tsx`, `TopicScheduleFields.tsx` and `TopicVisibilityFields.tsx` are its other groups of fields.
   `TopicSource` and `TopicDefaultSource` adapt core's shared components, preserving the DOM badges, summaries, and
   tooltips. `core/lib/topicSources.ts` owns the staged summary formatter used by both editors.
 - `components/team/` — the team page's header, gate, menu, dialogs, and buttons, and the team modal. `TeamHeader.tsx`
@@ -340,7 +343,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   `UnpublishedPodcastEpisodeCard.tsx`'s `PodcastEpisodeProgressLine`, and core's `useTopicVideoRenderingPoll` reads the
   film's status read (`GET /api/status/episodes/:id/topic-video`) until the film leaves rendering, then the page once.
   `pages/PodcastEpisodePage.tsx` shows `UnpublishedPodcastEpisodeCard` with
-  `isVideoRendering` in its Coffee Break Film section for a podcast episode whose film is rendering, and its poll replaces the page once the film is no
+  `isVideoRendering` in its film section for a podcast episode whose film is rendering, and its poll replaces the page
+  once the film is no
   longer rendering. A failed poll read of the topic page keeps the page shown.
   Both players use `PodcastEpisodeSeekBar`. Hovering a chapter shows `PodcastEpisodeChapterPreview.tsx`, a popover
   anchored to the segment. The popover stays open while hovered. On the seek bar, Enter focuses the current chapter's
@@ -348,8 +352,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   favicon. `podcastEpisodeChapterImages.ts` tries the Finding's link preview image, the generated
   chapter image for an episode with a film, and the podcast card, in that order. Failed chapter images are skipped
   on the next hover.
-  `pages/PodcastEpisodePage.tsx` holds the film in its Coffee Break Film section above the
-  player card in its Coffee Break podcast section. Core `useShownPodcastEpisode` owns selection and recording polling; the web
+  `pages/PodcastEpisodePage.tsx` holds the film in its film section above the player card in its podcast section, which
+  the Topic's kind names, such as Coffee Break film and Coffee Break podcast. Core `useShownPodcastEpisode` owns
+  selection and recording polling; the web
   supplies its search parameter.
 - `components/inspection/` — the inspection Topic's pieces over core's components. `NewInspectionDialog.tsx` is the
   new inspection dialog. Connect GitHub opens `/topics?inspect=connect` in a separate tab. Readers can search
@@ -503,7 +508,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   imports from `@carlnotes/core/stores/`. Core's `podcastEpisodeListenStore.ts` keeps whether the user is signed in
   and saves a signed-in user's progress in the loaded podcast episode, its playback start once per load, for the player
   store.
-- `hooks/` — the React hooks that read the browser or a route, `useTopicPagePayload.ts` among them, the topic page's
+- `hooks/` — the React hooks that read the browser or a route. `useInspectParameter.ts` handles the way to GitHub and
+  back at `/topics?inspect=connect` and `/topics?inspect=connected`, and the checkout's return at `/topics?inspect=new`.
+  `useTopicPagePayload.ts` is the topic page's
   payload, which a navigation in the browser reads from the topic's page read, its poll reload, which keeps the shown
   topic through `replaceEqualDeep` if the page is unchanged, and a signed-in reader's related topics from their own
   read. The scan button's poll reads the Topic's scan status read (`GET /api/status/topics/:id/scan`) through core's
@@ -567,7 +574,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   story when the theme changes. Every docs page, MDX or component, shows the toolbar's theme on the app's page fill,
   and a story in its own frame on a docs page takes that page's theme from its `dark` class. The preview checks every
   story against the WCAG 2 A and AA rules at error level, mocks every other `@carlnotes/client` module, mounts the toast
-  host, adds the `scripted` class as the app's head script does, and rejects any `/api` fetch on its own origin through
+  host and the dialog for a refused copy, adds the `scripted` class as the app's head script does, and rejects any
+  `/api` fetch on its own origin through
   `toGuardedFetch` in `src/nightshift/guardedFetch.ts`. A story's parameters name who it renders for (`session`:
   `visitor`, `user`, or `admin`, from `.storybook/fixtures.ts`), put it on the card fill when the app shows the
   component on a card, a table, a popover, or a dialog (`surface: "card"`), put a header control on the header's hero
@@ -783,8 +791,12 @@ Run `bun run smoke:browser-telemetry` to capture browser errors, visits and trac
 
 ## Skill Topics
 
-`components/topic/SkillTopicSection.tsx` adapts the shared responsive copy button, package heading, GitHub link and Markdown guide. Its Nightshift stories cover publication and absence. `components/common/ReadingCard.tsx` adapts the bounded reader for both a Skill and a podcast transcript.
+`components/topic/SkillTopicSection.tsx` adapts the responsive copy button, package heading, GitHub link and Markdown
+guide. Its Nightshift stories cover a published Skill, one before its first entry and the page of Open Source Releases.
+`components/topic/TopicExplainerLink.tsx` adapts the link under a Topic's name through
+`components/common/LaunchLink.tsx`, the standalone link with the launch icon. `components/common/ReadingCard.tsx` adapts
+the bounded reader for both a Skill and a podcast transcript.
 
-The existing TopicEditorChoiceDialog and EditTopicModal offer Language and Package to eligible admins through the existing Select and Input controls. TopicPage renders the shared SkillTopicSection. AdminPage lists blocked checks, PRs and retirement.
+The existing TopicEditorChoiceDialog and EditTopicModal offer Language and Package to eligible admins through the existing Select and Input controls. TopicEditorChoiceDialog also offers Releases, which makes Open Source Releases or opens it. EditTopicModal leaves out the fields that a kind's definition fixes. TopicPage renders the shared SkillTopicSection. The popup of a Finding shows its package's Skill through `FindingTopicRow`. `FindingSkillAction` puts View Skill, or an admin's Make a Skill, at the far right of the Finding's row and on a row of its own at the top of its popup. Make a Skill asks first, and opens EditTopicModal with the missing field marked if the server can't fill in everything. The row's hint has the class `row-hint`, which lets the pointer through to the row above it. `topicKindIcons.ts` maps each kind's icon name to its Lucide icon. AdminPage lists blocked checks, PRs and retirement.
 
 InspectionReportCard passes the existing AnchorLink to the shared report for public Skills. InspectionStartButton and NewInspectionDialog show the shared estimate label and amount. Keep the Budget line separate and allow long names and amounts to wrap.

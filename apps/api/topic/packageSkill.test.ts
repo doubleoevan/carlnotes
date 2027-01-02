@@ -1,10 +1,12 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import { type SkillRegistry, skillLanguageOptions, skillLanguages } from "@carlnotes/contracts/packageSkills"
 import { updateTopicFieldsPayload, updateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
+import { loadAdminSkills, retireSkillEntry } from "@carlnotes/db/adminSkills"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
-import { loadAdminSkills, loadPublishedSkill, retireSkillEntry } from "@carlnotes/db/packageSkills"
+import { loadPublishedSkill } from "@carlnotes/db/packageSkills"
 import { packageSkills, skillEntries, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { queueSkillScan } from "@carlnotes/pipeline/packageSkills/extractSkillEntries"
@@ -106,12 +108,14 @@ test("admin creates, converts and clears a public Topic", async () => {
 		const queries = editor()
 		await db.transaction((tx) => savePackageSkill(tx, "t", "a", payload, create))
 		expect(queries.some((q) => q.text.includes('insert into "skill_extractions"'))).toBe(true)
+		expect(queries.find((sentQuery) => sentQuery.text.startsWith('update "topics"'))?.values).toContain("skill")
 		restoreConnectionPool()
 	}
 	// Clear the package assignment and request withdrawal.
 	const queries = editor(true)
 	await db.transaction((tx) => savePackageSkill(tx, "t", "a", { ...payload, packageSkill: null }))
 	expect(queries.some((q) => q.text.includes('insert into "skill_publications"'))).toBe(true)
+	expect(queries.find((sentQuery) => sentQuery.text.startsWith('update "topics"'))?.values).toContain("topic")
 })
 // Fail before overwriting someone else's package.
 test("second assignment, stale edit and locked visibility are refused", async () => {
@@ -125,6 +129,23 @@ test("second assignment, stale edit and locked visibility are refused", async ()
 	await expect(db.transaction((tx) => savePackageSkill(tx, "t", "a", { visibility: "private" }))).rejects.toThrow(
 		"Clear Package",
 	)
+})
+
+test("an Inspection and the Releases Topic take no package", async () => {
+	for (const topicKind of ["inspection", "releases"] as const) {
+		const topicRow = toTableRow(topics, { id: "t", visibility: "public", skillVersion: 0, topicKind })
+		stubConnectionPool(({ text }) => (text.includes('from "users"') ? [["admin", "free", null]] : [topicRow]))
+
+		// the check before the save refuses the package, and so does the save on the locked row
+		const publicTopic = { id: "t", visibility: "public", topicKind } as typeof topics.$inferSelect
+		await expect(verifySkillSave("admin", payload, publicTopic)).rejects.toThrow(
+			"Choose a public Topic that can have a package.",
+		)
+		await expect(db.transaction((transaction) => savePackageSkill(transaction, "t", "a", payload))).rejects.toThrow(
+			"Choose a public Topic that can have a package.",
+		)
+		restoreConnectionPool()
+	}
 })
 
 test("chat cannot assign a package or hide a Skill, and ordinary edits leave it alone", async () => {
@@ -257,6 +278,25 @@ test("creating a Skill starts its guide after the commit", async () => {
 	const saveSteps = recordSaveSteps()
 	expect((await createTopic("user-1", skillTopicPayload, {} as never)).status).toBe("created")
 	expect(saveSteps).toEqual(["committed", "started topic-2"])
+})
+
+test("a new Skill keeps the most Findings and an ordinary Topic ten, if the save names no number", async () => {
+	spyOn(dailySpendCutoffs, "isFirstScanWaiting").mockResolvedValue(true)
+	spyOn(packageSkill, "verifySkillSave").mockResolvedValue(undefined)
+	spyOn(packageSkill, "savePackageSkill").mockResolvedValue(undefined)
+	spyOn(skillExtractionStarts, "startSkillExtractions").mockResolvedValue(undefined)
+
+	// save each kind without a max findings
+	const { maxTopicFindings: _, packageSkill: payloadPackageSkill, ...topicPayload } = skillTopicPayload
+	for (const [newTopicPayload, maxTopicFindings] of [
+		[{ ...topicPayload, packageSkill: payloadPackageSkill }, Math.max(...maxTopicFindingsOptions)],
+		[topicPayload, 10],
+	] as const) {
+		const sentQueries = stubTopicCreate()
+		expect((await createTopic("user-1", newTopicPayload, {} as never)).status).toBe("created")
+		const topicInsertQuery = sentQueries.find(({ text }) => text.startsWith('insert into "topics"'))
+		expect(topicInsertQuery?.values).toContain(maxTopicFindings)
+	}
 })
 
 test("adding a package to a Topic starts its guide after the commit", async () => {

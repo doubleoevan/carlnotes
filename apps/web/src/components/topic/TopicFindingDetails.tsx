@@ -1,8 +1,8 @@
 // a topic finding's link preview, the Topic finding note, the sender's private annotation, and the stats
 
-import type { TopicFinding } from "@carlnotes/contracts/findings"
+import type { FindingSkill, TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { toTopicPath } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { useFindingLinkPreview } from "@carlnotes/core/hooks/useFindingLinkPreview"
 import { type FindingTopicFields, useFindingTopic } from "@carlnotes/core/hooks/useFindingTopic"
 import { useTopicFindingNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
@@ -14,21 +14,20 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { useContext } from "react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { SpeechPlaybackButton } from "@/components/chat/SpeechPlaybackButton"
-import { AnchorLink, LinkOpenerContext } from "@/components/common/AnchorLink"
+import { LinkOpenerContext } from "@/components/common/AnchorLink"
 import { LinkPreviewCard } from "@/components/common/LinkPreviewCard"
 import { LinkPreviewLoading } from "@/components/common/LinkPreviewLoading"
 import { ScrollBox } from "@/components/common/ScrollBox"
-import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
 import { toNotesMarkdown } from "@/lib/notesMarkdown"
-import { SECTION_LABEL_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
+import { SECTION_LABEL_CLASS } from "@/lib/styleClasses"
+import { FindingTopicRow } from "./FindingTopicRow"
 import { TopicByline } from "./TopicByline"
-import { TopicImageLink } from "./TopicImageLink"
 import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
 import type { TopicResourceInfoTopic } from "./TopicResourceInfo"
 
 /**
- * A topic finding's link preview, the Topic finding note in a scroll box, the sender's private annotation, its topic linked
- * with its image and byline, and its stats.
+ * A topic finding's link preview, the Topic finding note in a scroll box, the sender's private annotation, the Skill of
+ * the finding's package, its topic linked with its image and byline, and its stats.
  * An embedded host's frame reaches no api of its own, so it shows no link preview.
  */
 export function TopicFindingDetails({
@@ -68,7 +67,8 @@ export function TopicFindingDetails({
 					<p className="text-sm">{personalAnnotation}</p>
 				</>
 			)}
-			{/* the topic the finding belongs to, over a divider */}
+			{/* the Skill of the finding's package, then the topic the finding belongs to, each over a divider */}
+			{resource.skill && <FindingSkillSection skill={resource.skill} isPlayable={!isInHost} />}
 			<FindingTopicSection
 				topic={topic}
 				podcastEpisode={podcastEpisode ?? null}
@@ -95,23 +95,41 @@ function TopicFindingNotePlayback({
 	return topicFindingNotePlayback && <SpeechPlaybackButton {...topicFindingNotePlayback} />
 }
 
+// the classes of a section over a divider, for the finding's Skill and for the finding's topic
+const FINDING_TOPIC_SECTION_CLASS = "border-separator-strong border-b border-dashed pt-3 pb-3"
+
+// the Skill of the finding's package, with the play button of the Skill's latest podcast episode and the button of the
+// Skill's latest film. an embedded host shows no button
+function FindingSkillSection({ skill, isPlayable: hasPlayButtons }: { skill: FindingSkill; isPlayable: boolean }) {
+	return (
+		<InfoSection className={FINDING_TOPIC_SECTION_CLASS} label={toTopicKindDefinition(skill).topicKindLabel}>
+			<FindingTopicRow
+				topic={skill}
+				image={skill.image}
+				podcastEpisode={hasPlayButtons ? skill.latestPodcastEpisode : null}
+				topicVideoPodcastEpisode={hasPlayButtons ? skill.latestTopicVideoPodcastEpisode : null}
+			/>
+		</InfoSection>
+	)
+}
+
 // the finding's topic over a divider. an embedded host shows the fields the caller passed, and a page reads the byline
 // and image if the caller lacks them
 function FindingTopicSection({
 	isReadable,
-	...findingTopicRowProps
-}: Omit<FindingTopicRowProps, "findingTopic"> & { isReadable: boolean }) {
+	...playableTopicRowProps
+}: Omit<PlayableTopicRowProps, "findingTopic"> & { isReadable: boolean }) {
 	return (
-		<InfoSection className="border-separator-strong border-b border-dashed pt-3 pb-3" label="Topic">
+		<InfoSection className={FINDING_TOPIC_SECTION_CLASS} label="Topic">
 			{isReadable ? (
-				<ReadFindingTopicRow {...findingTopicRowProps} />
+				<LoadedTopicRow {...playableTopicRowProps} />
 			) : (
-				<FindingTopicRow
-					{...findingTopicRowProps}
+				<PlayableTopicRow
+					{...playableTopicRowProps}
 					findingTopic={{
-						owner: findingTopicRowProps.topic.owner ?? null,
-						teamLink: findingTopicRowProps.topic.teamLink ?? null,
-						image: findingTopicRowProps.topic.image ?? null,
+						owner: playableTopicRowProps.topic.owner ?? null,
+						teamLink: playableTopicRowProps.topic.teamLink ?? null,
+						image: playableTopicRowProps.topic.image ?? null,
 					}}
 				/>
 			)}
@@ -120,54 +138,34 @@ function FindingTopicSection({
 }
 
 // the topic's row once its byline and image are known, with the loading line in its place until the read lands
-function ReadFindingTopicRow(props: Omit<FindingTopicRowProps, "findingTopic">) {
+function LoadedTopicRow(props: Omit<PlayableTopicRowProps, "findingTopic">) {
 	const { findingTopic, isLoading } = useFindingTopic({ topicId: props.topic.id, knownFields: props.topic })
 	return isLoading ? (
 		<CoffeeLoading className="min-h-12 text-sm" />
 	) : (
-		<FindingTopicRow {...props} findingTopic={findingTopic} />
+		<PlayableTopicRow {...props} findingTopic={findingTopic} />
 	)
 }
 
 // the topic, the latest podcast episode, the finding whose chapter the play button starts, and the byline and image
-type FindingTopicRowProps = {
+type PlayableTopicRowProps = {
 	topic: TopicResourceInfoTopic
 	podcastEpisode: PodcastEpisode | null
 	findingId: string
 	findingTopic: FindingTopicFields | null
 }
 
-// the topic's image spanning two lines, its name linked to its page with the play button that starts the finding's
-// chapter, or the whole podcast episode if no chapter narrates it, and its byline under the name
-function FindingTopicRow({ topic, podcastEpisode, findingId, findingTopic }: FindingTopicRowProps) {
+// the topic's row. the play button starts the finding's chapter, or the whole podcast episode if no chapter narrates
+// the finding
+function PlayableTopicRow({ topic, podcastEpisode, findingId, findingTopic }: PlayableTopicRowProps) {
 	return (
-		<div className="flex items-center gap-3">
-			<TopicImageLink
-				image={findingTopic?.image ?? null}
-				size="list"
-				name={topic.name}
-				className="h-12 w-18"
-				path={toTopicPath(topic)}
-			/>
-			<div className="min-w-0 flex-1">
-				{/* the name, then the latest podcast episode's play button, as on the topic page */}
-				<div className="flex items-center gap-2">
-					<AnchorLink
-						href={toTopicPath(topic)}
-						className={cn(STANDALONE_LINK_CLASS, "min-w-0 text-sm font-semibold break-words")}
-					>
-						{topic.name}
-					</AnchorLink>
-					{podcastEpisode && (
-						<PodcastEpisodePlayButton
-							podcastEpisode={podcastEpisode}
-							onPress={() => togglePodcastEpisodeFindingPlayback(podcastEpisode, findingId)}
-						/>
-					)}
-				</div>
-				{findingTopic && <TopicByline topic={findingTopic} className="text-xs" />}
-			</div>
-		</div>
+		<FindingTopicRow
+			topic={topic}
+			image={findingTopic?.image ?? null}
+			podcastEpisode={podcastEpisode}
+			onPlay={podcastEpisode ? () => togglePodcastEpisodeFindingPlayback(podcastEpisode, findingId) : undefined}
+			byline={findingTopic && <TopicByline topic={findingTopic} className="text-xs" />}
+		/>
 	)
 }
 

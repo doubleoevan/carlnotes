@@ -478,8 +478,8 @@ take the whole width below the avatar once it no longer fits. The person SHALL s
 The Featured Topics, Films, and Podcasts tiles SHALL show the Topics the person owns and the Topics held by Teams they
 lead, whether a Team owns the Topic or has it shared in. Anyone but the person and an admin SHALL see public Topics
 alone, and a Team's only if the Team is public and shows the person's membership, by the rule the news follows. A
-private Topic another member owns SHALL stay out until its Personal sources text is converted. Each Topic SHALL be
-listed once.
+private Topic another member owns SHALL stay out until its Personal sources text is converted. An admin SHALL see no
+Inspection of another person that isn't public. Each Topic SHALL be listed once.
 
 #### Scenario: A leader's Café shows their Team's Topics
 
@@ -500,6 +500,11 @@ listed once.
 
 - **WHEN** a person hid their membership of a public Team they lead, and another user opens their Café
 - **THEN** that Team's Topics are in neither the tiles nor the table, and the person and an admin still see them
+
+#### Scenario: An Inspection stays off an admin's view of a Café
+
+- **WHEN** an admin opens the Café of a person who owns a Security Inspection
+- **THEN** the Inspection is in neither the tiles nor the table, and the person still sees it in both
 
 ### Requirement: The person's own table lists the Topics of every Team they are on
 

@@ -76,7 +76,8 @@ function stubInspection(
 	const visibility = isPublic ? "public" : "invite"
 	return stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "name"')) {
-			return [["Bean Market", "", "weekly", null, null, "first", "UTC", visibility, [], 10, inspectionKind]]
+			const topicSettingValues = ["weekly", null, null, "first", "UTC", visibility, [], 10]
+			return [["Bean Market", "", ...topicSettingValues, inspectionKind, "inspection"]]
 		}
 		// a public Topic still needs a readable repository
 		if (text.includes('inner join "topic_repositories"')) {

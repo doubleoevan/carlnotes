@@ -1,7 +1,7 @@
 // the site search contracts: the request the search bar, the search page's url, and the mcp search tool share, the
 // rows it returns, and the query limits
 import { z } from "zod"
-import { inspectionKinds, resourceKinds } from "./enums"
+import { inspectionKinds, resourceKinds, topicKinds } from "./enums"
 import {
 	findingSearchTopic,
 	TAG_MATCH_MODES,
@@ -14,8 +14,10 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "./pagination"
 import { podcastEpisode, podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
 import { teamIdentity } from "./teamIdentity"
+import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
-import { MAX_TOPIC_DRAFT_TAGS, TOPIC_DRAFT_TAG_CHARS } from "./topics"
+import { toTopicKindDefinition } from "./topicKinds"
+import { MAX_TOPIC_DRAFT_TAGS, TOPIC_DRAFT_TAG_CHARS, TOPIC_FEED_KINDS } from "./topics"
 
 // how long a query must be before it searches, and the most characters of a query the search reads
 export const SEARCH_MIN_CHARS = 2
@@ -29,9 +31,7 @@ export const SEARCH_LABEL = "Search topics, films, podcasts, posts, findings, te
 
 // which kinds of results the search finds, in the order the Filters menu lists them and ties rank in
 export const SEARCH_RESULT_KINDS = [
-	"topics",
-	"inspections",
-	"skills",
+	...TOPIC_FEED_KINDS,
 	"podcastEpisodes",
 	"topicPosts",
 	"findings",
@@ -68,7 +68,7 @@ export const searchRequestPayload = z.object({
 		.refine(hasEachItemOnce, "Name each kind once.")
 		.default([...SEARCH_RESULT_KINDS])
 		.describe(
-			"The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, skills finds Skill Topics, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
+			"The kinds of results to find. All of them if left out. inspections finds Health Code Inspections, skills finds Skill Topics, releases finds the Topic of new package releases, topics finds the other topics, users finds profiles, and topicPosts finds posts.",
 		),
 	// the filters that narrow findings: their resource kinds, and the view the feed's Filters menu offers
 	resourceKinds: z
@@ -213,15 +213,20 @@ const searchRowFields = z.object({
 	count: z.number().nullable(),
 })
 
-// a topic row, with its latest podcast episode the caller may listen to, how many people subscribe to it, and whether a signed-in
-// caller does. an inspection Topic's row names its inspection kind
+// the Topic of a topic row and of a podcast episode row, with the fields that say its kind
+const searchRowTopic = z.object({
+	id: z.string(),
+	name: z.string(),
+	inspectionKind: z.enum(inspectionKinds).nullable().optional(),
+	packageSkill: packageSkill.nullable().optional(),
+	topicKind: displayEnum(topicKinds).optional(),
+})
+
+// a topic row, with its latest podcast episode the caller may listen to, how many people subscribe to it, and whether a
+// signed-in caller does
 const topicSearchRow = searchRowFields.extend({
 	kind: z.literal("topic"),
-	topic: z.object({
-		id: z.string(),
-		name: z.string(),
-		inspectionKind: z.enum(inspectionKinds).nullable().optional(),
-		packageSkill: packageSkill.nullable().optional(),
+	topic: searchRowTopic.extend({
 		latestPodcastEpisode: podcastEpisodeSummary.nullable(),
 		image: topicImageUrls.nullable(),
 	}),
@@ -231,16 +236,11 @@ const topicSearchRow = searchRowFields.extend({
 
 export type TopicSearchRow = z.infer<typeof topicSearchRow>
 
-// a published podcast episode row, with its topic and an inspection Topic's inspection kind
+// a published podcast episode row, with its topic
 const podcastEpisodeSearchRow = searchRowFields.extend({
 	kind: z.literal("podcastEpisode"),
 	podcastEpisode: podcastEpisodeSummary,
-	topic: z.object({
-		id: z.string(),
-		name: z.string(),
-		inspectionKind: z.enum(inspectionKinds).nullable().optional(),
-		packageSkill: packageSkill.nullable().optional(),
-	}),
+	topic: searchRowTopic,
 })
 
 export type PodcastEpisodeSearchRow = z.infer<typeof podcastEpisodeSearchRow>
@@ -317,9 +317,8 @@ export const searchResultsPage = z.object({
 
 export type SearchResultsPage = z.infer<typeof searchResultsPage>
 
-// the result type each row kind belongs to
-const SEARCH_ROW_RESULT_KINDS: Record<SearchRow["kind"], SearchResultKind> = {
-	topic: "topics",
+// the search result kind of every row kind but topic, because a topic row's depends on the kind of its Topic
+const SEARCH_ROW_RESULT_KINDS: Record<Exclude<SearchRow["kind"], "topic">, SearchResultKind> = {
 	podcastEpisode: "podcastEpisodes",
 	topicPost: "topicPosts",
 	finding: "findings",
@@ -328,14 +327,11 @@ const SEARCH_ROW_RESULT_KINDS: Record<SearchRow["kind"], SearchResultKind> = {
 }
 
 /**
- * Returns the kind of result a row is: an inspection Topic's row is an inspection, and every other row its row kind's.
+ * Returns the result kind of a search row. A topic row takes the result kind of its Topic's kind.
  */
 export function toSearchResultKind(searchRow: SearchRow): SearchResultKind {
-	if (searchRow.kind === "topic" && searchRow.topic.packageSkill) {
-		return "skills"
-	}
-	return searchRow.kind === "topic" && searchRow.topic.inspectionKind
-		? "inspections"
+	return searchRow.kind === "topic"
+		? toTopicKindDefinition(searchRow.topic).topicFeedKind
 		: SEARCH_ROW_RESULT_KINDS[searchRow.kind]
 }
 

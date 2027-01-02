@@ -266,11 +266,12 @@ read-through cache with a short time to live, so a request inside it sends no qu
 that the index does not link SHALL respond 404. The sitemaps SHALL list only pages. These include the static routes
 (`/`, `/plans`, `/terms`, `/privacy`, `/trust`, `/specials`, `/specials/day`), the releases index and every published
 release's own page, the blog index and every post, every public shown Topic's page at its slugged url, the page of every
-published Podcast Episode and Topic Post of a public shown Topic, and every public team with at least one public Topic,
-owned or shared with it. A Podcast Episode page's `lastmod` SHALL be when the Podcast Episode published. A Topic that
-stops qualifying SHALL leave the sitemap once the cached copy ends, and its Podcast Episode pages SHALL leave with it.
-Profile pages SHALL NOT be listed. A profile with a public Topic keeps its canonical url, every profile keeps its
-preview tags for anyone who shares a link, and a page of a username and two counts is too thin to promote to a crawler.
+published Podcast Episode and Topic Post of a public shown Topic except the link Topic Posts that the app publishes by
+itself, and every public team with at least one public Topic, owned or shared with it. A Podcast Episode page's
+`lastmod` SHALL be when the Podcast Episode published. A Topic that stops qualifying SHALL leave the sitemap once the
+cached copy ends, and its Podcast Episode pages SHALL leave with it. Profile pages SHALL NOT be listed. A profile with a
+public Topic keeps its canonical url, every profile keeps its preview tags for anyone who shares a link, and a page of a
+username and two counts is too thin to promote to a crawler.
 
 Documentation pages SHALL NOT be listed. They are built files in the docs site instead of content this route can read,
 and the docs site emits its own sitemap covering them. Both sitemaps are reachable at the origin, and `robots.txt`
@@ -337,6 +338,12 @@ continues to point at this one.
 
 - **WHEN** a request names a sitemap past the last one of its kind
 - **THEN** the response is 404
+
+#### Scenario: The explainer Topic Posts are left out
+
+- **GIVEN** a public Skill with the explainer Topic Post and a Topic Post that its owner wrote
+- **WHEN** a crawler reads the sitemaps
+- **THEN** they list the owner's Topic Post and not the app's
 
 ### Requirement: Structured data describes the site and its public topics
 
@@ -536,3 +543,18 @@ Render published Skill content and sources in server HTML. The sitemap SHALL lis
 
 - **WHEN** a Skill becomes private
 - **THEN** the public page no longer serves advice and the URL leaves the sitemap under existing cache rules
+
+### Requirement: The explainer Topic Post lets the original rank
+
+The page of a link Topic Post that the app publishes by itself SHALL declare `noindex, follow`, so that search engines
+rank the original Topic Post and still follow the link to it. No search engine SHALL be notified about the page.
+
+#### Scenario: A crawler opens the page
+
+- **WHEN** a crawler requests the page of the explainer Topic Post on a public Skill
+- **THEN** the server HTML declares `noindex, follow` and links the original Topic Post without nofollow
+
+#### Scenario: A link Topic Post that a person published
+
+- **WHEN** a crawler requests the page of any other published Topic Post of a public shown Topic
+- **THEN** its robots declaration is the same as before

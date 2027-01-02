@@ -10,6 +10,7 @@ import {
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { loadFixPromptModelLines } from "@carlnotes/db/fixPromptModelRecommendations"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
@@ -213,14 +214,15 @@ async function passFixPromptGate(
 	topicId: string,
 ): Promise<{ outcome: "allowed"; inspectionKind: InspectionKind } | FixPromptRefusal> {
 	const topic = await loadViewableTopic(userId, topicId)
-	const inspectionKind = topic?.inspectionKind
-	if (!topic || !inspectionKind) {
+	if (!isInspectionTopic(topic)) {
 		return { outcome: "notFound" }
 	}
 
 	// the gate
 	const isFixPromptReadAllowed = await isAllowed(userId, "fixPrompt:read", topic)
-	return isFixPromptReadAllowed ? { outcome: "allowed", inspectionKind } : { outcome: "forbidden" }
+	return isFixPromptReadAllowed
+		? { outcome: "allowed", inspectionKind: topic.inspectionKind }
+		: { outcome: "forbidden" }
 }
 
 // A compatibility review asks for a plan before editing, even when the review itself is straightforward.

@@ -6,6 +6,7 @@ import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { READING_WORDS_PER_MINUTE, toCountLabel, toDotSeparatedText, toHtmlText } from "@carlnotes/contracts/text"
 import { toTopicPostBodyImageIds } from "@carlnotes/contracts/topicPostBodyImages"
 import {
+	EMPTY_TOPIC_POSTS_TEXT,
 	isLinkTopicPost,
 	TOPIC_POST_MIN_WORDS,
 	type TopicPostCard,
@@ -23,7 +24,7 @@ export const TOPIC_POST_LABELS = {
 	newTopicPost: "New post",
 	draft: "Draft",
 	untitled: "Untitled post",
-	empty: "No one stepped up to the mic yet.",
+	empty: EMPTY_TOPIC_POSTS_TEXT,
 	writtenBy: "Written by",
 	edited: "Edited",
 	titleLabel: "Post title",

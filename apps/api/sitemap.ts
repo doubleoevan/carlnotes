@@ -4,6 +4,7 @@ import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toPodcastEpisodePath, toTopicPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { TRUST_LINK } from "@carlnotes/contracts/site"
 import { db, isPublicAndShown } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { releases } from "@carlnotes/db/schema/releases"
 import { teams } from "@carlnotes/db/schema/teams"
@@ -147,9 +148,9 @@ export async function toSitemapXml({
 	return sitemapEntries.length > 0 ? toUrlsetXml(sitemapEntries) : null
 }
 
-// the rows that have a page, which the index counts and the sitemaps list
+// the rows whose pages the index counts and the sitemaps list
 const isPodcastEpisodePage = and(isPublicAndShown, eq(podcastEpisodes.status, "published"))
-const isTopicPostPage = and(eq(topics.visibility, "public"), isNotNull(topicPosts.publishedAt))
+const isTopicPostPage = and(eq(topics.visibility, "public"), isNotNull(topicPosts.publishedAt), isNotExplainerTopicPost)
 
 // the published podcast episodes of the shown public topics
 async function countPodcastEpisodePages(): Promise<number> {

@@ -8,6 +8,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { countActiveTeamMembers } from "@carlnotes/db/teamMembers"
 import { and, count, eq } from "drizzle-orm"
 import { loadUserAvatarRow, publishedAvatarColumns, toPublishedAvatarFromUser } from "../avatars"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { countDistinctSubscribers } from "../profiles"
 import { lastScanSummary, toTeamPublicTopicsFilter, toTopicDescription } from "../seo"
 import { loadTopicPostRow, type TopicPostRow } from "../topicPost/topicPosts"
@@ -41,7 +42,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 				prompt: topics.prompt,
 				scanSummary: lastScanSummary,
 				visibility: topics.visibility,
-				inspectionKind: topics.inspectionKind,
+				topicKind: topics.topicKind,
 				imageHash: topics.imageHash,
 				ownerUserId: users.id,
 				ownerUsername: users.username,
@@ -60,7 +61,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 			.where(and(eq(sources.topicId, topicId), eq(sources.status, "ready"))),
 	])
 	// A preview has no authenticated reader. Never disclose a private inspection's name, owner or image.
-	if (!topicRow || (topicRow.inspectionKind && topicRow.visibility !== "public")) {
+	if (!topicRow || isRestrictedInspection(topicRow)) {
 		return null
 	}
 
@@ -75,7 +76,7 @@ export async function toTopicPreview(topicId: string): Promise<TopicPreview | nu
 		ownerAvatar: toPublishedAvatarFromUser(topicRow.ownerAvatarColumns),
 		keptCount: keptFindingCount,
 		sourceCount: sourceRow?.sources ?? 0,
-		inspectionKind: topicRow.inspectionKind,
+		topicKind: topicRow.topicKind,
 		imageHash: topicRow.imageHash,
 		description: toTopicPreviewDescription({
 			visibility: topicRow.visibility,

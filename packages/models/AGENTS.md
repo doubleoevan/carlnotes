@@ -184,6 +184,8 @@ and audience places. `packages/pipeline/dashboardAiSummary.ts` builds the prompt
 Topic chat. Its data is fenced before composition. The worker checks this fragment with the other chat templates.
 `scan-review-topic-memories.md` supplies the note-free Resource background. The shared
 `topic-memory-background.md` fragment fences ranked Topic Memories and corrections for the other consumers.
+`scan-review-major-release.md` asks for one or two sentences about what breaks in a new major version. Only the pages of
+Open Source Releases get it, so every other Topic's prompt stays as it was.
 `topic-memory-claim-context.md`, `topic-memory-claim-dates.md`, `topic-memory-claim-rules.md`, and
 `topic-memory-as-of-claims.md` hold the claim wording those prompts share, and `topicMemoryClaimBlocks.ts` loads
 the three that the propose and split prompts splice.

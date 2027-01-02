@@ -153,6 +153,11 @@ export const scanCalendarRoute = new Hono<AppEnv>()
 			})
 		}
 
+		// a new frequency on a Topic with a fixed frequency returns a 409 with the refusal's text
+		if (updateResult.status === "fixedSetting") {
+			return context.json({ error: updateResult.refusalText }, 409)
+		}
+
 		// a daily frequency past the plan's limit is the Topic edit's quota rejection
 		return updateResult.status === "dailyFrequency"
 			? context.json({ error: "daily topic limit reached", dailyTopicLimit: updateResult.limit }, 429)

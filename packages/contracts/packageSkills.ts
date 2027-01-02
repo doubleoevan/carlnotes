@@ -3,7 +3,7 @@ import { inspectionKinds } from "./enums"
 import { packageEcosystems } from "./inspectionPackageChanges"
 import { swiftRepository } from "./swiftPackage"
 
-const skillRegistryIds = packageEcosystems.filter((registry) => registry !== "cocoapods")
+export const skillRegistryIds = packageEcosystems.filter((registry) => registry !== "cocoapods")
 
 // Accept one literal npm identity with an optional scope.
 export const npmPackageName = z
@@ -33,6 +33,8 @@ export type SkillEvidence = {
 	text: string
 	version: string
 	versions: string[]
+	// the peer packages of an npm package. a check can name one of these packages
+	peerPackages?: string[]
 }
 const skillRegistry = z.enum(skillRegistryIds)
 const packageNamePatterns: Record<Exclude<SkillRegistry, "npm" | "swift">, RegExp> = {
@@ -113,6 +115,29 @@ export function skillPackageFromKey(key: string): PackageSkill {
 	}
 	return packageIdentity
 }
+
+// matches the major version at the end of a Go module's package key. the syntax has to work in Postgres too
+export const GO_MAJOR_VERSION_PATTERN = "^(go:gopkg\\.in/.+)\\.v[0-9]+$|^(go:.+)/v[0-9]+$"
+const goMajorVersionRegExp = new RegExp(GO_MAJOR_VERSION_PATTERN)
+
+/**
+ * Returns a package's key without the major version of a Go module.
+ * A Go module has another path for each major version.
+ */
+export function withoutGoMajorVersion(packageKey: string): string {
+	return packageKey.replace(goMajorVersionRegExp, "$1$2")
+}
+
+/**
+ * Returns true if two package keys name the same package. The major version of a Go module doesn't count.
+ */
+export function isSamePackage(packageKey: string, otherPackageKey: string): boolean {
+	return withoutGoMajorVersion(packageKey) === withoutGoMajorVersion(otherPackageKey)
+}
+
+// The most that one read of a package's whole guide may cost.
+export const SKILL_GUIDE_BUDGET_DOLLARS = 10
+
 // Keep folder names independent of registry branding.
 const languagePrefix = {
 	pypi: "python",
@@ -207,6 +232,11 @@ const program = z.string().min(5).max(4096)
 const observation = z.string().min(1).max(512)
 const examples = { bad: program, good: program }
 
+// Name the part of a package that a check uses, such as a folder of a Go module. Each registry has its own form.
+const packagePart = z.string().min(1).max(100).optional()
+// Name one package that an npm package expects beside it.
+const peerPackage = npmPackageName.optional()
+
 const moduleFormatCheck = z.strictObject({ mode: z.literal("commonjs"), path: z.string().max(256) })
 const compilerCheck = z.strictObject({
 	mode: z.literal("compiler"),
@@ -216,12 +246,18 @@ const compilerCheck = z.strictObject({
 	diagnostic: z.union([z.literal(2307), z.literal(1479)]),
 })
 // Transfer a single string between two isolated program invocations.
-const storedValueCheck = z.strictObject({ mode: z.literal("storedValue"), write: program, read: program })
+const storedValueCheck = z.strictObject({
+	mode: z.literal("storedValue"),
+	write: program,
+	read: program,
+	peerPackage,
+})
 
 // Compare the original and corrected expressions against their expected results.
 const languageCheck = z.strictObject({
 	mode: z.literal("example"),
 	language: z.literal("kotlin").optional(),
+	packagePart,
 	bad: program,
 	good: program,
 	before: observation,
@@ -230,6 +266,7 @@ const languageCheck = z.strictObject({
 })
 const removedMemberCheck = z.strictObject({
 	mode: z.literal("removed"),
+	packagePart,
 	member: z
 		.string()
 		.max(180)
@@ -260,6 +297,7 @@ const skillCheck = z.discriminatedUnion("mode", [
 	storedValueCheck,
 	z.strictObject({
 		mode: z.literal("runtime"),
+		peerPackage,
 		...examples,
 		before: observation,
 		after: observation,
@@ -267,6 +305,7 @@ const skillCheck = z.discriminatedUnion("mode", [
 	}),
 	z.strictObject({
 		mode: z.literal("types"),
+		peerPackage,
 		...examples,
 		diagnostic: z.number().int().positive(),
 		line: z.number().int().positive(),
@@ -275,12 +314,27 @@ const skillCheck = z.discriminatedUnion("mode", [
 	z.strictObject({ mode: z.literal("import"), path: z.string().max(256) }),
 	z.strictObject({
 		mode: z.literal("export"),
+		peerPackage,
 		path: z.string().max(256),
 		member: z.string().regex(/^[\w$]{1,100}(?:\.prototype\.[\w$]{1,100})?$/),
 	}),
 	z.strictObject({ mode: z.literal("engines"), minimum: version }),
 ])
 export type SkillCheck = z.infer<typeof skillCheck>
+
+/**
+ * Returns the part of the package that a check uses, such as the folder "api/prometheus/v1" of a Go module.
+ */
+export function toPackagePart(entryCheck: SkillCheck): string | undefined {
+	return "packagePart" in entryCheck ? entryCheck.packagePart : undefined
+}
+
+/**
+ * Returns the peer package that a check needs beside the checked package, such as "postgres" for drizzle-orm.
+ */
+export function toPeerPackage(entryCheck: SkillCheck): string | undefined {
+	return "peerPackage" in entryCheck ? entryCheck.peerPackage : undefined
+}
 
 // Separate sourced advice from evidence added by the trusted pipeline.
 export const skillFact = z.strictObject({

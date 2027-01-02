@@ -1,12 +1,14 @@
 // what read_topic_context returns: what chat retrieval gathers for a question, fenced as data and packed under the page
 // budget
 
+import type { McpFindingSkill } from "@carlnotes/contracts/mcpViews"
 import { loadFindingPersonalAnnotations } from "@carlnotes/db/findingPersonalAnnotations"
 import { loadSenderPersonalSourcesContext } from "@carlnotes/db/personalSources"
 import { loadUserOrPublicLiteLLMKey } from "@carlnotes/models/litellm"
 import { isBudgetRejection, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
 import { toUntrustedFence, UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import { type ChatContext, retrieveChatContext } from "@carlnotes/pipeline/chat/retrieve"
+import { loadMcpFindingSkills, toFindingSkillText } from "./findingResults"
 import { loadVisibleTopic, MCP_PAGE_MAX_CHARS, toFencedNullable } from "./results"
 import type { ToolCaller } from "./toolCaller"
 
@@ -27,6 +29,8 @@ type McpContextFinding = {
 	excerpt: string
 	// the sender's own annotation, on their own result alone
 	personalAnnotation: string | null
+	// the public Skill of the Finding's package, on a Finding whose package has one
+	skill?: McpFindingSkill
 }
 
 // a read_topic_context result. topicName and every text below it arrive fenced, and the last two fields say what left
@@ -52,6 +56,7 @@ type ToMcpTopicContextOptions = {
 	chatContext: ChatContext
 	personalSourcesContext: string | null
 	personalAnnotations: Map<string, string>
+	mcpFindingSkills: Map<string, McpFindingSkill>
 }
 
 /**
@@ -81,11 +86,12 @@ export async function readTopicContext(
 			return null
 		}
 
-		// read the layers that only this sender may read
+		// read the layers that only this sender may read, and the Skills of the Findings' packages
 		const findingIds = chatContext.findings.map((finding) => finding.findingId)
-		const [senderContext, personalAnnotations] = await Promise.all([
+		const [senderContext, personalAnnotations, mcpFindingSkills] = await Promise.all([
 			loadSenderPersonalSourcesContext({ userId, topicId: topic.id }),
 			loadFindingPersonalAnnotations({ userId, findingIds }),
+			loadMcpFindingSkills(findingIds),
 		])
 		const personalSourcesContext = senderContext?.text ?? null
 		const topicContext = toMcpTopicContext({
@@ -93,6 +99,7 @@ export async function readTopicContext(
 			chatContext,
 			personalSourcesContext,
 			personalAnnotations,
+			mcpFindingSkills,
 		})
 		return { topicContext: packTopicContext(topicContext) }
 	} catch (error) {
@@ -136,6 +143,7 @@ function toMcpTopicContext({
 	chatContext,
 	personalSourcesContext,
 	personalAnnotations,
+	mcpFindingSkills,
 }: ToMcpTopicContextOptions): McpTopicContext {
 	const toFencedText = toUntrustedFence()
 	const { attachmentContext, sources } = chatContext
@@ -145,6 +153,7 @@ function toMcpTopicContext({
 		sources: sources.length > 0 ? toFencedText(sources.join("\n")) : null,
 		findings: chatContext.findings.map((finding) => {
 			const personalAnnotation = personalAnnotations.get(finding.findingId)
+			const mcpFindingSkill = mcpFindingSkills.get(finding.findingId)
 			return {
 				findingId: finding.findingId,
 				url: toFencedText(finding.url),
@@ -154,6 +163,7 @@ function toMcpTopicContext({
 				relevanceExplanation: toFencedText(finding.relevanceExplanation),
 				excerpt: toFencedText(finding.text),
 				personalAnnotation: toFencedNullable(toFencedText, personalAnnotation),
+				skill: mcpFindingSkill && { ...mcpFindingSkill, title: toFencedText(mcpFindingSkill.title) },
 			}
 		}),
 		scanSummaries: chatContext.scanSummaries.map((scanSummary) =>
@@ -202,6 +212,7 @@ function toFindingText(finding: McpContextFinding): string {
 		finding.relevanceExplanation,
 		finding.excerpt,
 		finding.personalAnnotation && `Your private note:\n${finding.personalAnnotation}`,
+		finding.skill && toFindingSkillText(finding.skill),
 	]
 		.filter(Boolean)
 		.join("\n")

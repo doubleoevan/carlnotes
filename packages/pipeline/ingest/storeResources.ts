@@ -1,10 +1,11 @@
-// a Scan's Resource rows: the insert by canonical url, and the page bodies the ingesters already fetched
+// a Scan's Resource rows: the insert by canonical url, the new notes of a stored page about a major version, and the
+// page bodies the ingesters already fetched
 
 import { db } from "@carlnotes/db"
 import { resources } from "@carlnotes/db/schema/scans"
 import { deleteStoredObject, toResourceContentKey, uploadResourceContent } from "@carlnotes/db/store"
 import { reportError } from "@carlnotes/server/monitoring"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import type { FetchedBody, IngestedResource } from "./ingester"
 
 /**
@@ -19,6 +20,30 @@ export async function insertResources(
 		.values(newResources)
 		.onConflictDoUpdate({ target: resources.url, set: { url: sql`excluded.url` } })
 		.returning({ id: resources.id, url: resources.url })
+}
+
+/**
+ * Writes the title and the notes of each page about a major version. A changed page loses its embedding, because the
+ * embedding is of the earlier text.
+ */
+export async function updateReleasePages(ingestedResources: IngestedResource[]): Promise<void> {
+	// a page of the last Scan has no new text
+	const releasePages = ingestedResources.filter(({ packageRelease, fetchedBody }) => packageRelease && fetchedBody)
+
+	// update a page only if its title or its notes changed
+	await Promise.all(
+		releasePages.map(({ url, title, snippet }) =>
+			db
+				.update(resources)
+				.set({ title, snippet, embedding: null })
+				.where(
+					and(
+						eq(resources.url, url),
+						sql`(${resources.title}, ${resources.snippet}) is distinct from (${title}, ${snippet})`,
+					),
+				),
+		),
+	)
 }
 
 /**

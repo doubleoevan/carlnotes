@@ -37,6 +37,25 @@ test("a fallback Source keeps its cost while adding no Resources", () => {
 	expect(scanSummary.costDollars).toBeCloseTo(0.02, 10)
 })
 
+// Postgres refuses an insert with a null character
+test("a null character is removed from the title and the snippet of a Resource", () => {
+	const url = "https://example.test/a"
+	const { resources } = toScanSummary([
+		toSourceOutcome({
+			resources: [
+				{ url, title: "Kettle\u0000 2", snippet: "No\u0000 whistle", kind: "read" },
+				{ url: `${url}b`, title: "\u0000", snippet: "The Lid Needs A Hinge\u0000", kind: "read" },
+				{ url: `${url}c`, title: "Teapot", snippet: null, kind: "read" },
+			],
+		}),
+	])
+	expect(resources).toMatchObject([
+		{ title: "Kettle 2", snippet: "No whistle" },
+		{ title: "The Lid Needs A Hinge", snippet: "The Lid Needs A Hinge" },
+		{ title: "Teapot", snippet: null },
+	])
+})
+
 // a Source that errored alongside one that ran clean but empty is not a failed Scan: nothing errored everywhere
 test("a fallback Source counts as a clean run when another Source failed", () => {
 	const scanSummary = toScanSummary([

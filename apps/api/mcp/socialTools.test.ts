@@ -11,9 +11,10 @@ import * as reactions from "../social/reactions"
 import * as socialTargets from "../social/socialTargets"
 import { RESOLVED_FINDING } from "../social/socialTargetTestFixtures"
 import * as termsAcceptance from "../termsAcceptance"
+import * as findingResults from "./findingResults"
+import { toMcpFinding, toToolReactionCounts } from "./findingResults"
 import * as mcpViewData from "./mcpViewData"
-import * as results from "./results"
-import { CONNECT_ACCOUNT_TEXT, toMcpFinding, toToolReactionCounts } from "./results"
+import { CONNECT_ACCOUNT_TEXT } from "./results"
 import { toResultText, toToolHandler, USER, VISITOR } from "./toolTestFixtures"
 
 // the connected account accepted the Terms, unless a case says otherwise
@@ -247,7 +248,7 @@ test("a finding's reaction counts come with the feed, and a finding with none ha
 	expect(mcpPage.items[1]?.reactions).toBeUndefined()
 
 	// the feed tool's result for that page holds the counts alone, never whose they are
-	spyOn(results, "readTopicFeed").mockResolvedValue({ mcpPage, topic: {}, topicFindings: [] } as never)
+	spyOn(findingResults, "readTopicFeed").mockResolvedValue({ mcpPage, topic: {}, topicFindings: [] } as never)
 	spyOn(mcpViewData, "loadFindingsMcpViewData").mockResolvedValue(null)
 	const feedResult = await toToolHandler("read_topic_feed", VISITOR)({ topic_id: "topic-1" })
 	expect(feedResult.structuredContent).toMatchObject({

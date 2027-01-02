@@ -4,6 +4,7 @@
 import { profileRankChoicesQuery } from "@carlnotes/contracts/profilePage"
 import { type FeaturedOrderBatch, featuredOrderBatch, featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { setProfileOrders } from "@carlnotes/db/profileOrder"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
@@ -11,7 +12,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
-import { eq, inArray } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { type GatedTopic, isAllowed } from "./authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
@@ -80,7 +81,7 @@ async function loadOwnTopicVideoRows(userId: string, podcastEpisodeIds: string[]
 	}))
 }
 
-// the Topic Posts a request names that the user wrote
+// the Topic Posts a request names that the user wrote, without an explainer Topic Post
 async function loadOwnTopicPostRows(userId: string, topicPostIds: string[]): Promise<ProfileOrderRow[]> {
 	const topicPostRows = await db
 		.select({
@@ -91,7 +92,7 @@ async function loadOwnTopicPostRows(userId: string, topicPostIds: string[]): Pro
 		})
 		.from(topicPosts)
 		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-		.where(inArray(topicPosts.id, topicPostIds))
+		.where(and(inArray(topicPosts.id, topicPostIds), isNotExplainerTopicPost))
 
 	// only a published Topic Post of a public topic holds a profile order
 	return topicPostRows

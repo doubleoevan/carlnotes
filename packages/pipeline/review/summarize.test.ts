@@ -59,13 +59,14 @@ test("buildScanReportPrompt grounds the report prompt in the scan's data", async
 		failedCount: 0,
 	}
 
-	// the spend breakdown the cost line renders, ingestion included, and two sources with different outcomes
+	// the spend breakdown the cost line renders, ingestion included, and four sources with different outcomes
 	const stageCosts = { ingestion: 0.005, embedding: 0.01, fetch: 0.02, scoringCheap: 0.03, scoringPremium: 0.0634 }
 	const budget = { ...newBudget(), spentDollars: 0.1284, stageCosts }
 	const scannedSources: ScannedSource[] = [
 		{ sourceKind: "rss", status: "ok" },
 		{ sourceKind: "search", status: "failed", reason: "exa search returned 500" },
 		{ sourceKind: "reddit", status: "fallback", fallbackMode: "reddit-rss" },
+		{ sourceKind: "package_registries", status: "ok" },
 	]
 
 	// render the report prompt over the sample scan
@@ -90,6 +91,9 @@ test("buildScanReportPrompt grounds the report prompt in the scan's data", async
 	// a failed Source names why it failed, and one that fell back names the access mode it fell back to
 	expect(reportPrompt).toContain("search: failed — exa search returned 500")
 	expect(reportPrompt).toContain("reddit: fallback — fell back to reddit-rss")
+
+	// a source kind of several words reads as words, because Carl repeats it in his note
+	expect(reportPrompt).toContain("package registries: ok")
 
 	// the Scan's limits never reach the user's note
 	expect(reportPrompt).not.toContain("spend limit")

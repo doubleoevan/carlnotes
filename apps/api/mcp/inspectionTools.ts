@@ -12,6 +12,7 @@ import {
 import { INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import { type InspectionSubject, inspectionSubjects } from "@carlnotes/contracts/inspections"
 import { CONTROL_CHARACTER_PATTERN } from "@carlnotes/contracts/socialText"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
@@ -119,7 +120,7 @@ function registerReadInspectionFindingsTool({ mcpServer, toolCaller, routeTopicI
 			if (!topic) {
 				return toPageResult(null)
 			}
-			if (!topic.inspectionKind) {
+			if (!isInspectionTopic(topic)) {
 				const emptyPage = { items: [], nextCursor: null, counts: null }
 				return toStatusResult("That topic has no inspection, so it has no inspection findings.", emptyPage)
 			}

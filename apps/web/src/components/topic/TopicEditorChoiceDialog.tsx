@@ -1,12 +1,16 @@
 import { authClient } from "@carlnotes/client/authClient"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
-import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
+import {
+	TopicEditorChoice,
+	type TopicEditorChoiceElements,
+	type TopicEditorChoiceHandlers,
+} from "@carlnotes/core/components/TopicEditorChoice"
 import { useNewTopicChoice } from "@carlnotes/core/hooks/useNewTopicChoice"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { useNavigate } from "@tanstack/react-router"
-import { ChevronDown, CpuAi, Plus } from "lucide-react"
-import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
+import { ChevronDown, Plus } from "lucide-react"
+import { type ReactNode, useEffect, useState } from "react"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
 import { WordByWordText } from "@/components/common/WordByWordText"
 import { InspectionIcon } from "@/components/inspection/inspectionIcon"
@@ -18,6 +22,7 @@ import { lazyDialog } from "@/lib/lazyDialog"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS, MENU_OPTION_CLASS } from "@/lib/styleClasses"
 import { isWideScreen } from "@/lib/utils"
 import { openNewTopicChat, setChatId, setChatPanelState, startEditingTopic } from "@/stores/chatPanelStore"
+import { TOPIC_KIND_ICONS } from "./topicKindIcons"
 
 // Load repository controls only after the reader chooses Inspection.
 const { Dialog: NewInspectionDialog } = lazyDialog(
@@ -34,17 +39,12 @@ export const { Dialog: EditTopicModal, preload: preloadEditTopicModal } = lazyDi
 export function TopicEditorChoiceDialog({
 	topicId,
 	initialTeam,
-	onChooseTopicForm,
-	onChooseInspection,
-	onChooseSkill,
 	onClose,
-}: {
+	...choiceHandlers
+}: TopicEditorChoiceHandlers & {
 	topicId?: string
 	// the team a new topic starts on, handed to the new-topic chat when carl is chosen
 	initialTeam?: TopicDraftTeam
-	onChooseTopicForm: () => void
-	onChooseInspection?: () => void
-	onChooseSkill?: () => void
 	onClose: () => void
 }) {
 	useEffect(preloadEditTopicModal, [])
@@ -63,11 +63,9 @@ export function TopicEditorChoiceDialog({
 	}
 	return (
 		<TopicEditorChoice
+			{...choiceHandlers}
 			isEditingTopic={isEditingTopic}
-			onChooseTopicForm={onChooseTopicForm}
 			onChooseChat={handleChooseChat}
-			onChooseInspection={onChooseInspection}
-			onChooseSkill={onChooseSkill}
 			onClose={onClose}
 			elements={TOPIC_EDITOR_CHOICE_ELEMENTS}
 		/>
@@ -97,8 +95,8 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 			{label}
 		</Button>
 	),
-	InspectionButton: ({ label, ownRowLabel, onPress, onSkill, skillLabel }) =>
-		onSkill ? (
+	InspectionButton: ({ label, ownRowLabel, onPress, topicKindOptions }) =>
+		topicKindOptions ? (
 			<Popover>
 				<PopoverTrigger asChild>
 					<Button variant="outline" className="sm:mr-auto sm:gap-1 sm:has-[>svg]:px-1.5">
@@ -109,14 +107,21 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent align="start" bodyClassName="p-1">
-					<button type="button" className={MENU_OPTION_CLASS} onClick={onPress}>
-						<InspectionIcon className="size-4" />
-						{label}
-					</button>
-					<button type="button" className={MENU_OPTION_CLASS} onClick={onSkill}>
-						<CpuAi className="size-4" />
-						{skillLabel}
-					</button>
+					{topicKindOptions.map((topicKindOption) => {
+						const OptionIcon = TOPIC_KIND_ICONS[topicKindOption.icon]
+						return (
+							<button
+								key={topicKindOption.label}
+								type="button"
+								className={MENU_OPTION_CLASS}
+								disabled={topicKindOption.isDisabled}
+								onClick={topicKindOption.onPress}
+							>
+								<OptionIcon className="size-4" />
+								{topicKindOption.label}
+							</button>
+						)
+					})}
 				</PopoverContent>
 			</Popover>
 		) : (
@@ -139,10 +144,12 @@ export function NewTopicDialog({
 	initialTeam,
 	onClose,
 	onTopicSaved,
-}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
+}: {
+	initialTeam?: TopicDraftTeam
+	onClose: () => void
 	onTopicSaved: (topicId: string) => Promise<void>
 }) {
-	const { chosenDialog, onChooseInspection, onChooseTopicForm, onChooseSkill } = useNewTopicChoice()
+	const { chosenDialog, ...newTopicChoice } = useNewTopicChoice({ initialTeam, onTopicSaved, onClose })
 	if (chosenDialog === "form" || chosenDialog === "skill") {
 		return (
 			<EditTopicModal
@@ -162,15 +169,7 @@ export function NewTopicDialog({
 			/>
 		)
 	}
-	return (
-		<TopicEditorChoiceDialog
-			initialTeam={initialTeam}
-			onChooseTopicForm={onChooseTopicForm}
-			onChooseInspection={onChooseInspection}
-			onChooseSkill={onChooseSkill}
-			onClose={onClose}
-		/>
-	)
+	return <TopicEditorChoiceDialog initialTeam={initialTeam} {...newTopicChoice} onClose={onClose} />
 }
 
 /**

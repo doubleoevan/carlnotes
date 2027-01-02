@@ -1,4 +1,6 @@
-import { judgeResourceSafety } from "@carlnotes/pipeline/review/resourceScoring"
+import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { newBudget } from "@carlnotes/models/scanBudget"
+import { judgeResourceSafety, scoreResource } from "@carlnotes/pipeline/review/resourceScoring"
 import { TOPIC_IMAGE_FRAMINGS, writeTopicImageScene } from "@carlnotes/pipeline/topicImages/writeTopicImageScene"
 import { confirmTopicMemoryReplacements } from "@carlnotes/pipeline/topicMemoryReplacements"
 import {
@@ -8,6 +10,7 @@ import {
 import { planPictureAnimation } from "@carlnotes/pipeline/topicVideo/planPictureAnimation"
 import { requireDisposableDatabase } from "../evalPrivate"
 import { currentMeasurement } from "../evalSpend"
+import { isGoodMajorReleaseNote, MAJOR_RELEASE_CASES } from "./majorReleaseCases"
 import { reviewContrasts } from "./reviewContrasts"
 
 type WriterCheck = { name: string; run: () => Promise<boolean> }
@@ -69,6 +72,27 @@ function linkChecks(): WriterCheck[] {
 				return unsafe === row.expectedUnsafe
 			},
 		}))
+}
+
+// Write the short note for each page about a new major version.
+function majorReleaseChecks(): WriterCheck[] {
+	return MAJOR_RELEASE_CASES.map((majorReleaseCase) => ({
+		name: majorReleaseCase.name,
+		async run(): Promise<boolean> {
+			const { relevanceExplanation: majorReleaseNote } = await scoreResource(
+				majorReleaseCase.releasePageText,
+				"New major versions of popular packages, and what breaks.",
+				newBudget(),
+				undefined,
+				undefined,
+				undefined,
+				await loadPromptFragment("scan-review-major-release"),
+			)
+			// Print the note for the person who reads a failure.
+			console.log(JSON.stringify({ check: majorReleaseCase.name, note: majorReleaseNote }))
+			return isGoodMajorReleaseNote(majorReleaseNote, majorReleaseCase)
+		},
+	}))
 }
 
 const subjects = [
@@ -159,7 +183,13 @@ export async function checkReviewWriters(group?: string): Promise<void> {
 	}
 
 	// Allow a targeted replay while naming the measured group in every result.
-	const groups = { memory: memoryChecks, links: linkChecks, scenes: sceneChecks, animation: animationChecks }
+	const groups = {
+		memory: memoryChecks,
+		links: linkChecks,
+		majorReleases: majorReleaseChecks,
+		scenes: sceneChecks,
+		animation: animationChecks,
+	}
 	if (group && !Object.hasOwn(groups, group)) {
 		throw Error("Unknown writer control group")
 	}

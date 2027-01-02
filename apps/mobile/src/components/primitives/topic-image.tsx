@@ -1,4 +1,4 @@
-import { InspectionIcon } from "@/components/inspection/inspectionIcon"
+import { TOPIC_KIND_ICONS } from "@/components/topic/topicKindIcons"
 import { Badge } from "./badge"
 import { Icon } from "./icon"
 import { Text } from "./text"
@@ -13,9 +13,9 @@ import {
 	type TopicImageFileProps,
 	type TopicImageProps,
 } from "@carlnotes/core/components/TopicImage"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { topicImageClasses, topicImagePlaceholderMugHeights } from "@carlnotes/nightshift/components/topic-image"
 import { Image } from "expo-image"
-import { CpuAi } from "lucide-react-native"
 import { useState } from "react"
 import { View } from "react-native"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
@@ -36,18 +36,18 @@ const ELEMENTS: TopicImageElements = {
 			</SkeletonPulse>
 		),
 	Image: TopicImageFile,
-	TopicMediaBadge: ({ kind, label, isTopicVideo }) => (
+	TopicMediaBadge: ({ icon, label, isTopicVideo }) => (
 		<Badge
 			variant="outline"
 			className={
 				isTopicVideo ? topicImageClasses.videoBadge : label ? topicImageClasses.imageBadge : topicImageClasses.iconBadge
 			}
 		>
-			{kind === "skill" ? (
-				<Icon as={CpuAi} className="size-4 text-foreground" />
-			) : (
-				<Icon as={InspectionIcon} className="h-4 w-6 text-foreground" />
-			)}
+			{/* the inspection icon is wider than it is tall */}
+			<Icon
+				as={TOPIC_KIND_ICONS[icon]}
+				className={cn(icon === "inspection" ? "h-4 w-6" : "size-4", "text-foreground")}
+			/>
 			{label && <Text numberOfLines={1}>{label}</Text>}
 		</Badge>
 	),

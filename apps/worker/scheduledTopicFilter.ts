@@ -7,6 +7,7 @@ import { isCompletedScan } from "@carlnotes/db/scheduledScanReads"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { scanTopicFilter } from "@carlnotes/db/topicKindFilters"
 import { and, asc, eq, gt, isNotNull, isNull, notExists, sql } from "drizzle-orm"
 
 // how many scan Topics' schedule rows one read returns
@@ -93,7 +94,7 @@ export async function loadScanTopicScheduleRows(afterTopicId?: string): Promise<
 		.from(topics)
 		.where(
 			and(
-				isNull(topics.inspectionKind),
+				scanTopicFilter,
 				isNull(topics.schedulePausedAt),
 				afterTopicId === undefined ? undefined : gt(topics.id, afterTopicId),
 				notExists(

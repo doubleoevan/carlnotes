@@ -24,10 +24,11 @@ Topic Post writes SHALL count toward the daily social write limit.
 
 ### Requirement: A Topic Post starts as a draft that only its author reads
 
-A new Topic Post SHALL be a draft, unpublished and readable by its author alone. A draft SHALL be saved with the
-version its editor opened at, and a save against a newer version SHALL be rejected as a conflict that names the version.
-Only the author edits a Topic Post, so the editor SHALL then save its words again once at the named version, with no
-notice. A draft SHALL appear in no list, count, news, or model context.
+A new Topic Post SHALL be a draft, unpublished and readable by its author alone. A draft on an Inspection SHALL be
+readable only while its author may open that Inspection. A draft SHALL be saved with the version its editor opened at,
+and a save against a newer version SHALL be rejected as a conflict that names the version. Only the author edits a Topic
+Post, so the editor SHALL then save its words again once at the named version, with no notice. A draft SHALL appear in
+no list, count, news, or model context.
 
 #### Scenario: A draft survives a second device
 
@@ -44,6 +45,11 @@ notice. A draft SHALL appear in no list, count, news, or model context.
 - **WHEN** an author saves a draft from a tab that opened it before another save
 - **THEN** the api rejects the save as a conflict, and the editor saves its words again at the newer version and shows
   no notice
+
+#### Scenario: A draft on a closed Inspection
+
+- **WHEN** an author asks for their draft on an Inspection that they can't open any more
+- **THEN** the request is answered as for a Topic Post that does not exist, and the draft stays stored
 
 ### Requirement: Publishing needs a title and 300 words
 
@@ -539,7 +545,8 @@ analytics events SHALL name the target as a Topic Post.
 A Scan's review context SHALL include the Topic's published Topic Posts after its attachments, newest first, each under
 its title and cut at the length an attachment is read to, with the cut marked: a written Topic Post's text, and a link
 Topic Post's summary and note, never its page text. They SHALL sit inside the review context's existing length limit
-and its untrusted data fence. A draft and a deleted Topic Post SHALL never be included.
+and its untrusted data fence. A draft, a deleted Topic Post and the
+link Topic Post that the app publishes by itself SHALL never be included.
 
 #### Scenario: A post steers the next Scan
 
@@ -555,6 +562,11 @@ and its untrusted data fence. A draft and a deleted Topic Post SHALL never be in
 
 - **WHEN** a Topic's next Scan follows the publish of a link Topic Post whose summary is written
 - **THEN** the scoring context holds the Topic Post's title, its summary, and its note, and no sentence of the page text
+
+#### Scenario: The explainer Topic Post publishes
+
+- **WHEN** the app publishes or updates its link Topic Post on a Skill or on Open Source Releases
+- **THEN** the review context and its hash stay the same, and no page is reviewed again because of it
 
 ### Requirement: One card and one page component render everywhere
 

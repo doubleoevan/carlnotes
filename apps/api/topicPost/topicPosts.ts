@@ -1,6 +1,7 @@
 // one Topic Post as it reads: the row a page and a write read, the rows its access checks read, and who may read and
 // write it
 
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { TOPIC_POST_BODY_IMAGES_PATH } from "@carlnotes/contracts/topicPostBodyImages"
 // the tables, the gate, and the readers the rows join
 import { db } from "@carlnotes/db"
@@ -27,11 +28,12 @@ export const topicPostRowColumns = {
 }
 
 // what one Topic Post's read joins beyond a card's: its author's provider photo, which the post's card and head draw,
-// and its Topic's saved counts, which the post's page shows
+// its Topic's saved counts, which the post's page shows, and the id of its Topic's explainer Topic Post
 const topicPostPageRowColumns = {
 	...topicPostRowColumns,
 	author: { ...topicPostRowColumns.author, image: users.image },
 	topicCounts: { viewerCount: topics.viewerCount, subscriberCount: topics.subscriberCount },
+	explainerTopicPostId: topics.explainerTopicPostId,
 }
 
 // a Topic Post with its Topic, its author, and its Topic's saved counts
@@ -120,13 +122,15 @@ export async function loadTopicPostBodyImageAccessRow(topicPostId: string, image
 
 /**
  * Returns whether the user may read a Topic Post. A draft is its author's alone, and a published one is read by
- * whoever may open its Topic.
+ * whoever may open its Topic. An author who can't open an inspection any more
+ * can't read a draft on the inspection either.
  */
 export async function canReadTopicPost(userId: string | null, topicPostRow: TopicPostAccessRow): Promise<boolean> {
-	if (!topicPostRow.topicPost.publishedAt) {
-		return topicPostRow.topicPost.authorUserId === userId
+	const { topicPost, topic } = topicPostRow
+	if (!topicPost.publishedAt && (topicPost.authorUserId !== userId || !isInspectionTopic(topic))) {
+		return topicPost.authorUserId === userId
 	}
-	return isAllowed(userId, "topic:view", topicPostRow.topic)
+	return isAllowed(userId, "topic:view", topic)
 }
 
 /**

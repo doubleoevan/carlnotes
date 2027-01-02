@@ -131,6 +131,7 @@ export function TopicSuggestionsSearch({
 								topic: {
 									id: topic.id,
 									name: topic.name,
+									topicKind: topic.topicKind,
 									latestPodcastEpisode: topic.latestPodcastEpisode ?? null,
 									image: null,
 								},

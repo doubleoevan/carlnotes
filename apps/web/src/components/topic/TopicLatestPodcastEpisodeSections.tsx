@@ -1,9 +1,9 @@
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
 	TopicVideoInfoSection,
 	type TopicVideoInfoSectionElements,
 } from "@carlnotes/core/components/TopicVideoInfoSection"
-import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import type { ReactNode } from "react"
 import { PodcastEpisodeRow } from "@/components/podcast/PodcastEpisodeRow"
 import { PodcastEpisodeVideoButton } from "@/components/podcast/PodcastEpisodeVideoButton"
@@ -31,22 +31,24 @@ export function TopicLatestPodcastEpisodeSections({
 	filmSubscribeButton,
 	podcastSubscribeButton,
 }: {
-	topic: Pick<TopicResponse, "latestPodcastEpisode" | "inspectionKind">
+	topic: Pick<TopicResponse, "latestPodcastEpisode" | keyof TopicKindFields>
 	sectionClassName?: string
 	filmSubscribeButton?: ReactNode
 	podcastSubscribeButton?: ReactNode
 }) {
 	const podcastEpisode = topic.latestPodcastEpisode
+	const { podcastName, podcastEpisodeVideoTitle } = toTopicKindDefinition(topic)
 	return (
 		<>
 			<TopicVideoInfoSection
 				podcastEpisode={podcastEpisode}
+				label={podcastEpisodeVideoTitle}
 				className={sectionClassName}
 				filmSubscribeButton={filmSubscribeButton}
 				elements={TOPIC_VIDEO_INFO_SECTION_ELEMENTS}
 			/>
 			{podcastEpisode?.pagePath && (
-				<InfoSection label={toTopicPodcastName(topic)} className={sectionClassName}>
+				<InfoSection label={podcastName} className={sectionClassName}>
 					<ul>
 						<PodcastEpisodeRow
 							podcastEpisode={podcastEpisode}

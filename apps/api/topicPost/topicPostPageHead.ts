@@ -24,7 +24,8 @@ type ToTopicPostPageHeadOptions = {
 }
 
 /**
- * Builds a published Topic Post page's head, with the card alone for a post of a private or invite Topic.
+ * Returns the head of a published Topic Post's page. A post of a private or invite Topic and an explainer Topic Post
+ * have the card alone.
  */
 export function toTopicPostPageHead({
 	topicPostRow,
@@ -32,10 +33,13 @@ export function toTopicPostPageHead({
 	topicPostPreview,
 	appUrl,
 }: ToTopicPostPageHeadOptions): PageHead {
-	// the post's page path comes after its Topic's page path, and a public Topic's post is indexed
-	const { topicPost, topic, author } = topicPostRow
+	// the post's page path comes after its Topic's page path. a public Topic's post is indexed, except an explainer Topic
+	// Post, because many Topics link the same article
+	const { topicPost, topic, author, explainerTopicPostId } = topicPostRow
 	const pageUrl = `${appUrl}${toTopicPostPath(topic, topicPost)}`
 	const isPublicTopic = topic.visibility === "public"
+	const isExplainerTopicPost = explainerTopicPostId === topicPost.id
+	const isIndexed = isPublicTopic && !isExplainerTopicPost
 
 	// a public Topic's post is described by its summary, or by how its text starts until the summary is written. a
 	// private or invite Topic's post keeps its words out of its head, which describes the Topic instead
@@ -50,15 +54,16 @@ export function toTopicPostPageHead({
 		title: toPageTitle(`${topicPost.title} · ${topic.name}`),
 		cardTitle: topicPost.title,
 		description,
-		canonicalUrl: isPublicTopic ? pageUrl : null,
+		canonicalUrl: isIndexed ? pageUrl : null,
 		cardUrl: pageUrl,
 		imageUrl,
 		feedUrl: null,
-		isIndexed: isPublicTopic,
+		isIndexed,
+		areLinksFollowed: isPublicTopic,
 	}
 
-	// a private or invite Topic's post has its card alone, and a public Topic's adds its structured data
-	if (!isPublicTopic) {
+	// a post that is not indexed has its card alone, and an indexed post adds its structured data
+	if (!isIndexed) {
 		return { ...cardPageHead, jsonLd: null }
 	}
 	return {

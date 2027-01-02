@@ -1,39 +1,49 @@
 import { describe, expect, test } from "bun:test"
-import { toKeptTopicFeedKind, toShownCardSections, toShownTopicCards } from "./searchResultKindCards"
+import { toShownCardSections, toShownTopicCards, toTopicFeedKindsQuery } from "./searchResultKindCards"
 
-// a scan topic and an inspection Topic
+// a Topic of each kind
 const scanTopic = { id: "scan", inspectionKind: null }
 const inspectionTopic = { id: "inspection", inspectionKind: "quality" as const }
+const skillTopic = { id: "skill", packageSkill: { registry: "npm" as const, name: "zod" } }
+const releasesTopic = { id: "releases", topicKind: "releases" as const }
+const topicsOfEachKind = [scanTopic, inspectionTopic, skillTopic, releasesTopic]
 
 describe("toShownTopicCards", () => {
-	test("shows scan topics under topics and inspection Topics under inspections", () => {
-		expect(toShownTopicCards([scanTopic, inspectionTopic], ["topics"])).toEqual([scanTopic])
-		expect(toShownTopicCards([scanTopic, inspectionTopic], ["inspections"])).toEqual([inspectionTopic])
-		expect(toShownTopicCards([scanTopic, inspectionTopic], ["teams"])).toEqual([])
+	test("shows each kind of Topic under its own kind", () => {
+		// an ordinary Topic and an inspection Topic
+		expect(toShownTopicCards(topicsOfEachKind, ["topics"])).toEqual([scanTopic])
+		expect(toShownTopicCards(topicsOfEachKind, ["inspections"])).toEqual([inspectionTopic])
+
+		// a Skill, the Releases Topic, and no kept kind of Topic
+		expect(toShownTopicCards(topicsOfEachKind, ["skills"])).toEqual([skillTopic])
+		expect(toShownTopicCards(topicsOfEachKind, ["releases"])).toEqual([releasesTopic])
+		expect(toShownTopicCards(topicsOfEachKind, ["teams"])).toEqual([])
 	})
 })
 
-describe("toKeptTopicFeedKind", () => {
-	test("names a kind of topic only while exactly one is kept", () => {
-		expect(toKeptTopicFeedKind(["inspections", "teams"])).toBe("inspections")
-		expect(toKeptTopicFeedKind(["topics"])).toBe("topics")
-		expect(toKeptTopicFeedKind(["topics", "inspections"])).toBe("topics,inspections")
-		expect(toKeptTopicFeedKind(["topics", "inspections", "skills"])).toBeUndefined()
+describe("toTopicFeedKindsQuery", () => {
+	test("names the kept kinds of Topic only if some but not all are kept", () => {
+		expect(toTopicFeedKindsQuery(["inspections", "teams"])).toBe("inspections")
+		expect(toTopicFeedKindsQuery(["topics"])).toBe("topics")
+		expect(toTopicFeedKindsQuery(["topics", "inspections"])).toBe("topics,inspections")
+		expect(toTopicFeedKindsQuery(["topics", "inspections", "skills"])).toBe("topics,inspections,skills")
+		expect(toTopicFeedKindsQuery(["topics", "inspections", "skills", "releases"])).toBeUndefined()
 		// Keep pairs distinct and canonical regardless of selection order.
-		expect(toKeptTopicFeedKind(["skills", "inspections"])).toBe("inspections,skills")
-		expect(toKeptTopicFeedKind(["skills", "topics"])).toBe("topics,skills")
-		expect(toKeptTopicFeedKind(["skills"])).toBe("skills")
-		expect(toKeptTopicFeedKind(["teams"])).toBeUndefined()
+		expect(toTopicFeedKindsQuery(["skills", "inspections"])).toBe("inspections,skills")
+		expect(toTopicFeedKindsQuery(["skills", "topics"])).toBe("topics,skills")
+		expect(toTopicFeedKindsQuery(["skills"])).toBe("skills")
+		expect(toTopicFeedKindsQuery(["teams"])).toBeUndefined()
 	})
 })
 
 describe("toShownCardSections", () => {
-	test("shows topic cards if either topic kind is kept, and each other section under its own kind", () => {
+	test("shows topic cards if any topic kind is kept, and each other section under its own kind", () => {
 		expect(toShownCardSections(["inspections"])).toEqual({
 			isTopicCardsShown: true,
 			isPodcastEpisodeCardsShown: false,
 			isTopicPostCardsShown: false,
 		})
+		expect(toShownCardSections(["releases"]).isTopicCardsShown).toBe(true)
 		expect(toShownCardSections(["podcastEpisodes", "topicPosts", "teams"])).toEqual({
 			isTopicCardsShown: false,
 			isPodcastEpisodeCardsShown: true,

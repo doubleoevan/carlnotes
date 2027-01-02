@@ -2,8 +2,8 @@
 import { toTeamAvatarImagePath } from "@carlnotes/contracts/avatars"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
-import { toTopicBylineLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Text as NativeText } from "react-native"
 import { toUserAvatarImagePath } from "@/apiImages"
@@ -18,12 +18,13 @@ import { toTypeRoleStyle } from "@/typeRoleStyles"
  */
 export function TopicByline({
 	topic,
-	label = toTopicBylineLabel(topic),
+	label = toTopicKindDefinition(topic).bylineLabel,
 	isPage = false,
 	isInset = true,
 }: {
 	topic: Pick<TopicDetails, "teamLink" | "owner"> &
-		Partial<Pick<TopicResponse, "inspectionKind" | "inspectionRepository">>
+		Partial<Pick<TopicResponse, "inspectionRepository">> &
+		TopicKindFields
 	label?: string
 	isPage?: boolean
 	// whether a card's byline keeps its left inset, which a row that starts at the edge drops

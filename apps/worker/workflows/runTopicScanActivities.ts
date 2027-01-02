@@ -21,6 +21,7 @@ import type { ReviewSummary } from "@carlnotes/pipeline/review/index"
 import { reviewScan } from "@carlnotes/pipeline/review/index"
 import type { ScannedSource } from "@carlnotes/pipeline/review/summarize"
 import { REVIEW_MODEL_CALL_WAIT_DEADLINE_MS } from "@carlnotes/pipeline/stageTimeouts"
+import { isExplainerTopicPostDue } from "@carlnotes/pipeline/topicPosts/explainerTopicPost"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -48,6 +49,8 @@ export type IngestStageResult = {
 	sourceOutcomes: ScannedSource[]
 	sourceResults?: StoredSourceResult[]
 	budget: Budget
+	// whether the Topic's explainer Topic Post is missing or out of date. a payload from an earlier worker has no value
+	isExplainerTopicPostDue?: boolean
 }
 
 // what review leaves for the write that completes the Scan
@@ -104,9 +107,18 @@ export async function ingestForScan(scanId: string, topicId: string): Promise<In
 				sourceOutcomes: sourceOutcomes.map(toScannedSource),
 				sourceResults: summary.sourceResults,
 				budget,
+				isExplainerTopicPostDue: await isExplainerTopicPostDueForScan(topicId),
 			}
 		}),
 	)
+}
+
+// return whether the Topic's explainer Topic Post is missing or out of date, or false if the read fails
+async function isExplainerTopicPostDueForScan(topicId: string): Promise<boolean> {
+	return isExplainerTopicPostDue(topicId).catch((error: unknown) => {
+		reportError(error, "database", { topicId, operation: "read-explainer-topic-post" })
+		return false
+	})
 }
 
 /**

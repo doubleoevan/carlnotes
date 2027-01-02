@@ -22,8 +22,13 @@ import { addTopicToTeam } from "../team/teams"
 // a rejected attempt to add one more topic on a daily frequency, including the plan's limit so the message can show it
 export type DailyFrequencyRejection = { status: "dailyFrequency"; limit: number }
 
-// a Source that the payload adds instead of an existing one
-export type NewTopicSource = Extract<UpdateTopicPayload["sources"][number], { sourceKind: string }>
+// a Source in the payload of a save: a kept Source or a new Source. only code adds the package registries
+export type PayloadTopicSource =
+	| UpdateTopicPayload["sources"][number]
+	| { sourceKind: "package_registries"; config: Record<string, unknown> }
+
+// a Source that the save adds instead of an existing one
+export type NewTopicSource = Extract<PayloadTopicSource, { sourceKind: string }>
 export type Scan = typeof scans.$inferSelect
 
 /**
@@ -102,9 +107,9 @@ export function toYoutubeSourceRejectionMessage({ value, isYoutubeUnavailable }:
  * neither. Both are read before the writing.
  */
 export async function toResolvedPayloadSources(
-	payloadSources: UpdateTopicPayload["sources"],
+	payloadSources: PayloadTopicSource[],
 ): Promise<
-	| { status: "resolved"; payloadSources: UpdateTopicPayload["sources"]; podcastNames: Map<string, string> }
+	| { status: "resolved"; payloadSources: PayloadTopicSource[]; podcastNames: Map<string, string> }
 	| YoutubeSourceRejection
 > {
 	// a kept Source is saved as it came, and a new one that names nothing it can read is a rejection
@@ -158,8 +163,10 @@ export async function toResolvedTopicSource(
 	}
 }
 
-// the show names for the podcast Sources this payload adds, read before the writing
-export async function toPodcastNames(payloadSources: UpdateTopicPayload["sources"]): Promise<Map<string, string>> {
+/**
+ * Returns the names of the podcasts that this payload adds as Sources, by podcast id. Call it before the save.
+ */
+export async function toPodcastNames(payloadSources: PayloadTopicSource[]): Promise<Map<string, string>> {
 	// the ids this payload adds without a name of their own
 	const podcastIds = payloadSources.flatMap((source) =>
 		"id" in source ||

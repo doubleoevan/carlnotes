@@ -337,7 +337,7 @@ test("Café checks closed Inspections on both pages and reads an unchanged page 
 	readPage.mockClear()
 	expect(await (await readerApp.request(recapPath)).json()).toEqual({ recap: expect.stringContaining(" · Good news.") })
 	expect(readPage).toHaveBeenCalledTimes(1)
-	expect(loadClosedTopicIds).toHaveBeenCalledWith([{ id: "repo", inspectionKind: "quality" }])
+	expect(loadClosedTopicIds).toHaveBeenCalledWith([{ id: "repo", topicKind: "inspection" }])
 
 	// close the grant while the same episode remains visible in the news.
 	loadClosedTopicIds.mockResolvedValue(new Set(["repo"]))

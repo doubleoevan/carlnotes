@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendTopicSubscription } from "@carlnotes/client/topicClient"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { isInspectionTopic, toTopicKind } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicFeed } from "@carlnotes/contracts/topics"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ICON_ACTION_CLASS } from "@carlnotes/nightshift/iconAction"
@@ -74,8 +75,7 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 				{/* the image opens the topic's page as the title does, and its link is no taller than the image */}
 				<TopicImageLink
 					isBadgeIconOnly
-					inspectionKind={topic.inspectionKind}
-					packageSkill={topic.packageSkill}
+					topic={topic}
 					image={topic.image}
 					size="page"
 					name={topic.name}
@@ -118,7 +118,7 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 				</div>
 			</div>
 			{/* an inspection Topic's findings, or the topic finding rows, with the latest podcast episode's chapter pills */}
-			{topic.inspectionKind ? (
+			{isInspectionTopic(topic) ? (
 				<InspectionTopicFindings topic={topic} />
 			) : (
 				<TopicFindingList
@@ -129,7 +129,7 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 						id: topic.id,
 						name: topic.name,
 						prompt: topic.prompt,
-						packageSkill: topic.packageSkill,
+						topicKind: toTopicKind(topic),
 						visibility: topic.visibility,
 						owner: topic.owner,
 						teamLink: topic.teamLink,

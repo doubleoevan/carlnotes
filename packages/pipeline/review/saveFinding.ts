@@ -81,13 +81,20 @@ export async function upsertFinding({
 	annotations,
 }: UpsertFindingOptions): Promise<UpsertFindingResult> {
 	// build the whole of what a re-score may change
-	const review = toFindingReviewFields({
-		scanId: scan.id,
-		score,
-		relevanceExplanation,
-		topicContextHash,
-		contentHash: resource.contentHash,
-	})
+	const review = {
+		...toFindingReviewFields({
+			scanId: scan.id,
+			score,
+			relevanceExplanation,
+			topicContextHash,
+			contentHash: resource.contentHash,
+		}),
+		packageKey: resource.packageRelease?.packageKey,
+		packageVersion: resource.packageRelease?.packageVersion,
+	}
+
+	// a page can explain the next major version at the same address, and then its Finding counts as new
+	const isNewMajorVersion = resource.packageRelease?.hasFinding === false
 
 	// retain the strongest personal contribution and apply one source bonus on every re-score
 	const personalSourceScoreBonusSql = sql<PersonalSourceScoreBonus>`greatest(${findings.personalSourceScoreBonus}, ${personalSourceScoreBonus}::real)`
@@ -121,11 +128,12 @@ export async function upsertFinding({
 				rating: toPodcastEpisodeChapterRatingSql(topicResourceRef),
 			})
 			// a re-score hits the topic and resource unique constraint, so update that row in place. the scan that first
-			// found the finding stays
+			// found the finding stays, unless the page is about a new major version
 			.onConflictDoUpdate({
 				target: [findings.topicId, findings.resourceId],
 				set: {
 					...review,
+					...(isNewMajorVersion ? toNewMajorVersionFields(scan.id) : {}),
 					relevanceScore: updatedScoreSql,
 					isFromCustomSource: isFromCustomSourceSql,
 					personalSourceScoreBonus: personalSourceScoreBonusSql,
@@ -148,7 +156,23 @@ export async function upsertFinding({
 	if (findingRow?.isNew) {
 		await linkPodcastEpisodeChapters({ ...topicResourceRef, findingId: findingRow.id })
 	}
-	return { isNew: findingRow?.isNew ?? false, relevanceScore: findingRow?.relevanceScore ?? insertedScore }
+	return {
+		isNew: isNewMajorVersion || (findingRow?.isNew ?? false),
+		relevanceScore: findingRow?.relevanceScore ?? insertedScore,
+	}
+}
+
+// a Finding about a new major version was found by this Scan, and nobody rated it yet
+function toNewMajorVersionFields(scanId: string): Partial<typeof findings.$inferInsert> {
+	return {
+		foundScanId: scanId,
+		createdAt: new Date(),
+		rating: null,
+		ratingNote: null,
+		ratedByUserId: null,
+		ratedTeamId: null,
+		ratedRole: null,
+	}
 }
 
 // select one source bonus for a newly stored Finding
@@ -189,7 +213,7 @@ async function saveAnnotations({
 
 		// store the annotation's text encrypted
 		await transaction.insert(findingPersonalAnnotations).values({
-			findingId: findingId,
+			findingId,
 			topicId,
 			userId: annotation.userId,
 			encryptedText: encryptPrivateText(annotation.text),

@@ -2,8 +2,8 @@ import { authClient } from "@carlnotes/client/authClient"
 import { toProfilePath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
-import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import {
 	TopicVideoInfoSection,
@@ -12,18 +12,16 @@ import {
 import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
 import { useTopicScanNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { toInspectionRepositoryLine } from "@carlnotes/core/lib/inspectionRepositoryLine"
-import { isInspectionTopic, toTopicInfoTitle, toTopicOwnerLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
-import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import {
 	toNotesMarkdown,
 	toTopicFindingUrls,
 	toTopicScanNoteLabel,
 	toTopicScanNoteMarkdownOptions,
 } from "@carlnotes/core/lib/topicScanRecap"
+import { toTopicSourcesHeading } from "@carlnotes/core/lib/topicSources"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { useRecyclingState } from "@shopify/flash-list"
-import { Globe, Lock, Mail } from "lucide-react-native"
 import { type ComponentRef, type ReactNode, useRef, useState } from "react"
 import { type LayoutChangeEvent, Text, View } from "react-native"
 import { toUserAvatarImagePath } from "@/apiImages"
@@ -51,15 +49,13 @@ import { TopicInfoSection as InfoSection } from "./TopicInfoSection"
 import { TopicPersonalSourcesSection } from "./TopicPersonalSourcesSection"
 import { NumberedTopicFindingList, SafeNoteText, TopicScanFailure } from "./TopicScanRecap"
 import { TopicSources } from "./TopicSources"
+import { VISIBILITY_ICONS } from "./VisibilitySelect"
 
 // the note button's name for a screen reader
 export const TOPIC_NOTE_BUTTON_LABEL = "Topic details"
 
 // a topic note follows the same fields as the web's home popover
 type TopicInfoProps = { topic: TopicDetails } & Pick<SheetProps, "onClose" | "triggerRef">
-
-// each visibility's icon, in the Topic roast, the Clipboard, and the visibility select
-export const VISIBILITY_ICONS = { private: Lock, public: Globe, invite: Mail }
 
 // the film section's elements: the info section, the podcast episode row, and the Video button
 const TOPIC_VIDEO_INFO_SECTION_ELEMENTS: TopicVideoInfoSectionElements = {
@@ -100,7 +96,7 @@ export function TopicInfoButton({ topic, children }: { topic: TopicDetails; chil
 function TopicInfo({ topic, triggerRef, onClose }: TopicInfoProps) {
 	const popup = useTopicPopup(topic)
 	return (
-		<Sheet title={toTopicInfoTitle(popup.topic ?? topic)} triggerRef={triggerRef} onClose={onClose}>
+		<Sheet title={toTopicKindDefinition(popup.topic ?? topic).infoTitle} triggerRef={triggerRef} onClose={onClose}>
 			{popup.topic ? (
 				<TopicInfoContent topic={popup.topic} onClose={onClose} />
 			) : popup.isUnavailable ? (
@@ -171,8 +167,8 @@ export function TopicInfoContent({
 			{/* the Sources, in the sheet only, and never for an inspection Topic */}
 			{!isCard && !isInspectionTopic(topic) ? (
 				<>
-					<InfoSection label={`Sources · ${topic.sources.length} of ${MAX_TOPIC_SOURCES}`}>
-						<TopicSources sources={topic.sources} />
+					<InfoSection label={toTopicSourcesHeading(topic)}>
+						<TopicSources topic={topic} />
 					</InfoSection>
 					{personalSources ?? (
 						<TopicPersonalSourcesSection topic={topic} className="border-t border-dashed border-separator-strong" />
@@ -247,17 +243,19 @@ function TopicPrompt({ topic, isCard }: { topic: TopicDetails; isCard: boolean }
 	// the urls the prompt may link, and whether the film's section leads the podcast's
 	const allowedUrls = toTopicFindingUrls(topic)
 	const hasTopicVideo = Boolean(topic.latestPodcastEpisode?.video)
+	const { podcastName, podcastEpisodeVideoTitle } = toTopicKindDefinition(topic)
 	return (
 		<>
 			{!isCard ? (
 				<TopicVideoInfoSection
 					podcastEpisode={topic.latestPodcastEpisode}
+					label={podcastEpisodeVideoTitle}
 					isFirst={!topic.owner}
 					elements={TOPIC_VIDEO_INFO_SECTION_ELEMENTS}
 				/>
 			) : null}
 			{!isCard && topic.latestPodcastEpisode?.pagePath ? (
-				<InfoSection label={toTopicPodcastName(topic)} isFirst={!topic.owner && !hasTopicVideo}>
+				<InfoSection label={podcastName} isFirst={!topic.owner && !hasTopicVideo}>
 					<PodcastEpisodeRow
 						podcastEpisode={topic.latestPodcastEpisode}
 						podcastEpisodePath={topic.latestPodcastEpisode.pagePath}
@@ -322,7 +320,7 @@ function TopicBarista({ topic, isCard }: { topic: TopicDetails; isCard: boolean 
 		</View>
 	)
 	return (
-		<InfoSection label={toTopicOwnerLabel(topic)} isFirst>
+		<InfoSection label={toTopicKindDefinition(topic).ownerLabel} isFirst>
 			<View onLayout={inspectionRepository ? (event) => setIsWide(event.nativeEvent.layout.width >= 448) : undefined}>
 				{!isWide && repository}
 				<View
@@ -409,8 +407,7 @@ function TopicInfoImage({ topic, onClose }: { topic: TopicDetails; onClose?: () 
 	return (
 		<View className="py-3">
 			<TopicImageLink
-				inspectionKind={topic.inspectionKind}
-				packageSkill={topic.packageSkill}
+				topic={topic}
 				image={topic.image}
 				size="page"
 				name={topic.name}

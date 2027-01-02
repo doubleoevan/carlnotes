@@ -11,6 +11,7 @@ import { teamMembers } from "./schema/teams"
 import { teamTopics } from "./schema/teamTopics"
 import { subscriptions, topics } from "./schema/topics"
 import { users } from "./schema/users"
+import { editableSourcesFilter, scanTopicFilter } from "./topicKindFilters"
 import { hasSubscription, subscriptionActivatedAt, subscriptionActivatedAtByTopicId } from "./topicSubscriptions"
 
 // a topic row, the shape every check in this file takes
@@ -22,13 +23,12 @@ export const gatedTopicColumns = {
 	ownerId: topics.ownerId,
 	visibility: topics.visibility,
 	teamId: topics.teamId,
-	inspectionKind: topics.inspectionKind,
+	topicKind: topics.topicKind,
 }
 
 // those columns and the Topic's name, for a read that also shows the Topic
 export const namedTopicColumns = { ...gatedTopicColumns, name: topics.name }
-export type NamedTopic = Pick<TopicRow, Exclude<keyof typeof namedTopicColumns, "inspectionKind">> &
-	Partial<Pick<TopicRow, "inspectionKind">>
+export type NamedTopic = Pick<TopicRow, keyof typeof namedTopicColumns>
 
 /**
  * The topic row when the user owns it, otherwise undefined. The owner gate that every write shares.
@@ -160,11 +160,11 @@ export function toEditableTopicFilter(userId: string | SQLWrapper): SQL {
 }
 
 /**
- * Returns the filter for the Topics a Personal sources sender may file into: the Topics they may edit, less every
- * inspection Topic, which no Personal sources item ever matches.
+ * Returns the filter for the Topics that a Personal sources sender may file into.
+ * The sender may edit each of these Topics, and editors choose the Sources of its kind.
  */
 export function toPersonalSourcesTopicFilter(userId: string | SQLWrapper): SQL {
-	return sql`(${toEditableTopicFilter(userId)} and ${topics.inspectionKind} is null)`
+	return sql`(${toEditableTopicFilter(userId)} and ${editableSourcesFilter})`
 }
 
 /**
@@ -220,6 +220,16 @@ export function verifiedEmailQuery(userId: string): SQLWrapper {
  */
 export function toTopicViewFilter(userId: string | null): SQL | undefined {
 	return userId ? or(toTopicAccessFilter(userId), isPublicAndShown) : isPublicAndShown
+}
+
+type ToFindableTopicFilterOptions = { isAdmin: boolean; viewFilter: SQL | undefined }
+
+/**
+ * Returns the filter for the Topics that a person finds in a search.
+ * An admin finds every Topic besides an Inspection, and an Inspection only if the view filter allows it.
+ */
+export function toFindableTopicFilter({ isAdmin, viewFilter }: ToFindableTopicFilterOptions): SQL | undefined {
+	return isAdmin ? or(scanTopicFilter, viewFilter) : viewFilter
 }
 
 /**

@@ -138,6 +138,7 @@ export async function createRepositoryAccessFixture(isPrivate = false, isSecurit
 		name: "My Inspection",
 		prompt: "secret-branch",
 		ownerId,
+		topicKind: "inspection",
 		inspectionKind,
 		visibility: isPrivate || isSecurityInspection ? "private" : "public",
 	})

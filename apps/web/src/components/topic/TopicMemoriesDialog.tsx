@@ -1,7 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
+import { JOURNAL_COPY, type JournalCopy } from "@carlnotes/contracts/journalCopy"
 import {
-	JOURNAL_COPY,
-	type JournalCopy,
 	TopicMemoriesDialog as SharedTopicMemoriesDialog,
 	toTopicMemoriesTitle,
 } from "@carlnotes/core/components/TopicMemoriesDialog"
@@ -49,7 +48,7 @@ export function TopicMemoriesDialog({
 				}}
 			>
 				<DialogTitle className={cn(POPOVER_HEADING_CLASS, "pl-8 leading-7")}>
-					<TopicMemoriesTitle title={toTopicMemoriesTitle(topicMemoryCount, copy)} titleIcon={copy.titleIcon} />
+					<TopicMemoriesTitle journalTitle={toTopicMemoriesTitle(topicMemoryCount, copy)} titleIcon={copy.titleIcon} />
 				</DialogTitle>
 				<div className="grid gap-4">
 					<SharedTopicMemoriesDialog

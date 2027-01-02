@@ -29,8 +29,7 @@ export function Topic({ topic, isFirstInSection = false }: { topic: TopicDetails
 			<View className="flex-row items-start gap-4">
 				<TopicImageLink
 					isBadgeIconOnly
-					inspectionKind={topic.inspectionKind}
-					packageSkill={topic.packageSkill}
+					topic={topic}
 					image={topic.image}
 					size="page"
 					name={topic.name}

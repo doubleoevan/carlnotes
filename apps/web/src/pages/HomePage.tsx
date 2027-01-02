@@ -6,8 +6,8 @@ import type {
 	PodcastEpisodeCard as PodcastEpisodeCardFields,
 	YourTopicsPage,
 } from "@carlnotes/contracts/home"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicPostCard as TopicPostCardFields } from "@carlnotes/contracts/topicPosts"
-import { type TopicFeedKind, toTopicFeedKind } from "@carlnotes/contracts/topics"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { useUpdatesRecap } from "@carlnotes/core/hooks/useUpdatesRecap"
@@ -23,7 +23,11 @@ import {
 	toYourTopicsCardPages,
 } from "@carlnotes/core/lib/homeFaces"
 import { HOME_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
-import { toKeptTopicFeedKind, toShownCardSections, toShownTopicCards } from "@carlnotes/core/lib/searchResultKindCards"
+import {
+	toShownCardSections,
+	toShownTopicCards,
+	toTopicFeedKindsQuery,
+} from "@carlnotes/core/lib/searchResultKindCards"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { NotebookPen } from "lucide-react"
@@ -186,12 +190,12 @@ export function HomePage() {
 						serverPages={newestCardPages?.topicPosts}
 						isHidden={!isTopicPostCardsShown}
 					/>
-					{/* a user's own and followed topics, which the server pages, of the one topic kind the Filters menu keeps */}
+					{/* a user's own and followed topics, which the server pages, of the kinds the Filters menu keeps */}
 					{isSignedIn && (
 						<YourTopicsSection
 							firstSection={firstSection}
 							yourTopics={home.yourTopics ?? null}
-							topicKind={toKeptTopicFeedKind(searchResultKinds)}
+							topicFeedKindsQuery={toTopicFeedKindsQuery(searchResultKinds)}
 							isHidden={!isTopicCardsShown}
 						/>
 					)}
@@ -328,22 +332,26 @@ function NewsSection({
 }
 
 // a user's own topics as cards five to a page, or the New Topic button with no count for a user with none once the
-// read lands. a topic kind reads the pages of that kind alone, and the section hides while that kind has none. hidden
-// keeps the cards mounted, so their page stays
+// read lands. with topicFeedKindsQuery, the section reads only the pages of those kinds, and hides while the kinds have
+// no topic. hidden keeps the cards mounted, so their page stays
 function YourTopicsSection({
 	yourTopics: homeYourTopics,
-	topicKind,
+	topicFeedKindsQuery,
 	firstSection,
 	isHidden,
 }: {
 	firstSection: string | undefined
 	yourTopics: YourTopicsPage | null
-	topicKind: TopicFeedKind | undefined
+	topicFeedKindsQuery: string | undefined
 	isHidden: boolean
 }) {
 	const { value, title } = HOME_SECTIONS.yourTopics
-	const yourTopics = useYourTopicsOfKind(homeYourTopics, topicKind)
-	if (!yourTopics || (isHidden && yourTopics.totalCount === 0) || (topicKind && yourTopics.totalCount === 0)) {
+	const yourTopics = useYourTopicsOfKinds(homeYourTopics, topicFeedKindsQuery)
+	if (
+		!yourTopics ||
+		(isHidden && yourTopics.totalCount === 0) ||
+		(topicFeedKindsQuery && yourTopics.totalCount === 0)
+	) {
 		return null
 	}
 	if (yourTopics.totalCount === 0) {
@@ -357,30 +365,31 @@ function YourTopicsSection({
 		<PagedCardsSection
 			section={HOME_SECTIONS.yourTopics}
 			rows={yourTopics.topics}
-			serverPages={toYourTopicsCardPages(yourTopics, topicKind)}
+			serverPages={toYourTopicsCardPages(yourTopics, topicFeedKindsQuery)}
 			isHidden={isHidden}
 			renderCard={(topic, index) => <TopicCard topic={topic} priority={isLeadingCard(firstSection, value, index)} />}
 		/>
 	)
 }
 
-// the first page of a user's topics of one kind, read apart from the home. until it lands, the home's first page shows
-// with its cards of other kinds left out
-function useYourTopicsOfKind(
+// the first page of a user's topics of the kept kinds, read apart from the home. until that read lands, the home's
+// first page shows without the cards of other kinds
+function useYourTopicsOfKinds(
 	homeYourTopics: YourTopicsPage | null,
-	topicKind: TopicFeedKind | undefined,
+	topicFeedKindsQuery: string | undefined,
 ): YourTopicsPage | null {
 	const { data } = useQuery({
-		queryKey: ["your-topics", topicKind, "first-page"],
-		queryFn: () => fetchYourTopicsPage(0, topicKind),
-		enabled: Boolean(topicKind && homeYourTopics),
+		queryKey: ["your-topics", topicFeedKindsQuery, "first-page"],
+		queryFn: () => fetchYourTopicsPage(0, topicFeedKindsQuery),
+		enabled: Boolean(topicFeedKindsQuery && homeYourTopics),
 	})
-	if (!topicKind || !homeYourTopics) {
+	if (!topicFeedKindsQuery || !homeYourTopics) {
 		return homeYourTopics
 	}
-	// the home's first page of the kind kept, until the read of that kind lands
+	// the home's first page of the kept kinds, until the read of those kinds lands
+	const keptTopicFeedKinds = topicFeedKindsQuery.split(",")
 	const shownTopics = homeYourTopics.topics.filter((topic) =>
-		topicKind.split(",").includes(toTopicFeedKind(topic.inspectionKind, topic.packageSkill)),
+		keptTopicFeedKinds.includes(toTopicKindDefinition(topic).topicFeedKind),
 	)
 	return data ?? { topics: shownTopics, totalCount: shownTopics.length }
 }

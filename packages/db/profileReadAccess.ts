@@ -4,6 +4,7 @@ import { and, eq, ne, or, type SQL } from "drizzle-orm"
 import { isAllowed } from "./authorization"
 import { toConvertedPersonalSourcesFilter } from "./personalSourcesAuthority"
 import { topics } from "./schema/topics"
+import { scanTopicFilter } from "./topicKindFilters"
 
 // the profile owner's access, another admin's access, or the public view available to everyone
 export type ProfileReadAccess = "person" | "admin" | "public"
@@ -29,4 +30,12 @@ export function toOwnTopicFilter(profileUserId: string, profileReadAccess: Profi
 		public: eq(topics.visibility, "public"),
 	}[profileReadAccess]
 	return and(eq(topics.ownerId, profileUserId), visibleTopicFilter)
+}
+
+/**
+ * Returns the filter that an admin's read adds to each list of another person's Topics, or undefined for others.
+ * An admin finds only the public inspection Topics of another person.
+ */
+export function toAdminReadFilter(profileReadAccess: ProfileReadAccess): SQL | undefined {
+	return profileReadAccess === "admin" ? or(scanTopicFilter, eq(topics.visibility, "public")) : undefined
 }

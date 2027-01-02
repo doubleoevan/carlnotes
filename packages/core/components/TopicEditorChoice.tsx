@@ -1,3 +1,4 @@
+import { TOPIC_KIND_DEFINITIONS, type TopicKindIcon } from "@carlnotes/contracts/topicKinds"
 import type { ComponentType, ReactNode } from "react"
 import { NEW_INSPECTION_COPY } from "../lib/newInspection"
 import { visitAction } from "../lib/visitActions"
@@ -8,6 +9,9 @@ const TOPIC_EDITOR_CHOICE_COPY = {
 	edit: { title: "Edit topic", description: "Let's get to work", chatLabel: "Edit with Carl" },
 	formLabel: "Do it myself",
 }
+
+// a Topic kind in the admin's menu. isDisabled is true while a Topic of this kind is being created
+export type TopicKindOption = { label: string; icon: TopicKindIcon; isDisabled?: boolean; onPress: () => void }
 
 // each app's frame, the row the choices share, and the buttons
 export type TopicEditorChoiceElements = {
@@ -23,19 +27,27 @@ export type TopicEditorChoiceElements = {
 	FormButton: ComponentType<{ label: string; onPress: () => void }>
 	ChatButton: ComponentType<{ label: string; onPress: () => void }>
 	// the inspection button's label in the shared row, and its full name if the button has a row of its own
+	// topicKindOptions is the menu that an admin's button opens, or null for every other user
 	InspectionButton: ComponentType<{
 		label: string
 		ownRowLabel: string
 		onPress: () => void
-		onSkill?: () => void
-		skillLabel: string
+		topicKindOptions: TopicKindOption[] | null
 	}>
 }
 
+// what a press on each choice does. an admin alone gets onChooseSkill and onChooseReleasesTopic
+export type TopicEditorChoiceHandlers = {
+	onChooseTopicForm: () => void
+	onChooseInspection?: () => void
+	onChooseSkill?: () => void
+	onChooseReleasesTopic?: () => void
+	isCreatingReleasesTopic?: boolean
+}
+
 /**
- * The choice between the topic form and Carl, for a new topic or the one being edited, and for a new topic the third
- * choice Inspection first in the same row if the app gives onChooseInspection. The app frames it under its description
- * and opens whichever was chosen.
+ * Shows the choice between the topic form and Carl, and before these two an Inspection button for a new Topic.
+ * An admin's Inspection button opens a menu with Inspection, Skill, and Releases while there is no Releases Topic.
  */
 export function TopicEditorChoice({
 	isEditingTopic,
@@ -43,14 +55,13 @@ export function TopicEditorChoice({
 	onChooseChat,
 	onChooseInspection,
 	onChooseSkill,
+	onChooseReleasesTopic,
+	isCreatingReleasesTopic,
 	onClose,
 	elements: { Frame, ChoiceRow, FormButton, ChatButton, InspectionButton },
-}: {
+}: TopicEditorChoiceHandlers & {
 	isEditingTopic: boolean
-	onChooseTopicForm: () => void
 	onChooseChat: () => void
-	onChooseInspection?: () => void
-	onChooseSkill?: () => void
 	onClose: () => void
 	elements: TopicEditorChoiceElements
 }) {
@@ -70,15 +81,16 @@ export function TopicEditorChoice({
 						label={NEW_INSPECTION_COPY.choiceLabel}
 						ownRowLabel={NEW_INSPECTION_COPY.title}
 						onPress={onChooseInspection}
-						onSkill={
+						topicKindOptions={
 							onChooseSkill
-								? () => {
-										visitAction("visit_skill_action", { action: "create" })
-										onChooseSkill()
-									}
-								: undefined
+								? toTopicKindOptions({
+										onChooseInspection,
+										onChooseSkill,
+										onChooseReleasesTopic,
+										isCreatingReleasesTopic,
+									})
+								: null
 						}
-						skillLabel="Skill"
 					/>
 				)}
 				<FormButton label={TOPIC_EDITOR_CHOICE_COPY.formLabel} onPress={onChooseTopicForm} />
@@ -86,4 +98,44 @@ export function TopicEditorChoice({
 			</ChoiceRow>
 		</Frame>
 	)
+}
+
+// returns the options of the admin's menu. Releases is an option only if onChooseReleasesTopic is set
+function toTopicKindOptions({
+	onChooseInspection,
+	onChooseSkill,
+	onChooseReleasesTopic,
+	isCreatingReleasesTopic,
+}: {
+	onChooseInspection: () => void
+	onChooseSkill: () => void
+	onChooseReleasesTopic?: () => void
+	isCreatingReleasesTopic?: boolean
+}): TopicKindOption[] {
+	const {
+		inspection: inspectionDefinition,
+		skill: skillDefinition,
+		releases: releasesTopicDefinition,
+	} = TOPIC_KIND_DEFINITIONS
+	const handleChooseSkill = (): void => {
+		visitAction("visit_skill_action", { action: "create" })
+		onChooseSkill()
+	}
+	const topicKindOptions: TopicKindOption[] = [
+		{
+			label: inspectionDefinition.topicKindLabel,
+			icon: inspectionDefinition.topicKindIcon,
+			onPress: onChooseInspection,
+		},
+		{ label: skillDefinition.topicKindLabel, icon: skillDefinition.topicKindIcon, onPress: handleChooseSkill },
+	]
+	if (onChooseReleasesTopic) {
+		topicKindOptions.push({
+			label: releasesTopicDefinition.topicKindLabel,
+			icon: releasesTopicDefinition.topicKindIcon,
+			isDisabled: isCreatingReleasesTopic,
+			onPress: onChooseReleasesTopic,
+		})
+	}
+	return topicKindOptions
 }

@@ -181,11 +181,17 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 	}
 	if (
 		text.startsWith(
-			'select "id", "owner_id", "visibility", "team_id", "inspection_kind" from "topics" where "topics"."id" = $1',
+			'select "id", "owner_id", "visibility", "team_id", "topic_kind" from "topics" where "topics"."id" = $1',
 		)
 	) {
 		return [
-			toSelectionRow(gatedTopicColumns, { id: "topic-1", ownerId: "owner-1", visibility: "public", teamId: null }),
+			toSelectionRow(gatedTopicColumns, {
+				id: "topic-1",
+				ownerId: "owner-1",
+				visibility: "public",
+				teamId: null,
+				topicKind: "topic",
+			}),
 		]
 	}
 
@@ -194,6 +200,7 @@ export function toPageReadFixtureRows(sentQuery: SentQuery): unknown[] {
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "public",
+		topicKind: "topic",
 		name: "Agents",
 	})
 	if (text.startsWith('select "topic_posts"."kind", "topic_posts"."published_at", "topic_posts"."author_user_id"')) {

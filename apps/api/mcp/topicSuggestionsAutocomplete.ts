@@ -25,7 +25,7 @@ export async function suggestTopicNames({
 	const offset = fromCursor(cursor ?? null)
 	// one name past the page's five, so the page knows if more follow. Literal search characters are escaped
 	const rows = await db
-		.select({ id: topics.id, name: topics.name })
+		.select({ id: topics.id, name: topics.name, topicKind: topics.topicKind })
 		.from(topics)
 		.where(and(editable, ilike(topics.name, `%${query.replace(/[\\%_]/g, "\\$&")}%`)))
 		.orderBy(topics.name, topics.id)

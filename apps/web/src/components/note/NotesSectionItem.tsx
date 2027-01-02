@@ -1,6 +1,6 @@
 // the Tasting notes accordion item and its Add Note link
 import type { NotePageRef } from "@carlnotes/client/noteClient"
-import { toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Plus } from "lucide-react"
@@ -40,7 +40,7 @@ export function NotesSectionItem({
 	children: ReactNode
 }) {
 	// the page's own title, or else Team notes for a team's section and Tasting notes for a topic's
-	const sectionTitle = title ?? (pageType === "team" ? "Team notes" : toTopicNotesTitle(null))
+	const sectionTitle = title ?? (pageType === "team" ? "Team notes" : TOPIC_KIND_DEFINITIONS.topic.notesTitle)
 	return (
 		<AccordionItem value="notes" className={className}>
 			{/* the actions sit beside the trigger. clicks on them never toggle the section */}

@@ -1,8 +1,8 @@
 // the app's popup of an Inspection Finding that a podcast chapter narrates, in a sheet in place of the web's popover
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { InspectionFindingPopup as SharedInspectionFindingPopup } from "@carlnotes/core/components/InspectionFindingPopup"
 import type { ChapterTopicFeed } from "@carlnotes/core/components/PodcastEpisodeChapters"
-import { toInspectionIssueHeading } from "@carlnotes/core/lib/inspectionTopicPage"
 import type { ComponentRef, RefObject } from "react"
 import type { View } from "react-native"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
@@ -39,7 +39,7 @@ export function InspectionFindingPopup({
 }) {
 	return (
 		<InspectionFindingSheet
-			heading={toInspectionIssueHeading(topic.inspectionKind)}
+			heading={toTopicKindDefinition(topic).findingLabels.popupHeading}
 			triggerRef={triggerRef}
 			onClose={onClose}
 		>

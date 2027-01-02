@@ -9,6 +9,7 @@ import {
 	inspectionKinds,
 	scheduledInspectionFrequencies,
 	scheduledSlotChangeKinds,
+	topicKinds,
 	weeksOfMonth,
 } from "./enums"
 import { podcastEpisodeSummary } from "./podcast"
@@ -17,7 +18,9 @@ import type { ScheduledSlotChange } from "./scanSchedule"
 import { scanNote } from "./scanSourceResults"
 import { type MovedSchedule, scheduleChangeRefusals } from "./scheduleChangeRules"
 import { DAY_MS, timeZonePayload } from "./time"
+import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
+import { isInspectionTopic, type TopicKindFields } from "./topicKinds"
 import { scheduleVersionPayload, updateTopicPayload } from "./topicPayloads"
 import { topicScan } from "./topics"
 
@@ -151,8 +154,8 @@ export type ScanCalendarEntryKind = (typeof scanCalendarEntryKinds)[number]
 /**
  * Returns whether a Topic starts Inspections or Scans.
  */
-export function toScanCalendarEntryKind(topic: { inspectionKind: string | null }): ScanCalendarEntryKind {
-	return topic.inspectionKind ? "inspection" : "scan"
+export function toScanCalendarEntryKind(topic: TopicKindFields): ScanCalendarEntryKind {
+	return isInspectionTopic(topic) ? "inspection" : "scan"
 }
 
 // an entry's state: a past Scan or Inspection that succeeded or failed, a running one, an upcoming Scheduled Slot, the
@@ -214,6 +217,7 @@ const scanCalendarTopic = z.object({
 	name: z.string(),
 	inspectionKind: z.enum(inspectionKinds).nullable(),
 	packageSkill: packageSkill.nullable().optional(),
+	topicKind: displayEnum(topicKinds).optional(),
 	image: topicImageUrls.nullable(),
 	viewerCount: z.number().int().nonnegative(),
 	subscriberCount: z.number().int().nonnegative(),
@@ -241,17 +245,40 @@ const scanCalendarTopic = z.object({
 })
 export type ScanCalendarTopic = z.infer<typeof scanCalendarTopic>
 
-// the calendar read: the range's entries, their Topics, the Scans and Inspections left this UTC month on the Topics the
-// user may edit, and the month's estimate, null for a user who pays for no Topic
+// the calendar read. its counts are what is left this UTC month on the Topics that the user may edit
+// scansLeftCount includes every kind of Topic that runs Scans. estimate is null for a user who pays for no Topic
 export const scanCalendarResponse = z.object({
 	entries: z.array(scanCalendarEntry),
 	topics: z.array(scanCalendarTopic),
 	scansLeftCount: z.number().int().nonnegative(),
 	inspectionsLeftCount: z.number().int().nonnegative(),
 	skillsLeftCount: z.number().int().nonnegative().optional(),
+	remainingCountsByTopicKind: z.record(z.string(), z.number().int().nonnegative()).optional(),
 	estimate: scanCalendarEstimate.nullable(),
 })
 export type ScanCalendarResponse = z.infer<typeof scanCalendarResponse>
+
+/**
+ * Returns how many Scans or Inspections are left this month on each kind of Topic. A response of the previous release
+ * names no kinds and counts its Skills among the Scans.
+ */
+export function toRemainingCountsByTopicKind({
+	scansLeftCount,
+	inspectionsLeftCount,
+	skillsLeftCount = 0,
+	remainingCountsByTopicKind,
+}: Pick<
+	ScanCalendarResponse,
+	"scansLeftCount" | "inspectionsLeftCount" | "skillsLeftCount" | "remainingCountsByTopicKind"
+>): Record<string, number> {
+	return (
+		remainingCountsByTopicKind ?? {
+			topic: Math.max(0, scansLeftCount - skillsLeftCount),
+			inspection: inspectionsLeftCount,
+			skill: skillsLeftCount,
+		}
+	)
+}
 
 // a past Scan's note as its calendar entry opens it: the recap, with the Scan's row in the Topic page's shape, which
 // the scan note route returns beside the note

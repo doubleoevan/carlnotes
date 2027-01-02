@@ -2,6 +2,7 @@
 // with a team's members and its viewers, or its podcasts and published podcast episodes with their plays
 import type { DashboardAccessLevel, DashboardSubject, DashboardSummary } from "@carlnotes/contracts/dashboards"
 import { db } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { countSketchGroups } from "@carlnotes/db/dailyCountBuffer"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings } from "@carlnotes/db/schema/scans"
@@ -76,7 +77,7 @@ async function loadTopicItemCounts(subject: DashboardSubject): Promise<Record<Da
 				.select(toCountColumns())
 				.from(topicPosts)
 				.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-				.where(and(subjectFilter, isNotNull(topicPosts.publishedAt))),
+				.where(and(subjectFilter, isNotNull(topicPosts.publishedAt), isNotExplainerTopicPost)),
 		),
 	])
 

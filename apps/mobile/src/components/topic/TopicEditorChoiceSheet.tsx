@@ -1,14 +1,17 @@
 import { showClientError } from "@carlnotes/client/apiClient"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
-import { TopicEditorChoice, type TopicEditorChoiceElements } from "@carlnotes/core/components/TopicEditorChoice"
+import {
+	TopicEditorChoice,
+	type TopicEditorChoiceElements,
+	type TopicEditorChoiceHandlers,
+} from "@carlnotes/core/components/TopicEditorChoice"
 import { useEditableTopic } from "@carlnotes/core/hooks/useEditorPage"
 import { useNewTopicChoice } from "@carlnotes/core/hooks/useNewTopicChoice"
-import { opensTopicEditFormDirectly } from "@carlnotes/core/lib/inspectionTopicPage"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { NOTE_TEXT_CLASS } from "@carlnotes/nightshift/noteText"
 import { router } from "expo-router"
-import { CpuAi } from "lucide-react-native"
 import { type ComponentProps, useState } from "react"
 import { View } from "react-native"
 import { CoffeeCup } from "@/components/branding/CoffeeCup"
@@ -22,6 +25,7 @@ import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
 import { EditTopicModal } from "./EditTopicModal"
+import { TOPIC_KIND_ICONS } from "./topicKindIcons"
 
 /**
  * The sheet that asks whether to use the form or Carl, editing the topic whose id it has or making a new one without.
@@ -29,17 +33,12 @@ import { EditTopicModal } from "./EditTopicModal"
 export function TopicEditorChoiceSheet({
 	topicId,
 	initialTeam,
-	onChooseTopicForm,
-	onChooseInspection,
-	onChooseSkill,
 	onClose,
-}: {
+	...choiceHandlers
+}: TopicEditorChoiceHandlers & {
 	topicId?: string
 	// the team a new topic starts on, given to the new-topic chat when Carl is chosen
 	initialTeam?: TopicDraftTeam
-	onChooseTopicForm: () => void
-	onChooseInspection?: () => void
-	onChooseSkill?: () => void
 	onClose: () => void
 }) {
 	// the chat choice closes the sheet and opens the new-topic chat, or the topic's private chat to edit it
@@ -49,11 +48,9 @@ export function TopicEditorChoiceSheet({
 	}
 	return (
 		<TopicEditorChoice
+			{...choiceHandlers}
 			isEditingTopic={topicId !== undefined}
-			onChooseTopicForm={onChooseTopicForm}
 			onChooseChat={handleChooseChat}
-			onChooseInspection={onChooseInspection}
-			onChooseSkill={onChooseSkill}
 			onClose={onClose}
 			elements={TOPIC_EDITOR_CHOICE_ELEMENTS}
 		/>
@@ -65,10 +62,11 @@ export function NewTopicDialog({
 	initialTeam,
 	onClose,
 	onTopicSaved,
-}: Pick<ComponentProps<typeof EditTopicModal>, "initialTeam" | "onClose"> & {
+}: Pick<ComponentProps<typeof EditTopicModal>, "onClose"> & {
+	initialTeam?: TopicDraftTeam
 	onTopicSaved: (topicId: string) => void | Promise<void>
 }) {
-	const { chosenDialog, onChooseInspection, onChooseTopicForm, onChooseSkill } = useNewTopicChoice()
+	const { chosenDialog, ...newTopicChoice } = useNewTopicChoice({ initialTeam, onTopicSaved, onClose })
 	if (chosenDialog === "form" || chosenDialog === "skill") {
 		return (
 			<EditTopicModal
@@ -88,19 +86,12 @@ export function NewTopicDialog({
 			/>
 		)
 	}
-	return (
-		<TopicEditorChoiceSheet
-			initialTeam={initialTeam}
-			onChooseTopicForm={onChooseTopicForm}
-			onChooseInspection={onChooseInspection}
-			onChooseSkill={onChooseSkill}
-			onClose={onClose}
-		/>
-	)
+	return <TopicEditorChoiceSheet initialTeam={initialTeam} {...newTopicChoice} onClose={onClose} />
 }
 
 /**
- * Open Skills and Inspections directly. Ordinary Topics also offer editing through chat.
+ * Opens the form of a Skill, the Releases Topic or an Inspection directly.
+ * An ordinary Topic also offers editing through chat.
  */
 export function EditTopicDialog({
 	topic,
@@ -111,7 +102,7 @@ export function EditTopicDialog({
 	Pick<ComponentProps<typeof EditTopicModal>, "onTopicImageChanged">) {
 	const [isFormChosen, setIsFormChosen] = useState(false)
 	// Wait for the full list before editing to avoid revoking unseen invites.
-	const isEditing = isFormChosen || opensTopicEditFormDirectly(topic)
+	const isEditing = isFormChosen || toTopicKindDefinition(topic).shouldOpenEditFormDirectly
 	const editableTopic = useEditableTopic(topic, isEditing, () => {
 		showClientError(REQUEST_FAILED_TEXT)
 		onClose()
@@ -152,8 +143,8 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 			<Text>{label}</Text>
 		</Button>
 	),
-	InspectionButton: ({ label, ownRowLabel, onPress, onSkill, skillLabel }) =>
-		onSkill ? (
+	InspectionButton: ({ ownRowLabel, onPress, topicKindOptions }) =>
+		topicKindOptions ? (
 			<ChoiceSelect
 				label={ownRowLabel}
 				value=""
@@ -163,11 +154,15 @@ const TOPIC_EDITOR_CHOICE_ELEMENTS: TopicEditorChoiceElements = {
 						<Text>{ownRowLabel}</Text>
 					</>
 				}
-				options={[
-					{ value: "inspection", label, icon: <Icon as={InspectionIcon} className="size-4" /> },
-					{ value: "skill", label: skillLabel, icon: CpuAi },
-				]}
-				onChange={(value) => (value === "skill" ? onSkill() : onPress())}
+				options={topicKindOptions.map(({ label, icon, isDisabled }) => ({
+					value: label,
+					label,
+					icon: <Icon as={TOPIC_KIND_ICONS[icon]} className="size-4" />,
+					isDisabled,
+				}))}
+				onChange={(chosenLabel) =>
+					topicKindOptions.find((topicKindOption) => topicKindOption.label === chosenLabel)?.onPress()
+				}
 			/>
 		) : (
 			<Button variant="outline" accessibilityLabel={ownRowLabel} onPress={onPress}>

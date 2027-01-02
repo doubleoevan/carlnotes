@@ -168,10 +168,10 @@ function toSourcesBlock(scannedSources: ScannedSource[]): string {
 	return scannedSources
 		.filter((source) => !personalSourceKinds.some((kind) => kind === source.sourceKind))
 		.map((scannedSource) => {
-			// name the fallback and the failure reason, if any
+			// write the source kind as words, and name the fallback and the failure reason, if any
 			const fallbackNote = scannedSource.fallbackMode ? ` — fell back to ${scannedSource.fallbackMode}` : ""
 			const failureNote = scannedSource.reason ? ` — ${scannedSource.reason}` : ""
-			return `- ${scannedSource.sourceKind}: ${scannedSource.status}${fallbackNote}${failureNote}`
+			return `- ${scannedSource.sourceKind.replaceAll("_", " ")}: ${scannedSource.status}${fallbackNote}${failureNote}`
 		})
 		.join("\n")
 }

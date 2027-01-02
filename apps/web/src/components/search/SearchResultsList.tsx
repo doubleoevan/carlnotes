@@ -175,7 +175,7 @@ function toSearchRowTitleAside(
 			return (
 				<TopicNotePopover
 					topicId={searchRow.topic.id}
-					inspectionKind={searchRow.topic.inspectionKind}
+					rowTopic={searchRow.topic}
 					isOpen={popup.isOpen}
 					onOpenChange={popup.onOpenChange}
 				/>

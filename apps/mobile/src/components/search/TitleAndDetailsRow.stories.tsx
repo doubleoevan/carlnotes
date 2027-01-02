@@ -24,7 +24,7 @@ function TitleAndDetailsRowStory({ rank }: { rank?: number }) {
 			details={
 				<>
 					<Icon as={Coffee} className="size-4 text-muted-foreground" />
-					<TopicSearchResultDetails viewerCount={11} subscriberCount={8} />
+					<TopicSearchResultDetails topic={{ topicKind: "topic" }} viewerCount={11} subscriberCount={8} />
 				</>
 			}
 		/>

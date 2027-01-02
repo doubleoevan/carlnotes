@@ -9,13 +9,21 @@ import {
 import { pendingTopicInviteEmails } from "@carlnotes/contracts/routeShapes"
 import { MANUAL_SCAN_PAUSED_LABEL } from "@carlnotes/contracts/scanFailure"
 import { EMPTY_SCAN_NOTE, type ScanNote, scanNote } from "@carlnotes/contracts/scanSourceResults"
-import type { SuggestSourcesPayload, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
+import {
+	type CreateReleasesTopicPayload,
+	type MakeSkillPayload,
+	type MakeSkillResponse,
+	makeSkillResponse,
+	type SuggestSourcesPayload,
+	type UpdateTopicPayload,
+} from "@carlnotes/contracts/topicPayloads"
 import {
 	type AddableTopicsResponse,
 	addableTopicsResponse,
 	manualScanResponse,
 	type RelatedTopicsResponse,
 	relatedTopicsResponse,
+	releasesTopicResponse,
 	type SuggestSourcesResponse,
 	suggestSourcesResponse,
 	type TopicFeedQuery,
@@ -89,7 +97,7 @@ export async function fetchTopicFeed(includeConsumed: boolean, pages?: TopicFeed
 							tags: pages.tags,
 							mode: pages.tagMatchMode,
 							trending: pages.isTrending ? ("1" as const) : undefined,
-							topicKind: pages.topicKind,
+							topicKind: pages.topicFeedKindsQuery,
 						}
 					: {}),
 			},
@@ -247,6 +255,52 @@ export async function sendCreateTopic(payload: UpdateTopicPayload): Promise<stri
 		throw (await toTopicWriteError(response)) ?? new Error(`topic create failed: ${response.status}`)
 	}
 	return (await readApiResponse(topicCreateResponse, response)).id
+}
+
+/**
+ * Returns the id of the Releases Topic, or null while there is none. Only an admin may ask. Throws an error on a failed
+ * read.
+ */
+export async function fetchReleasesTopicId(): Promise<string | null> {
+	const fetchReleasesTopicResponse = await apiClient().api.topics.releases.$get()
+	if (!fetchReleasesTopicResponse.ok) {
+		throw new Error(`releases topic read failed: ${fetchReleasesTopicResponse.status}`)
+	}
+	return (await readApiResponse(releasesTopicResponse, fetchReleasesTopicResponse)).topicId
+}
+
+/**
+ * Creates the Releases Topic if there is none yet, and returns its id. Throws an error on a rejected create.
+ */
+export async function sendCreateReleasesTopic(releasesTopicPayload: CreateReleasesTopicPayload): Promise<string> {
+	const createReleasesTopicResponse = await apiClient().api.topics.releases.$post({ json: releasesTopicPayload })
+	if (!createReleasesTopicResponse.ok) {
+		// prefer the reason that the server gives
+		throw (
+			(await toTopicWriteError(createReleasesTopicResponse)) ??
+			new Error(`releases topic create failed: ${createReleasesTopicResponse.status}`)
+		)
+	}
+	return (await readApiResponse(topicCreateResponse, createReleasesTopicResponse)).id
+}
+
+/**
+ * Creates the Skill of a Finding's package, or finds the one that exists. Returns the Skill's id, or a draft for the
+ * Skill form if a value is missing. Throws an error on a rejected create.
+ */
+export async function sendMakeSkill(findingId: string, makeSkillPayload: MakeSkillPayload): Promise<MakeSkillResponse> {
+	const sendMakeSkillResponse = await apiClient().api["topic-findings"][":id"].skill.$post({
+		param: { id: findingId },
+		json: makeSkillPayload,
+	})
+	if (!sendMakeSkillResponse.ok) {
+		// prefer the reason that the server gives
+		throw (
+			(await toTopicWriteError(sendMakeSkillResponse)) ??
+			new Error(`skill create failed: ${sendMakeSkillResponse.status}`)
+		)
+	}
+	return readApiResponse(makeSkillResponse, sendMakeSkillResponse)
 }
 
 // save the edit modal's changes to a topic. throws an error on a rejected save so the modal can surface it

@@ -15,7 +15,7 @@ import { startTopicVideoRenderWorkflow } from "../topicVideo/topicVideoWorkflowC
 import { readInspectionStep } from "./inspectionCost"
 import {
 	deferInspectionScriptRetry,
-	loadInspectionMediaOwnerId,
+	loadInspectionMediaBilledUserId,
 	type PendingInspectionScript,
 	requestInspectionScript,
 } from "./inspectionMediaAccess"
@@ -64,7 +64,7 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 		return
 	}
 	// Keep a paused recording or film eligible for the next sweep.
-	if (!(await loadInspectionMediaOwnerId(inspectionId))) {
+	if (!(await loadInspectionMediaBilledUserId(inspectionId))) {
 		return
 	}
 
@@ -154,16 +154,20 @@ async function resumeReportRecording(
 	await acknowledgeMedia(inspectionId)
 }
 
-const recordingKeys = ["interrupted-report", "report-media-pending"]
-const mediaRequests = inArray(inspectionSteps.stepKey, [
-	...recordingKeys,
+const RECORDING_STEP_KEYS = ["interrupted-report", "report-media-pending"]
+// whether a step row asks for a recording or a film of a published report. the row is deleted once the recording or the
+// film is ready
+export const pendingMediaRequestFilter = inArray(inspectionSteps.stepKey, [
+	...RECORDING_STEP_KEYS,
 	PENDING_INSPECTION_SCRIPT_STEP_KEY,
 	PENDING_INSPECTION_FILM_STEP_KEY,
 ])
 async function acknowledgeMedia(inspectionId: string, isFilmComplete = false): Promise<void> {
 	// Keep the replacement queued until its own film is ready or the owner removes the episode.
-	const completed = isFilmComplete ? mediaRequests : inArray(inspectionSteps.stepKey, recordingKeys)
-	await db.delete(inspectionSteps).where(and(eq(inspectionSteps.inspectionId, inspectionId), completed))
+	const completedRequestFilter = isFilmComplete
+		? pendingMediaRequestFilter
+		: inArray(inspectionSteps.stepKey, RECORDING_STEP_KEYS)
+	await db.delete(inspectionSteps).where(and(eq(inspectionSteps.inspectionId, inspectionId), completedRequestFilter))
 }
 
 /**
@@ -179,7 +183,7 @@ export async function recoverInspectionReportMedia(signal: AbortSignal): Promise
 			.innerJoin(inspections, eq(inspections.id, inspectionSteps.inspectionId))
 			.where(
 				and(
-					mediaRequests,
+					pendingMediaRequestFilter,
 					eq(inspections.status, "succeeded"),
 					eq(inspections.stage, "done"),
 					isNotNull(inspections.topicId),
@@ -199,7 +203,7 @@ export async function recoverInspectionReportMedia(signal: AbortSignal): Promise
 			try {
 				await resumeInspectionReportMedia(inspectionId)
 			} catch (error) {
-				reportError(error, "inspection", { inspectionId: inspectionId, step: "recording" })
+				reportError(error, "inspection", { inspectionId, step: "recording" })
 			}
 		}
 	}

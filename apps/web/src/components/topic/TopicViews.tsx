@@ -1,5 +1,6 @@
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { isInspectionTopic, toTopicNotesEmptyText, toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicNotesEmptyText } from "@carlnotes/core/lib/inspectionTopicPage"
 import { InspectionLog } from "@/components/inspection/InspectionLog"
 import { NotesSection } from "@/components/note/NotesSection"
 import { PodcastEpisodesCard } from "@/components/podcast/PodcastEpisodesCard"
@@ -58,7 +59,7 @@ export function TopicViews({
 					<NotesSection
 						pageType="topic"
 						pageId={topic.id}
-						title={toTopicNotesTitle(topic)}
+						title={toTopicKindDefinition(topic).notesTitle}
 						emptyText={toTopicNotesEmptyText(topic)}
 						titleClassName="font-display text-xl"
 						hasCompactHeader

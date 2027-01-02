@@ -191,6 +191,8 @@ const visitActionExamples: Record<string, Record<string, string | number | boole
 	skill_action: { action: "copy" },
 	email_link_opened: { kind: "unsubscribe" },
 	episode_control: { action: "playToggle" },
+	explainer_opened: { topicKind: "skill" },
+	topic_transfer_viewed: { reader: "visitor" },
 	finding_action: { action: "bookmark" },
 	fix_prompt_copied: { format: "agentPrompt", part: "Rule", fixGroupCount: 2 },
 	fix_prompt_exported: { action: "share" },

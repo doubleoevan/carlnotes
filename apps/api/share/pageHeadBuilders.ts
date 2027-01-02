@@ -8,6 +8,7 @@ import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
 import { toPageTitle, toPodcastEpisodePath, toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { toTeamPageTitle } from "@carlnotes/contracts/teams"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { PodcastEpisodeRow } from "../podcast/podcastEpisodeRows"
 import { toPodcastEpisodeLd, toPodcastSeries } from "../podcast/podcastSeo"
 import { toPodcastEpisodePreview, toPodcastEpisodePreviewKey } from "./podcastEpisodeImage"
@@ -19,7 +20,7 @@ import { type TopicPreview, toTopicPreviewKey } from "./topicImage"
 // the topic fields that a podcast episode page's head reads
 export type PodcastEpisodeTopicPreview = Pick<
 	TopicPreview,
-	"topicId" | "title" | "visibility" | "keptCount" | "inspectionKind" | "imageHash" | "description"
+	"topicId" | "title" | "visibility" | "keptCount" | "topicKind" | "imageHash" | "description"
 >
 
 // what a Topic page's head is built from. jsonLd is null for a page with no structured data,
@@ -208,15 +209,13 @@ export function toInvitePageHead(invitePreview: {
  * holds no Findings, and any other public topic's once it holds the Finding minimum.
  */
 function isTopicIndexed(
-	topicPreview: Pick<TopicPreview, "visibility" | "inspectionKind" | "keptCount">,
+	topicPreview: Pick<TopicPreview, "visibility" | "topicKind" | "keptCount">,
 	hasPublishedPodcastEpisode: boolean,
 ): boolean {
 	if (topicPreview.visibility !== "public") {
 		return false
 	}
-	return topicPreview.inspectionKind === null
-		? topicPreview.keptCount >= MINIMUM_SHOWN_FINDINGS
-		: hasPublishedPodcastEpisode
+	return isInspectionTopic(topicPreview) ? hasPublishedPodcastEpisode : topicPreview.keptCount >= MINIMUM_SHOWN_FINDINGS
 }
 
 // a Topic page's url, with the topic's slug

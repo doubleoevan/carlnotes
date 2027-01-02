@@ -1,20 +1,28 @@
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
+import type { TeamSummary } from "@carlnotes/contracts/teams"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import {
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_WORKSPACE_STORY_REQUESTS,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	RELEASES_STORY_TOPIC,
+	STORY_SKILL_WITH_UNCONFIRMED_PACKAGE,
+	STORY_SKILL_WITHOUT_TEAM,
+} from "@carlnotes/core/lib/releasesTopicStories"
+import { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, userEvent, waitFor } from "storybook/test"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
+import { STORY_TEAMS, toStoryTeamPage, toStoryTeamRowFields } from "../../../.storybook/fixtures/teams"
 import { mockUserTopicFeed } from "../../../.storybook/fixtures/topicFeed"
 import { findLoadedDialog } from "../../../.storybook/play"
 import { DESKTOP_VIEWPORT_GLOBALS, PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
 import { EditTopicModal } from "./EditTopicModal"
 
-// a saved topic with its podcast, and an inspection Topic, whose form holds its name, tags, visibility, Team, and image
-// alone. the form reads the signed-in user's topic feed for the known tags and the daily slots
+// the edit form of a topic, an inspection Topic, a Releases Topic and a new Skill. each kind of Topic shows its own
+// fields. the form reads the signed-in user's topic feed for the known tags and the daily slots
 const meta = {
 	title: "Topic/EditTopicModal",
 	component: EditTopicModal,
@@ -39,6 +47,19 @@ const meta = {
 } satisfies Meta<typeof EditTopicModal>
 export default meta
 type Story = StoryObj<typeof meta>
+
+// the one Team that the admin of the Skill stories leads
+const LED_TEAM: TeamSummary = {
+	...toStoryTeamRowFields(
+		toStoryTeamPage({ ...STORY_TEAMS.designGuild, isPublic: true, role: "leader", members: [], topics: [] }),
+		{ scanSpendCents: 0, chatSpendCents: 0 },
+	),
+	role: "leader",
+	isOnlyLeader: true,
+	isDefaultTeam: true,
+	invitedBy: null,
+	chatMentions: [],
+}
 
 // a topic's form, with the prompt, the schedule, the Sources, and the podcast switch
 export const Topic: Story = {
@@ -132,6 +153,76 @@ export const InspectionTopic: Story = {
 		await userEvent.click(await screen.findByRole("option", { name: "Claude Opus 5.6" }))
 		await expect(await screen.findByText("between $378 and $667")).toBeVisible()
 		await expect(model).toHaveTextContent("Claude Opus 5.6")
+	},
+}
+
+// the form of Releases, which leaves out the frequency, the max findings, the visibility, the Sources and the package
+export const ReleasesTopic: Story = {
+	args: { topic: { ...RELEASES_STORY_TOPIC, podcast: toTopicPodcastFixture() } },
+	parameters: { session: "admin" },
+	play: async () => {
+		await expect(await screen.findByRole("heading", { name: "Edit releases" })).toBeVisible()
+		await expect(screen.getByRole("combobox", { name: "Scheduled day of week" })).toHaveTextContent("Wednesday")
+
+		// the open settings show, and the fixed settings don't
+		for (const shownLabel of ["Schedule", "Carl's Prompt", "Attachments", "Podcast"]) {
+			await waitFor(() => expect(screen.getByText(shownLabel)).toBeVisible())
+		}
+		for (const absentLabel of ["Frequency", "Max findings", "Visibility", "Package"]) {
+			await expect(screen.queryByText(absentLabel)).not.toBeInTheDocument()
+		}
+		await expect(screen.getByText("Sources")).not.toBeVisible()
+	},
+}
+
+// the form that Make a Skill opens if the admin leads no Team with Skills of the language. the Team field takes the
+// focus, and its note goes away with the first picked Team
+export const SkillWithoutTeam: Story = {
+	args: { topic: undefined, isNewSkill: true, incompleteSkill: STORY_SKILL_WITHOUT_TEAM, initialTeam: null },
+	parameters: { session: "admin" },
+	beforeEach: () => {
+		mocked(fetchLeaderTeams).mockResolvedValue([LED_TEAM])
+	},
+	play: async () => {
+		// every other field is filled in
+		await expect(await screen.findByLabelText(/^Title/)).toHaveValue(STORY_SKILL_WITHOUT_TEAM.skillDraft.name)
+		await expect(screen.getByLabelText(/^Package/)).toHaveValue("eslint")
+		const teamsButton = screen.getByRole("button", { name: "Teams" })
+		await waitFor(() => expect(teamsButton).toHaveFocus())
+
+		// the note under the field is inside the form's visible part
+		const formBottom = screen.getByRole("dialog").getBoundingClientRect().bottom
+		await expect(screen.getByText(MISSING_FIELD_NOTES.team).getBoundingClientRect().bottom).toBeLessThan(formBottom)
+
+		// pick the Team
+		await userEvent.click(teamsButton)
+		await userEvent.click(await screen.findByRole("button", { name: `${LED_TEAM.name} (default)` }))
+		await expect(screen.queryByText(MISSING_FIELD_NOTES.team)).not.toBeInTheDocument()
+	},
+}
+export const SkillWithoutTeamPhone: Story = { ...SkillWithoutTeam, globals: PHONE_VIEWPORT_GLOBALS }
+
+// the form that Make a Skill opens if the registry didn't confirm the package. the package field takes the focus, and
+// its note goes away with the first change
+export const SkillWithUnconfirmedPackage: Story = {
+	args: {
+		topic: undefined,
+		isNewSkill: true,
+		incompleteSkill: STORY_SKILL_WITH_UNCONFIRMED_PACKAGE,
+		initialTeam: STORY_SKILL_WITH_UNCONFIRMED_PACKAGE.skillDraft.team,
+	},
+	parameters: { session: "admin" },
+	play: async () => {
+		const packageInput = await screen.findByLabelText(/^Package/)
+		await waitFor(() => expect(packageInput).toHaveFocus())
+		await expect(packageInput).toBeInvalid()
+		await expect(screen.getByText(MISSING_FIELD_NOTES.package)).toBeVisible()
+		await expect(screen.queryByText(MISSING_FIELD_NOTES.team)).not.toBeInTheDocument()
+
+		// correct the name
+		await userEvent.type(packageInput, "-js")
+		await expect(packageInput).toBeValid()
+		await expect(screen.queryByText(MISSING_FIELD_NOTES.package)).not.toBeInTheDocument()
 	},
 }
 

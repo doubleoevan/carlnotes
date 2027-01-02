@@ -2,6 +2,7 @@
 // end of their row. A change saves at once, and the save's toast says so
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
 import { toDeviceTimeZoneSchedule } from "@carlnotes/contracts/scheduleSaves"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { useState } from "react"
 import { toSchedulePauseLabel } from "../lib/scanCalendarCopy"
 import type { ScanCalendarScheduleDraft } from "../lib/scanCalendarScheduleDraft"
@@ -76,7 +77,7 @@ function toScheduleDraft(topic: ScanCalendarTopic, deviceTimeZone: string, now: 
 	const { frequency, scheduledWeekOfMonth } = topic
 	const { scheduledTime, scheduledDayOfWeek, scheduledTimeZone } = toDeviceTimeZoneSchedule({
 		schedule: topic,
-		frequency: topic.inspectionKind ? topic.slotFrequency : frequency,
+		frequency: isInspectionTopic(topic) ? topic.slotFrequency : frequency,
 		deviceTimeZone,
 		now,
 	})
@@ -87,6 +88,6 @@ function toScheduleDraft(topic: ScanCalendarTopic, deviceTimeZone: string, now: 
 		scheduledWeekOfMonth,
 		scheduledTimeZone,
 		isSchedulePaused: topic.isSchedulePaused,
-		...(topic.inspectionKind && topic.scheduledFrequency ? { scheduledFrequency: topic.scheduledFrequency } : {}),
+		...(isInspectionTopic(topic) && topic.scheduledFrequency ? { scheduledFrequency: topic.scheduledFrequency } : {}),
 	}
 }

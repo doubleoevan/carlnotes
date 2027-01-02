@@ -65,8 +65,10 @@ export function isLaterRelease(
 	return Date.parse(publishedAtByPackageVersion[packageVersion] ?? "") > installedTime
 }
 
-// Clamp to the last day of the target month, including leap years.
-function monthsBefore(now: Date, months: number): number {
+/**
+ * Returns the time some months before a date. A day after the end of a shorter month becomes the last day of the month.
+ */
+export function monthsBefore(now: Date, months: number): number {
 	const date = new Date(now)
 	const day = date.getUTCDate()
 	date.setUTCMonth(date.getUTCMonth() - months, 1)

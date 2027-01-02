@@ -1,6 +1,7 @@
 // whether a user may take a chat turn on a topic, in a team chat, or in the new-topic chat, and how it is saved
 import { CHAT_PAUSED_ERROR, EMAIL_UNVERIFIED_ERROR } from "@carlnotes/contracts/chat"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { isUnverifiedAccountLimited, isUserPastDailySpendCutoff } from "@carlnotes/db/dailySpendCutoffs"
@@ -13,6 +14,11 @@ import { toAnalyticsProperties } from "../currentUser"
 import { loadTeamSummaries } from "../team/helpers"
 import { toTeamRole } from "../team/members"
 import { type ChatPage, toChatPageId } from "./chatPages"
+
+// an inspection Topic with its owner and its inspection kind
+type InspectionTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "topicKind"> & {
+	inspectionKind: InspectionKind
+}
 
 // the outcomes of a chat turn request. a spent budget names its user, and so do a free user the unverified accounts
 // switch limits and a free user past the chat cutoff. an allowed chat turn names its user, whether the chat turn keeps
@@ -28,9 +34,9 @@ export type ChatTurnAuthorization =
 			// both are set only on the new-topic chat
 			topicsRemaining?: number
 			leaderTeams?: TopicDraftTeam[]
-			// the topic's inspection kind, set only on a topic chat, which picks the chat model and its prices
-			inspectionKind?: InspectionKind | null
-			inspectionOwnerId?: string
+			// the inspection Topic that a topic chat reads. its inspection kind picks the chat model and the model's prices.
+			// its owner may pay for the reply
+			inspectionTopic?: InspectionTopic
 	  }
 	| { status: "signup" }
 	| { status: "forbidden" }
@@ -130,7 +136,7 @@ export async function authorizeChatTurn(userId: string | null, topicId: string):
 	// Inspection settings stay in the form. Coffee Talk can explain issues without offering scan edits.
 	const [isPersistAllowed, canEditTopic] = await Promise.all([
 		isAllowed(userId, "chat:persist"),
-		topic.inspectionKind ? false : isAllowed(userId, "topic:edit", topic),
+		isInspectionTopic(topic) ? false : isAllowed(userId, "topic:edit", topic),
 	])
 	return {
 		status: "allowed",
@@ -138,8 +144,7 @@ export async function authorizeChatTurn(userId: string | null, topicId: string):
 		isTopicOwner: topic.ownerId === userId,
 		isPersisted: isPersistAllowed,
 		canEditTopic,
-		inspectionKind: topic.inspectionKind,
-		...(topic.inspectionKind ? { inspectionOwnerId: topic.ownerId } : {}),
+		...(isInspectionTopic(topic) ? { inspectionTopic: topic } : {}),
 	}
 }
 

@@ -12,7 +12,7 @@ import { type Budget, canSpend, charge } from "@carlnotes/models/scanBudget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { cosineSimilarity } from "ai"
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm"
-import type { NewResource } from "../ingest/ingester"
+import type { NewResource, PackageRelease } from "../ingest/ingester"
 import { toCanonicalUrl } from "../ingest/normalize"
 import { loadFilteredResources, toCurrentFilteredFindingFilter, toRequiredBonusSql } from "./filteredFindings"
 import { loadFilteredResourcesInsideLimit } from "./maxTopicFindings"
@@ -25,8 +25,12 @@ const RELEVANCE_THRESHOLDS: Record<Resource["kind"], number> = { read: 0.35, wat
 // the text limit that bounds embedding tokens and spend
 const MAX_EMBED_CHARS = 8000
 
-// a persisted Resource with the current Topic queue's transient score bonus
-export type Resource = typeof resources.$inferSelect & { personalSourceScoreBonus?: PersonalSourceScoreBonus }
+// a persisted Resource with what only the current Scan knows. a Resource of a Personal source has a score bonus
+// a page about a major version has this version, and whether the Topic has a Finding about it
+export type Resource = typeof resources.$inferSelect & {
+	personalSourceScoreBonus?: PersonalSourceScoreBonus
+	packageRelease?: PackageRelease & { hasFinding: boolean }
+}
 
 // a Resource that cleared the relevance gate, with the embedding and the similarity score that ranks it
 export type RelevantResource = { resource: Resource; embedding: number[] | null; similarity: number }

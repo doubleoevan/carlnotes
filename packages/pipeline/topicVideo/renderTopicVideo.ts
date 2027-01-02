@@ -1,5 +1,5 @@
 // a published podcast episode's film: rendered from its own audio on temp files, stored as three parts and the joined
-// film with its captions, and billed to the podcast episode's owner. a ready film below the current render version is
+// film with its captions, and billed to the Topic's owner. a ready film below the current render version is
 // rendered again while it keeps playing, and its files are swapped once the new ones are stored
 
 import { mkdtemp, rm } from "node:fs/promises"

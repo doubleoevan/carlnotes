@@ -1,4 +1,5 @@
-// scan email content tests: a topic scan email's new Findings are the ones the Scan first found, never the ones it re-scored
+// scan email content tests: a topic scan email's new Findings are the Findings that the Scan found first
+// the email's Podcast Episode names the podcast of the Topic's kind
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toTopicScanEmailProps } from "./scanEmailContent"
@@ -31,4 +32,18 @@ test("toTopicScanEmailProps reads the Scan's new Findings by the Scan that first
 	expect(sharedProps.findings).toEqual([
 		{ title: "A page", url: "https://a.com/1", relevanceExplanation: "why it matters" },
 	])
+})
+
+test("the Podcast Episode of a Skill's Scan names the Skill podcast", async () => {
+	// stub a published Podcast Episode of a Skill and no new Finding. the row ends with the Topic's kind
+	stubConnectionPool(({ text }) =>
+		text.includes('from "episodes"')
+			? [["episode-1", "Hono 5", null, "published", 1, 4, null, "topic-1", "Hono", null, "skill"]]
+			: [],
+	)
+	const { sharedProps } = await toTopicScanEmailProps(
+		{ id: "topic-1", name: "Hono" },
+		{ id: "scan-1", status: "succeeded", scanSummary: null, error: null },
+	)
+	expect(sharedProps.podcastEpisode).toMatchObject({ title: "Hono 5", podcastName: "Skill podcast" })
 })

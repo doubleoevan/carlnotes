@@ -3,22 +3,17 @@
 // line, and the film's status is read until the film leaves rendering, then the topic's page once
 import { fetchTopicVideoCards } from "@carlnotes/client/podcastEpisodeClient"
 import type { PodcastEpisodeCard } from "@carlnotes/contracts/home"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType } from "react"
 import { useTopicVideoRenderingPoll } from "../hooks/useTopicVideoRenderingPoll"
 import { type CardSection, TOPIC_VIDEO_CARD_SECTION } from "../lib/cardSections"
-import {
-	type PodcastEpisodeProgressLine,
-	TOPIC_VIDEO_RENDERING_LINE,
-	TOPIC_VIDEO_SECTION_TITLE,
-	toTopicVideoSectionTitle,
-} from "../lib/podcastEpisodeCopy"
+import { type PodcastEpisodeProgressLine, TOPIC_VIDEO_RENDERING_LINE } from "../lib/podcastEpisodeCopy"
 import { type CardsSectionElements, PagedCardsSection } from "./CardsSection"
 
-// the topic video section's accordion value, title, and what its count counts
-const TOPIC_VIDEO_SECTION: CardSection<PodcastEpisodeCard> = {
+// the topic video section's accordion value, and what its count counts
+const TOPIC_VIDEO_SECTION: Omit<CardSection<PodcastEpisodeCard>, "title"> = {
 	value: "topic-video",
-	title: TOPIC_VIDEO_SECTION_TITLE,
 	...TOPIC_VIDEO_CARD_SECTION,
 }
 
@@ -62,8 +57,8 @@ export function TopicVideoSection({
 		isEnabled: isVideoRenderingPollEnabled,
 	})
 	const renderingLine = isVideoRendering && <RenderingLine {...TOPIC_VIDEO_RENDERING_LINE} />
-	// the section's title, "Health Code film" on an inspection Topic
-	const videoSection = { ...TOPIC_VIDEO_SECTION, title: toTopicVideoSectionTitle(topic) }
+	// title the section by the Topic's kind, such as "Health Code film" on an inspection Topic
+	const videoSection = { ...TOPIC_VIDEO_SECTION, title: toTopicKindDefinition(topic).topicVideoTitle }
 
 	// the filming line alone for a topic with no ready film
 	if (topicPodcastEpisodeVideoCards.length === 0) {

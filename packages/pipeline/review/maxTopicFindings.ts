@@ -3,6 +3,7 @@
 
 import type { PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScoring"
 import { db } from "@carlnotes/db"
+import { hasPublicSkill } from "@carlnotes/db/findingSkills"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { eq, inArray, isNotNull, sql } from "drizzle-orm"
@@ -14,13 +15,17 @@ import { loadBookmarkedFindingRows } from "./scoreExamplePages"
 // a row that the limit ranks: its id, its score, when it was found, and whether it is exempt from the limit
 type RankedFindingRow = { id: string; relevanceScore: number; createdAt: Date; isExempt: boolean }
 
-// a Topic's Finding as the limit reads it: what ranks it, the url it points at, and what a filtered finding keeps
-type TopicFindingRow = RankedFindingRow & {
+// a Topic's Finding as the limit reads it: what ranks it, the page it points at, what a filtered finding keeps, and the
+// package of a Finding about a major release
+export type TopicFindingRow = RankedFindingRow & {
 	url: string
 	resourceId: string
 	reviewedContextHash: string | null
 	reviewedContentHash: string | null
 	personalSourceScoreBonus: PersonalSourceScoreBonus
+	title: string | null
+	packageKey: string | null
+	packageVersion: string | null
 }
 
 // a Topic's limit and its Findings
@@ -30,12 +35,14 @@ type TopicFindings = { maxTopicFindings: number; findingRows: TopicFindingRow[] 
 const FILTERED_RESOURCE_CREATED_AT = new Date(0)
 
 /**
- * Keeps only the Topic's top maxTopicFindings Findings by relevance score, except for the exempt ones: a Finding that
- * is bookmarked or rated, or that has a Comment. Each removed Finding leaves a filtered finding, written in the
- * transaction that deletes it. Returns the urls of the Findings that remain and how many were removed.
+ * Keeps only the Topic's top maxTopicFindings Findings by relevance score. A bookmark, a rating, a Comment or a public
+ * Skill Topic of its package exempts a Finding from the limit. If chosenPageUrls is set, a Finding of any other page is
+ * removed first unless it is exempt. Each removed Finding leaves a filtered finding, written in the transaction that
+ * deletes it. Returns the urls of the Findings that remain and how many were removed.
  */
 export async function filterTopicFindings(
 	topicId: string,
+	chosenPageUrls?: ReadonlySet<string>,
 ): Promise<{ keptFindingUrls: Set<string>; filteredFindingCount: number }> {
 	// a deleted Topic has nothing to filter
 	const topicFindings = await loadTopicFindings(topicId)
@@ -43,10 +50,19 @@ export async function filterTopicFindings(
 		return { keptFindingUrls: new Set(), filteredFindingCount: 0 }
 	}
 
+	// a page that the Source did not choose takes no place in the limit
+	const { findingRows, maxTopicFindings } = topicFindings
+	const isUnchosenFinding = ({ isExempt, url }: TopicFindingRow): boolean =>
+		!isExempt && chosenPageUrls?.has(url) === false
+	const unchosenFindingRows = findingRows.filter(isUnchosenFinding)
+	const rankedFindingRows = findingRows.filter((findingRow) => !isUnchosenFinding(findingRow))
+
 	// decide which Findings fall outside the limit. a re-score can lower a score, and filtering by score alone would
 	// delete a Finding its user bookmarked or wrote on
-	const { findingRows, maxTopicFindings } = topicFindings
-	const filteredIdSet = new Set(findingIdsToFilter(findingRows, maxTopicFindings))
+	const filteredIdSet = new Set([
+		...unchosenFindingRows.map((findingRow) => findingRow.id),
+		...findingIdsToFilter(rankedFindingRows, maxTopicFindings),
+	])
 	const removedFindingRows = findingRows.filter((findingRow) => filteredIdSet.has(findingRow.id))
 
 	// each removed Finding leaves its filtered finding in the transaction that deletes it
@@ -109,8 +125,10 @@ export function findingIdsToFilter(findingRows: RankedFindingRow[], maxTopicFind
 	return rankedFilterableRows.slice(maxTopicFindings).map((findingRow) => findingRow.id)
 }
 
-// the Topic's limit on kept Findings and its Findings as the limit reads them, or null for a Topic that is gone
-async function loadTopicFindings(topicId: string): Promise<TopicFindings | null> {
+/**
+ * Returns the Topic's limit on kept Findings and its Findings as the limit reads them, or null for a deleted Topic.
+ */
+export async function loadTopicFindings(topicId: string): Promise<TopicFindings | null> {
 	// the Topic's limit on kept Findings, and what the access check needs
 	const [topic] = await db
 		.select({ maxTopicFindings: topics.maxTopicFindings, ownerId: topics.ownerId, teamId: topics.teamId })
@@ -129,20 +147,24 @@ async function loadTopicFindings(topicId: string): Promise<TopicFindings | null>
 	const exemptFindingIds = [...bookmarkedFindingRows.map(({ findingId }) => findingId), ...findingIdsWithComments]
 
 	// the Topic's Findings with their ranking scores, when each was found, the url it points at, whether it is exempt
-	// from the limit, and what its filtered finding would keep
+	// from the limit, and what its filtered finding would keep. a rating exempts a Finding, and so does a public Skill
 	const findingRows = await db
 		.select({
 			id: findings.id,
 			relevanceScore: findings.relevanceScore,
 			createdAt: findings.createdAt,
 			url: resources.url,
-			isExempt: sql<boolean>`(${inArray(findings.id, exemptFindingIds)} or ${isNotNull(findings.rating)})`.mapWith(
-				Boolean,
-			),
+			isExempt:
+				sql<boolean>`(${inArray(findings.id, exemptFindingIds)} or ${isNotNull(findings.rating)} or ${hasPublicSkill})`.mapWith(
+					Boolean,
+				),
 			resourceId: findings.resourceId,
 			reviewedContextHash: findings.reviewedContextHash,
 			reviewedContentHash: findings.reviewedContentHash,
 			personalSourceScoreBonus: findings.personalSourceScoreBonus,
+			title: resources.title,
+			packageKey: findings.packageKey,
+			packageVersion: findings.packageVersion,
 		})
 		.from(findings)
 		.innerJoin(resources, eq(findings.resourceId, resources.id))

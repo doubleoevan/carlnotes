@@ -2,6 +2,7 @@
 // podcast episode
 import type { PodcastEpisodePageRead } from "@carlnotes/contracts/pageReads"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicGateResponse } from "@carlnotes/contracts/topics"
 import {
 	type PodcastEpisodePageAddress,
@@ -51,7 +52,7 @@ export async function loadPodcastEpisodePageOrGate({
 	// Inspection titles follow the same repository visibility rules on every invitation page.
 	const topicGate =
 		isTopicHidden && podcastEpisodeTopic
-			? podcastEpisodeTopic.inspectionKind
+			? isInspectionTopic(podcastEpisodeTopic)
 				? await loadTopicGateResponse(podcastEpisodeTopic.id)
 				: toTopicGateResponse(podcastEpisodeTopic)
 			: null

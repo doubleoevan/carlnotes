@@ -9,8 +9,8 @@ test("price each chat on the same writer as the reply, with Inspection and podca
 	expect(chatWritingTask({ newTopic: true })).toBe("newTopicChat")
 	expect(chatWritingTask({ topicPost: {} as ChatTurnInput["topicPost"] })).toBe("topicPostChat")
 	// Keep Inspection and podcast turns separate even with a second context.
-	expect(chatWritingTask(team, "security")).toBe("topicChat")
-	expect(chatWritingTask(team, "performance")).toBe("topicChat")
+	expect(chatWritingTask(team, { topicKind: "inspection" })).toBe("topicChat")
+	expect(chatWritingTask(team, { topicKind: "releases" })).toBe("teamChat")
 	expect(chatWritingTask({ ...team, podcastEpisodeChapter: {} as ChatTurnInput["podcastEpisodeChapter"] })).toBe(
 		"topicChat",
 	)

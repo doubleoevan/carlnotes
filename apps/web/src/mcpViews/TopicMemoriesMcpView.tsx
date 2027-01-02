@@ -1,6 +1,6 @@
 import type { McpViewTopicMemories } from "@carlnotes/contracts/mcpViews"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { TOPIC_MEMORY_PAGE_SIZE, toTopicMemoryPageNumber } from "@carlnotes/contracts/topicMemories"
-import { BINDER_COPY, toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useState } from "react"
 import { Pagination } from "@/components/common/Pagination"
 import { TopicMemoriesList, TopicMemoryRow, TopicMemorySkeleton } from "@/components/primitives/topic-memories-list"
@@ -17,7 +17,7 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 	const [loadingPage, setLoadingPage] = useState<number | null>(null)
 	const [pageFailed, setPageFailed] = useState(false)
 	const firstItemNumber = (shown.pageNumber - 1) * TOPIC_MEMORY_PAGE_SIZE + 1
-	const copy = shown.isInspectionTopic ? BINDER_COPY : toScanHistoryCopy(Boolean(shown.isSkillTopic)).journalCopy
+	const copy = toTopicKindDefinition(shown).journalCopy
 
 	// call the same read-only tool so each page rechecks the reader's access
 	const handleOpenPage = async (page: number): Promise<void> => {
@@ -38,11 +38,11 @@ export function TopicMemoriesMcpView({ topicMemories }: { topicMemories: McpView
 	return (
 		<section className="grid gap-3">
 			<h2 className="font-display text-xl">
-				<TopicMemoriesTitle title={copy.title} titleIcon={copy.titleIcon} />
+				<TopicMemoriesTitle journalTitle={copy.journalTitle} titleIcon={copy.titleIcon} />
 			</h2>
 			{/* preserve the list and pager while the host reads the next page */}
 			{shown.pageCount === 0 ? (
-				<p className="text-muted-foreground text-sm">{copy.emptyLine}</p>
+				<p className="text-muted-foreground text-sm">{copy.emptyJournalText}</p>
 			) : (
 				<TopicMemoriesList isLoading={loadingPage !== null}>
 					{shown.items.map(({ id, text }, index) => {

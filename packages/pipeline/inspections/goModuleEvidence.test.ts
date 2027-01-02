@@ -112,6 +112,28 @@ test("a retracted or deprecated release is never the latest one to move to", asy
 	expect(deprecatedSource.packageCoverageReasons).toEqual(["The listed repository isn’t a supported GitHub URL."])
 })
 
+test("a release from before the first go.mod is never the latest release", async () => {
+	const publishedAt = "2026-01-01T00:00:00Z"
+	const incompatibleReleases = { "v2.0.0+incompatible": { publishedAt }, "v11.0.0+incompatible": { publishedAt } }
+	restoreFetch = stubGoModuleProxy({
+		modules: {
+			"example.com/client": { releases: { "v0.38.0": { publishedAt }, ...incompatibleReleases } },
+			// the proxy writes this go.mod for a release without a go.mod
+			"example.com/engine": {
+				releases: { "v1.13.1": { publishedAt, goModText: "module example.com/engine\n" }, ...incompatibleReleases },
+			},
+		},
+	}).restoreFetch
+	const readEvidence = createGoModuleEvidenceReader(undefined, AS_OF)
+	const clientEvidence = await readEvidence("example.com/client", ["v0.38.0"])
+	expect(clientEvidence.latestStablePackageVersion).toBe("v0.38.0")
+	expect(Object.keys(clientEvidence.packageMetadataByVersion)).toEqual(["v0.38.0"])
+
+	// expect the old versions of a module that never had a go.mod
+	const engineEvidence = await readEvidence("example.com/engine", ["v2.0.0+incompatible"])
+	expect(engineEvidence.latestStablePackageVersion).toBe("v11.0.0+incompatible")
+})
+
 test("the next major is probed once, under its own module path", async () => {
 	const goModuleProxyStub = stubGoModuleProxy({
 		modules: {

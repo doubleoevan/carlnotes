@@ -1,10 +1,10 @@
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
 import { toInspectionRepositoryLine } from "@carlnotes/core/lib/inspectionRepositoryLine"
-import { isInspectionTopic, toTopicInfoTitle, toTopicOwnerLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
 import { toTopicFindingUrls } from "@carlnotes/core/lib/topicScanRecap"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -90,7 +90,7 @@ export function TopicInfo(props: TopicInfoProps) {
 		<>
 			{/* the card gets its own header from the accordion wrapping it, so this title is popover-only. an inspection
 			    Topic's reads as its kind's inspection */}
-			{!props.isCard && <h2 className={POPOVER_HEADING_CLASS}>{toTopicInfoTitle(topic)}</h2>}
+			{!props.isCard && <h2 className={POPOVER_HEADING_CLASS}>{toTopicKindDefinition(topic).infoTitle}</h2>}
 			{/* the sections run together, with a dashed separator above the popover's visibility and the closing row */}
 			<div>
 				{/* a failed newest scan is stated plainly, so a topic whose sources are dead doesn't read as one that
@@ -104,8 +104,7 @@ export function TopicInfo(props: TopicInfoProps) {
 				{!props.isCard && (
 					<div className="py-3">
 						<TopicImageLink
-							inspectionKind={topic.inspectionKind}
-							packageSkill={topic.packageSkill}
+							topic={topic}
 							image={topic.image}
 							size="page"
 							name={topic.name}
@@ -164,7 +163,10 @@ function TopicOwnerSection(props: TopicInfoProps) {
 		return null
 	}
 	return (
-		<InfoSection label={toTopicOwnerLabel(topic)} className={inspectionRepository ? "@container" : undefined}>
+		<InfoSection
+			label={toTopicKindDefinition(topic).ownerLabel}
+			className={inspectionRepository ? "@container" : undefined}
+		>
 			{/* Share sits beside the repository, then beside the owner, then alone at the left. */}
 			<div
 				className={cn(

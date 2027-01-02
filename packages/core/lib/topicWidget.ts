@@ -1,5 +1,6 @@
 import type { Visibility } from "@carlnotes/contracts/enums"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import type { TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails } from "@carlnotes/contracts/topics"
 import {
 	TOPIC_WIDGET_SCRIPT_PATH,
@@ -8,17 +9,8 @@ import {
 	toTopicWidgetTitle,
 } from "@carlnotes/contracts/topicWidgets"
 
-import { isInspectionTopic } from "./inspectionTopicPage"
-
 export const ADD_TOPIC_WIDGET_LABEL = "Add Widget"
-export type TopicWidgetSubject = Pick<TopicDetails, "id" | "name" | "inspectionKind">
-
-/**
- * Names the widget for its Topic type, including an Inspection kind this client does not recognize.
- */
-export function toTopicWidgetDialogTitle(topic: Pick<TopicWidgetSubject, "inspectionKind">): string {
-	return isInspectionTopic(topic) ? "Inspection Widget" : "Topic Widget"
-}
+export type TopicWidgetSubject = Pick<TopicDetails, "id" | "name" | keyof TopicKindFields>
 
 export const TOPIC_WIDGET_FORMATS = ["HTML", "Embed URL", "Prompt"] as const
 export type TopicWidgetFormat = (typeof TOPIC_WIDGET_FORMATS)[number]

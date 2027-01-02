@@ -1,5 +1,5 @@
-// the topic test fixtures: the read of one topic with its owner, the row a stubbed connection pool returns for it, and
-// the members of the team that owns it
+// the topic test fixtures: the read of one topic with its owner, the row a stubbed connection pool returns for it, the
+// members of the team that owns it, and an inspection Topic
 import { FREE_USER_ACCESS_ROW } from "@carlnotes/db/connectionPoolStub"
 
 // how many access columns the topic's owner read selects: role, plan, budget override, free topic limit, admin block
@@ -10,6 +10,21 @@ export const TEAM_MEMBER_ROWS = [
 	["owner-1", "leader"],
 	["member-1", "member"],
 ]
+
+/**
+ * The fields of an inspection Topic's row.
+ */
+export const INSPECTION_TOPIC_FIELDS = {
+	id: "topic-1",
+	ownerId: "owner-1",
+	name: "acme/shop Performance",
+	prompt: "A Performance inspection of the GitHub repository acme/shop.",
+	frequency: "daily",
+	maxTopicFindings: 10,
+	visibility: "private",
+	topicKind: "inspection",
+	inspectionKind: "performance",
+} as const
 
 /**
  * Returns whether a query is the read of one topic with its owner, which loadTopicWithOwner sends.

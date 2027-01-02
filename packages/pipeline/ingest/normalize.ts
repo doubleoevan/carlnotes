@@ -31,6 +31,13 @@ function isTitleLine(line: string): boolean {
 export const MAX_SNIPPET_CHARS = 8000
 
 /**
+ * Returns a Source's text without null characters, which Postgres can't store.
+ */
+export function toStorableText<Text extends string | null | undefined>(sourceText: Text): Text {
+	return (typeof sourceText === "string" ? sourceText.replaceAll("\u0000", "") : sourceText) as Text
+}
+
+/**
  * Returns a snippet cut to the most characters a Resource stores, without splitting a character in two.
  */
 export function toLimitedSnippet(snippet: string | null | undefined): string | null | undefined {

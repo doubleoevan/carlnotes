@@ -5,6 +5,7 @@ import { toDashboardPath } from "@carlnotes/contracts/dashboards"
 import { SMALL_PODCAST_COVER_SIZE, toPodcastEpisodeCover } from "@carlnotes/contracts/podcastEpisodes"
 import { toScanFailureLabel } from "@carlnotes/contracts/scanFailure"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { db, isFindingShown } from "@carlnotes/db"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings, resources, type scans } from "@carlnotes/db/schema/scans"
@@ -83,8 +84,8 @@ export async function toTopicScanEmailProps(
 // the Scan whose Podcast Episode to read, and the Topic's url that the Podcast Episode's link builds on
 type ToScanEmailPodcastEpisodeOptions = { scanId: string; topicUrl?: string }
 
-// the Scan's Podcast Episode as the Scan's email shows the Podcast Episode,
-// with its description and a link that opens the Podcast Episode by its id
+// the Podcast Episode of a Scan for the Scan's email, with the name of its podcast, its description and its link
+// the Topic's kind decides the podcast's name
 async function toScanEmailPodcastEpisode({
 	scanId,
 	topicUrl,
@@ -102,6 +103,7 @@ async function toScanEmailPodcastEpisode({
 			topicId: topics.id,
 			topicName: topics.name,
 			topicImageHash: topics.imageHash,
+			topicKind: topics.topicKind,
 		})
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
@@ -112,9 +114,10 @@ async function toScanEmailPodcastEpisode({
 	}
 
 	// build the Podcast Episode's link and its cover's url
-	const { title, topicId, topicName, topicImageHash } = podcastEpisode
+	const { title, topicId, topicName, topicImageHash, topicKind } = podcastEpisode
 	return {
-		title: podcastEpisode.title,
+		title,
+		podcastName: toTopicKindDefinition({ topicKind }).podcastName,
 		description: podcastEpisode.description ?? undefined,
 		url: topicUrl ? `${topicUrl}?episode=${podcastEpisode.id}` : undefined,
 		coverUrl: toEmailPodcastCoverUrl(

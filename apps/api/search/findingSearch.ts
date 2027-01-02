@@ -14,6 +14,7 @@ import { and, eq, inArray, like, type SQL, sql } from "drizzle-orm"
 import { toContainsLikePattern } from "../likePattern"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
 import { loadTopicFindingPermissions } from "../topic/findingPermissions"
+import { loadFindingSkills } from "../topic/findingSkills"
 import {
 	TOPIC_FINDING_COLUMNS,
 	toBookmarkJoinCondition,
@@ -22,7 +23,7 @@ import {
 	USER_FINDING_COLUMNS,
 	VISITOR_FINDING_COLUMNS,
 } from "../topic/findings"
-import { toTopicViewFilter } from "../topic/permissions"
+import { toFindableTopicFilter, toTopicViewFilter } from "../topic/permissions"
 
 // who is searching, whether they are an admin, the trimmed query, the most rows to read, the filter the finding's
 // topic's tags must pass, and the finding filter, the shown findings by default
@@ -83,11 +84,15 @@ async function readFindingRows(
 		return []
 	}
 
-	// whether the user may rate and bookmark each topic's findings, read for every topic at once
-	const findingPermissionsByTopicId = await loadTopicFindingPermissions(
-		userId,
-		findingRows.map((findingRow) => findingRow.topic),
-	)
+	// whether the user may rate and bookmark each topic's findings, read for every topic at once, and the Skills of the
+	// findings' packages
+	const [findingPermissionsByTopicId, findingSkills] = await Promise.all([
+		loadTopicFindingPermissions(
+			userId,
+			findingRows.map((findingRow) => findingRow.topic),
+		),
+		loadFindingSkills(findingRows, userId),
+	])
 
 	// shape each finding as its topic's feed shows it, in a search row linked to its topic's page
 	return findingRows.map((findingRow) => ({
@@ -98,11 +103,12 @@ async function readFindingRows(
 		date: findingRow.resourceCreatedAt.toISOString(),
 		keptAt: findingRow.keptAt.toISOString(),
 		count: findingRow.viewCount,
-		finding: toTopicFinding(findingRow),
+		finding: toTopicFinding(findingRow, findingSkills),
 		topic: {
 			...toFindingSearchTopic(findingRow.topic, findingPermissionsByTopicId),
 			image: toTopicImageUrlsOrNull(findingRow.topic.id, findingRow.topic.imageHash),
-			...(findingRow.topic.packageSkill ? { packageSkill: findingRow.topic.packageSkill } : {}),
+			topicKind: findingRow.topic.topicKind,
+			packageSkill: findingRow.topic.packageSkill ?? undefined,
 		},
 	}))
 }
@@ -181,6 +187,7 @@ function toFindingQuery({
 				visibility: topics.visibility,
 				teamId: topics.teamId,
 				imageHash: topics.imageHash,
+				topicKind: topics.topicKind,
 				packageSkill: topics.packageSkill,
 			},
 			keptAt: findings.createdAt,
@@ -198,9 +205,9 @@ function toFindingQuery({
 				.leftJoin(bookmarks, toBookmarkJoinCondition(userId))
 		: findingQuery
 
-	// an admin may read every topic's findings, and everyone else the topics the view rules allow, shorter titles first.
-	// an invite topic's findings start at the user's subscription's activation
-	const topicViewFilter = isAdmin ? undefined : toTopicViewFilter(userId)
+	// the findings of the topics that the view rules allow, and for an admin of every topic that runs Scans, shorter
+	// titles first. an invite topic's findings start at the activation of the user's subscription
+	const topicViewFilter = toFindableTopicFilter({ isAdmin, viewFilter: toTopicViewFilter(userId) })
 	return markedQuery
 		.where(and(match, findingFilter, topicViewFilter, topicTagFilter, toActivatedScanFilter(userId)))
 		.orderBy(sql`length(coalesce(${resources.title}, ${resources.url}))`, findings.id)

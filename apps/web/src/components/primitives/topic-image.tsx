@@ -7,10 +7,9 @@ import {
 	type TopicImageProps,
 } from "@carlnotes/core/components/TopicImage"
 import { topicImageClasses, topicImagePlaceholderMugHeights } from "@carlnotes/nightshift/components/topic-image"
-import { CpuAi } from "lucide-react"
 import { useState } from "react"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
-import { InspectionIcon } from "@/components/inspection/inspectionIcon"
+import { TOPIC_KIND_ICONS } from "@/components/topic/topicKindIcons"
 import { useSiteAssetUrl } from "@/hooks/useSiteAssetUrl"
 import { Badge } from "./badge"
 
@@ -27,19 +26,27 @@ const ELEMENTS: TopicImageElements = {
 			<span className={`relative block animate-pulse motion-reduce:animate-none ${className}`}>{children}</span>
 		),
 	Image: TopicImageFile,
-	TopicMediaBadge: ({ kind, label, isTopicVideo }) => (
-		<Badge
-			variant="outline"
-			className={
-				isTopicVideo ? topicImageClasses.videoBadge : label ? topicImageClasses.imageBadge : topicImageClasses.iconBadge
-			}
-		>
-			<span aria-hidden="true">
-				{kind === "skill" ? <CpuAi className="size-4" /> : <InspectionIcon className="h-4 w-6" />}
-			</span>
-			{label}
-		</Badge>
-	),
+	TopicMediaBadge: ({ icon, label, isTopicVideo }) => {
+		const TopicKindIcon = TOPIC_KIND_ICONS[icon]
+		return (
+			<Badge
+				variant="outline"
+				className={
+					isTopicVideo
+						? topicImageClasses.videoBadge
+						: label
+							? topicImageClasses.imageBadge
+							: topicImageClasses.iconBadge
+				}
+			>
+				<span aria-hidden="true">
+					{/* the magnifying glass over a page is wider than it is tall */}
+					<TopicKindIcon className={icon === "inspection" ? "h-4 w-6" : "size-4"} />
+				</span>
+				{label}
+			</Badge>
+		)
+	},
 	Placeholder: ({ size }) => (
 		<span className={`flex ${topicImageClasses.placeholder}`}>
 			<span className="aspect-square" style={{ height: `${topicImagePlaceholderMugHeights[size] * 100}%` }}>

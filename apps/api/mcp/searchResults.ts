@@ -6,6 +6,7 @@ import { toAbsoluteTopicImageUrls } from "@carlnotes/contracts/topicImages"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { countSearchRateLimitHit } from "../rateLimit"
 import { searchSite } from "../search/search"
+import { toFindingSkillText, toMcpFindingSkill } from "./findingResults"
 import { type ToolCaller, toToolCallerUserId } from "./toolCaller"
 
 // what a visitor or a user past the search rate limit reads
@@ -35,7 +36,12 @@ export async function searchForTool({
 		...searchPage,
 		rows: searchPage.rows.map((searchRow) => ({
 			...toAbsoluteImageSearchRow(searchRow, siteUrl),
-			url: searchRow.kind === "finding" ? searchRow.finding.url : `${siteUrl}${searchRow.path}`,
+			...(searchRow.kind === "finding"
+				? {
+						url: searchRow.finding.url,
+						skill: searchRow.finding.skill && toMcpFindingSkill(searchRow.finding.skill),
+					}
+				: { url: `${siteUrl}${searchRow.path}` }),
 		})),
 		searchRequest,
 		searchUrl: `${siteUrl}${toSearchPath({ ...searchRequest, page: 1 })}`,
@@ -77,18 +83,20 @@ function toAbsoluteImageSearchRow(searchRow: SearchRow, siteUrl: string): Search
 }
 
 /**
- * Returns a search page as lines a client without an MCP view reads: each row's kind, name, and url, then where the page sits.
+ * Returns a search page as lines a client without an MCP view reads: each row's kind, name, and url, the Skill of a
+ * finding's package, then where the page sits.
  */
 export function toSearchText(mcpSearchPage: McpSearchPage): string {
 	if (mcpSearchPage.rowCount === 0) {
 		return `Nothing matches "${mcpSearchPage.searchRequest.q}".`
 	}
 
-	// a line per row, then the page's place and the search page that holds every result
-	const rowLines = mcpSearchPage.rows.map(
-		(mcpSearchRow) =>
-			`${mcpSearchRow.kind === "topic" && mcpSearchRow.topic.packageSkill ? `Skill (${mcpSearchRow.topic.packageSkill.registry}:${mcpSearchRow.topic.packageSkill.name})` : mcpSearchRow.kind}: ${mcpSearchRow.name} — ${mcpSearchRow.url}`,
-	)
+	// a line per row with the Skill of a finding's package under it, then the page's place and the search page that holds
+	// every result
+	const rowLines = mcpSearchPage.rows.flatMap((mcpSearchRow) => [
+		`${mcpSearchRow.kind === "topic" && mcpSearchRow.topic.packageSkill ? `Skill (${mcpSearchRow.topic.packageSkill.registry}:${mcpSearchRow.topic.packageSkill.name})` : mcpSearchRow.kind}: ${mcpSearchRow.name} — ${mcpSearchRow.url}`,
+		...(mcpSearchRow.skill ? [toFindingSkillText(mcpSearchRow.skill)] : []),
+	])
 	const pageLine = `Page ${mcpSearchPage.page} of ${mcpSearchPage.pageCount}, ${mcpSearchPage.rowCount} results. Every result: ${mcpSearchPage.searchUrl}`
 	return [...rowLines, pageLine].join("\n")
 }

@@ -8,6 +8,7 @@ import { registerAccountTool } from "./accountTool"
 import { registerActivityTool } from "./activityTool"
 import { registerDashboardTool } from "./dashboardTool"
 import { registerFeedbackTools, registerFindingFeedbackTool } from "./feedbackTools"
+import { type McpFinding, markFindingConsumed, readTopicFeed, searchFindings, type TopicFeed } from "./findingResults"
 import { registerInspectionTools } from "./inspectionTools"
 import { loadFindingsMcpViewData, loadSearchMcpViewData, toMcpViewMeta } from "./mcpViewData"
 import { registerNewsTool } from "./newsTool"
@@ -15,17 +16,7 @@ import { registerNoteTools } from "./noteTools"
 import { registerPersonalSourcesTools } from "./personalSourcesTools"
 import { registerProfileTool } from "./profileTool"
 import { registerReportTools } from "./reportTools"
-import {
-	BOUND_SERVER_TEXT,
-	CONNECT_ACCOUNT_TEXT,
-	type McpFinding,
-	type McpPage,
-	markFindingConsumed,
-	readTopicFeed,
-	searchFindings,
-	type TopicFeed,
-	toToolTopicId,
-} from "./results"
+import { BOUND_SERVER_TEXT, CONNECT_ACCOUNT_TEXT, type McpPage, toToolTopicId } from "./results"
 import { registerScanCalendarTools } from "./scanCalendarTools"
 import { registerScanTools } from "./scanTools"
 import { searchForTool, toSearchText } from "./searchResults"
@@ -171,10 +162,10 @@ function registerReadTools({ mcpServer, toolCaller, routeTopicId, clientAddress 
 			}
 			// search the findings. a search that could not run returns a message
 			const searchResult = await searchFindings(toolCaller, toolTopic.topicId, query, cursor ?? null)
-			if (searchResult && "text" in searchResult) {
-				return toTextResult(searchResult.text)
+			if (searchResult && "rejectionText" in searchResult) {
+				return toTextResult(searchResult.rejectionText)
 			}
-			return toFindingsMcpViewResult({ toolCaller, topicId: toolTopic.topicId, mcpPage: searchResult?.page ?? null })
+			return toFindingsMcpViewResult({ toolCaller, topicId: toolTopic.topicId, mcpPage: searchResult?.mcpPage ?? null })
 		},
 	)
 	mcpServer.registerTool(

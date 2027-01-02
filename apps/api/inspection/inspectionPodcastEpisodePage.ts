@@ -4,6 +4,7 @@
 import { actionableInspectionFindingStatuses } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
@@ -34,7 +35,7 @@ export async function loadInspectionPodcastEpisodePageFields({
 	topic,
 	podcastEpisodeId,
 }: LoadInspectionPodcastEpisodePageFieldsOptions): Promise<InspectionPodcastEpisodePageFields> {
-	if (topic.inspectionKind === null) {
+	if (!isInspectionTopic(topic)) {
 		return {}
 	}
 

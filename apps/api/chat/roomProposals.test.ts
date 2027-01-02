@@ -35,12 +35,22 @@ test("a chat room turn's standing preview is stored encrypted for the member it 
 	expect(sentQueries[0]?.values).toEqual(expect.arrayContaining(["maya", "topic-1", "team-1", "turn-1"]))
 })
 
+// let the member edit the room's topic, which has no fixed settings
+function stubEditableTopic(): void {
+	const editableTopic = { id: "topic-1" } as Extract<
+		Awaited<ReturnType<typeof topicTools.loadEditableTopic>>,
+		{ status: "ok" }
+	>["topic"]
+	spyOn(topicTools, "loadEditableTopic").mockResolvedValue({ status: "ok", topic: editableTopic, userId: "maya" })
+}
+
 // the member it was shown to says yes, and the preview is applied under that member's rights
 test.each(["yes, do it", "Can you apply the daily schedule?", "Please save the daily schedule for us now."])(
 	"apply the agreed room preview for its member: %s",
 	async (roomProposalReply) => {
 		// the member's stored preview, taken back by the delete
 		const roomProposalQueries = stubConnectionPool(() => [[encryptChatJson({ frequency: "daily" })]])
+		stubEditableTopic()
 		spyOn(saveTopicGate, "toTopicEditRejection").mockResolvedValue(null)
 		const checkAgreementSpy = spyOn(agreement, "checkAgreement").mockResolvedValue({
 			decision: "agree",
@@ -132,6 +142,7 @@ test("toWordsWithoutModelMention drops the carl mention and nothing else", () =>
 // an agreed preview whose name the topic editor rejects saves nothing, and the rejection is listed for the toast
 test("an agreed chat room edit with an objectionable name saves nothing", async () => {
 	stubConnectionPool(() => [[encryptChatJson({ name: "a rude name" })]])
+	stubEditableTopic()
 	spyOn(saveTopicGate, "toTopicEditRejection").mockResolvedValue({ status: "objectionable", category: "harassment" })
 	spyOn(agreement, "checkAgreement").mockResolvedValue({ decision: "agree", totalTokens: 9 })
 	const updateTopicFieldsSpy = spyOn(topicTools, "updateTopicFields")

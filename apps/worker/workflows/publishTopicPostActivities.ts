@@ -1,11 +1,13 @@
-// Topic Post publish activities: the summary's write, the start of the image's render, and the start of the first
-// discussion. they run in the worker process, not the sandbox
+// Topic Post publish activities: the summary's write, the starts of the image's render and of the first discussion,
+// and the explainer Topic Post. these activities run in the worker process, not the sandbox
 
 import { isBudgetRejection } from "@carlnotes/models/models"
 import { startTopicPostPublishDiscussion } from "@carlnotes/pipeline/topicPosts/topicPostDiscussions"
 import { startTopicPostCreateImageRender } from "@carlnotes/pipeline/topicPosts/topicPostImageRenders"
 import { writeStoredTopicPostSummary } from "@carlnotes/pipeline/topicPosts/topicPostSummaries"
 import { ApplicationFailure } from "@temporalio/activity"
+
+export { saveExplainerTopicPost } from "@carlnotes/pipeline/topicPosts/explainerTopicPost"
 
 /**
  * Starts the render that draws a published Topic Post its first image, billed to its author. The render runs as its

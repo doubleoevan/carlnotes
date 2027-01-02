@@ -1,6 +1,6 @@
 // read a Go module's versions, release times and go.mod from the public Go module proxy
 import { z } from "zod"
-import { PackageRegistryError, readRegistryDocument } from "./packageRegistryFetch"
+import { readRegistryDocument } from "./packageRegistryFetch"
 
 const GO_MODULE_PROXY_URL = "https://proxy.golang.org"
 
@@ -34,13 +34,6 @@ export type GoModFile = {
 	deprecated?: string
 	// the first and last version of each range that the module's author took back
 	retractedRanges: [string, string][]
-}
-
-/**
- * Checks whether an error says that the proxy does not know a module.
- */
-export function isUnknownGoModule(error: unknown): boolean {
-	return error instanceof PackageRegistryError && (error.status === 404 || error.status === 410)
 }
 
 /**

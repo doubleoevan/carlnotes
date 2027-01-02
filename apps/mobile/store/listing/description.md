@@ -26,7 +26,7 @@ read and kept on the last scan.
 in the app, skip by chapter, read the transcript, and keep listening with the screen off. The player stays with you
 from screen to screen.
 
-• Watch Coffee Break Cinema. Many episodes come with a film: the same conversation with the pages and images Carl
+• Watch Coffee Break cinema. Many episodes come with a film: the same conversation with the pages and images Carl
 read on screen, chapter by chapter.
 
 • Talk to Carl. Coffee Talk is a private chat with Carl about your topics. Type a question or ask it out loud, and

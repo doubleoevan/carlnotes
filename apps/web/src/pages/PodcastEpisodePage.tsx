@@ -10,9 +10,9 @@ import {
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { isTopicSlugStale, toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { useTopicVideoRenderingPoll } from "@carlnotes/core/hooks/useTopicVideoRenderingPoll"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
-import { toPodcastEpisodeVideoSectionTitle, toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { toPodcastEpisodeSocialProps } from "@carlnotes/core/lib/podcastEpisodeSocial"
 import { applyPodcastEpisodePageChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { toTopicVideoDisplay } from "@carlnotes/core/lib/topicVideoDisplay"
@@ -207,7 +207,7 @@ export function PodcastEpisodePage() {
 			    the film is rendering */}
 			<PodcastEpisodeTopicVideoSection
 				podcastEpisode={podcastEpisode}
-				title={toPodcastEpisodeVideoSectionTitle(topic)}
+				title={toTopicKindDefinition(topic).podcastEpisodeVideoTitle}
 				isTopicPublic={topic.visibility === "public"}
 				onVideoRenderingPoll={pollPodcastEpisodePage}
 			/>
@@ -216,7 +216,7 @@ export function PodcastEpisodePage() {
 			    Subscribe buttons the page's own button row replaces */}
 			<CollapsibleSection
 				value="podcast"
-				title={toTopicPodcastName(topic)}
+				title={toTopicKindDefinition(topic).podcastName}
 				titleNote={<PodcastThemeSongNote />}
 				hasClosedDivider
 				className="mt-2"

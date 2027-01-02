@@ -190,6 +190,14 @@ export function toDefaultSource(sourceKind: string): DefaultSource | null {
 }
 
 /**
+ * Returns whether a user can add Sources of this kind.
+ * A new Topic starts with the default Sources, and the server alone creates the Source of Open Source Releases.
+ */
+export function isCustomSourceKind(sourceKind: string): boolean {
+	return sourceKind !== "package_registries" && toDefaultSource(sourceKind) === null
+}
+
+/**
  * The custom source mapped to its select option.
  */
 export function toCustomSourceOption(optionKey: string): CustomSourceOption | undefined {
@@ -235,6 +243,11 @@ export function toSourceSummary(sourceKind: string, config: Record<string, unkno
 	// a search source is the built-in web search. its ingester ignores the config. the user provides the query.
 	if (sourceKind === "search") {
 		return ""
+	}
+
+	// the Source of Open Source Releases reads every package registry and has no config
+	if (sourceKind === "package_registries") {
+		return "package registries"
 	}
 
 	// a podcast source is the show's name once its ingester has stored one

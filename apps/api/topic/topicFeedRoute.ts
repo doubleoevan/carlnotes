@@ -16,14 +16,22 @@ export const topicFeedRoute = new Hono<AppEnv>().get(
 	zValidator("query", topicFeedQuery),
 	async (context) => {
 		// only include consumed topic findings unless the api client asks for the "All" view
-		const { all, yours = 0, subscribed = 0, tags, mode, trending, topicKind } = context.req.valid("query")
+		const {
+			all,
+			yours = 0,
+			subscribed = 0,
+			tags,
+			mode,
+			trending,
+			topicKind: topicFeedKindsQuery,
+		} = context.req.valid("query")
 		const topicFeedPages = {
 			yours,
 			subscribed,
 			tags: typeof tags === "string" ? [tags] : tags,
 			tagMatchMode: mode,
 			isTrending: !!trending,
-			topicKind,
+			topicFeedKindsQuery,
 		}
 		return context.json(await loadTopicFeedResponse(currentUser(context), all === "true", topicFeedPages))
 	},

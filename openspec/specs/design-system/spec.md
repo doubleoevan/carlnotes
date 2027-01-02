@@ -344,8 +344,8 @@ keep the count at the far right.
 
 #### Scenario: Apply the count rule across card rows
 
-- **WHEN** the web renders a card row such as Coffee Break Cinema
-- **THEN** The rule SHALL hold for every web card row, the topic page's Coffee Break Cinema
+- **WHEN** the web renders a card row such as Coffee Break cinema
+- **THEN** The rule SHALL hold for every web card row, the topic page's Coffee Break cinema
 included, and SHALL come from the one Nightshift module that also holds the card grid's columns.
 
 #### Scenario: One film on a wide screen
@@ -372,7 +372,7 @@ included, and SHALL come from the one Nightshift module that also holds the card
 
 - **GIVEN** a Topic with two ready films
 - **WHEN** a user opens its topic page on a desktop, where the card grid has three columns
-- **THEN** "2 films" sits right after Coffee Break Cinema's theme song credits, and on a tablet's two columns it sits
+- **THEN** "2 films" sits right after Coffee Break cinema's theme song credits, and on a tablet's two columns it sits
   at the far right
 
 ### Requirement: An empty list or table shows its line in a card
@@ -614,3 +614,43 @@ them on both axes, with matching padding on opposite sides. Copy and Share SHALL
 
 - **WHEN** a reader swipes down on the handle or uses Android Back after closing the keyboard
 - **THEN** the sheet closes and the previous screen stays open
+
+### Requirement: A copy that the browser refuses shows its text
+
+Every copy control on the web SHALL go through one helper. The copy SHALL start within the press, also if its text still
+loads. If the browser refuses the clipboard, the helper SHALL copy through the page, also inside an open dialog. If the
+browser refuses that too, a dialog SHALL show the whole text, selected, to copy by hand. The control SHALL read "Copied"
+only after the browser took the text.
+
+#### Scenario: Safari refuses the clipboard inside a dialog
+
+- **GIVEN** an open dialog with a copy control, in a browser that refuses the clipboard
+- **WHEN** the user presses Copy
+- **THEN** the text is copied through the page, the focus returns to the control, and it reads "Copied"
+
+#### Scenario: A browser refuses every copy
+
+- **WHEN** the browser refuses the clipboard and the copy through the page
+- **THEN** the dialog "That didn’t copy" shows the whole text, selected, above whatever is open
+- **AND** closing it returns to what was open
+
+#### Scenario: An invite link is created by the press
+
+- **WHEN** a user presses Copy link for an invite that the server still creates
+- **THEN** the copy starts within the press and takes the link once it is created
+- **AND** nothing is copied if the server creates none
+
+### Requirement: No style rule slows down every change of a page in Safari
+
+No style sheet of the web SHALL place a pseudo-class for a child's place, such as `:last-child`, inside a `:has()` that
+stands before a sibling combinator. Safari checks such a rule against the whole page after each change of it.
+
+#### Scenario: A long Fix Prompt gets its colors
+
+- **WHEN** Safari on a phone colors about 5,000 words of an export, one change of the page for each
+- **THEN** no style rule adds a check of the whole page to these changes, and the export reacts to a press
+
+#### Scenario: A new rule breaks this
+
+- **WHEN** a style sheet of the web gets such a rule
+- **THEN** a test fails and names the file and the selector

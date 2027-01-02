@@ -811,7 +811,7 @@ SHALL send `visit_episode_format_switched`, `visit_episode_video_section_toggled
 row's Video button SHALL send `home-news` on the home and `profile-news` on a profile. The Topic roast's play button
 SHALL send `topic-info`. A film card's play button SHALL send `home-videos` in the home's Featured films,
 `newest-videos` in its New films this week, `profile-videos` in a Café's Featured Films, `team-videos` in a team
-page's Featured Films, and `topic-videos` in a topic page's Coffee Break Cinema. A podcast episode search result's Video
+page's Featured Films, and `topic-videos` in a topic page's Coffee Break cinema. A podcast episode search result's Video
 button SHALL send `search`.
 
 #### Scenario: A news row's open names the news
@@ -830,7 +830,7 @@ button SHALL send `search`.
 A film card's `visit_episode_video_dialog_opened` SHALL hold the `surface` of the section that holds the card:
 `home-videos` in the home's Featured films, `newest-videos` in its New films this week, `profile-videos` in a Café's
 Featured Films, `team-videos` in a team page's Featured Films, and `topic-videos` in a topic page's Coffee Break
-Cinema. No film card SHALL send the other four values: `home-news` and `profile-news` come from a Brews News row's
+cinema. No film card SHALL send the other four values: `home-news` and `profile-news` come from a Brews News row's
 Video button on the home and on a profile, `topic-info` from the Topic roast's play button, and `search` from a search
 result's Video button.
 
@@ -1116,3 +1116,19 @@ For each Inspection that fails or ends partial on an error, configured monitorin
 
 - **WHEN** only a size limit, owner stop or Budget stop leaves coverage incomplete
 - **THEN** send no error-partial event
+
+### Requirement: A visit to the page about Inspections is counted
+
+A press on the link under the name of a Skill, Open Source Releases or an Inspection SHALL send `visit_explainer_opened`
+with the Topic's kind as `topicKind`, on web and mobile, and nothing else about the Topic. `visit_skill_action` SHALL
+count Make a Skill as `make` only after the confirmation.
+
+#### Scenario: A press on the link
+
+- **WHEN** a visitor presses "How CarlNotes inspections work" under the name of a Skill
+- **THEN** one `visit_explainer_opened` event is sent with `topicKind` `skill` and no Topic id
+
+#### Scenario: A canceled Skill
+
+- **WHEN** an admin presses Make a Skill and then Cancel
+- **THEN** no event is sent

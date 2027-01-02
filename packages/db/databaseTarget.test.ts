@@ -12,7 +12,7 @@ import {
 import { orderTablesForCopy } from "./developmentTables"
 import * as history from "./migrationHistory"
 import { releasedPrefix } from "./migrationHistory"
-import { changedSchemaObjects, modelObjects, verifiedMigrationCount } from "./schemaReport"
+import { changedSchemaObjects, modelObjects, verifiedMigrationCount, withoutObjectsAwaitingDrop } from "./schemaReport"
 
 const target = {
 	branch: developmentBranch,
@@ -113,6 +113,28 @@ test("detect added, removed and changed definitions on both sides", () => {
 	const dev = { "column.a": "text", "column.c": "text" }
 	expect(changedSchemaObjects(fresh, dev)).toEqual(["column.a", "column.b", "column.c", "objects.trigger.c"])
 	expect(changedSchemaObjects(modelObjects(fresh), modelObjects(dev))).toEqual(["column.a", "column.b", "column.c"])
+})
+
+test("the model may leave out only the objects that wait for their drop", () => {
+	// an installed database still holds the three columns and the index
+	const modelSchemaObjects = { "column.findings.id": "text" }
+	const installedSchemaObjects = {
+		...modelSchemaObjects,
+		"column.resources.engagement": "integer",
+		"column.findings.viewer_count": "integer",
+		"column.package_skills.next_release_check": "timestamp",
+		"indexes.package_skills.skill_release_due": "index",
+	}
+	expect(changedSchemaObjects(withoutObjectsAwaitingDrop(installedSchemaObjects), modelSchemaObjects)).toEqual([])
+
+	// another missing column is reported, and a finished drop throws an error that names the column
+	expect(
+		changedSchemaObjects(
+			withoutObjectsAwaitingDrop({ ...installedSchemaObjects, "column.topics.tags": "text[]" }),
+			modelSchemaObjects,
+		),
+	).toEqual(["column.topics.tags"])
+	expect(() => withoutObjectsAwaitingDrop(modelSchemaObjects)).toThrow("column.resources.engagement")
 })
 
 test("order parents before dependents and stop on unexpected cycles", () => {

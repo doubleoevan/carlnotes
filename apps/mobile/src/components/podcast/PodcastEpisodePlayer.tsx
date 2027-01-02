@@ -1,8 +1,8 @@
 import { isPublishedPodcastEpisode, type PodcastEpisode } from "@carlnotes/contracts/podcast"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useShownPodcastEpisode } from "@carlnotes/core/hooks/useShownPodcastEpisode"
 import type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
-import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { isManualScanShown } from "@carlnotes/core/lib/topicActions"
 import { usePodcastEpisodePlayer } from "@carlnotes/core/stores/podcastEpisodePlayerStore"
 import { onlineManager } from "@tanstack/react-query"
@@ -50,7 +50,7 @@ export function PodcastEpisodePlayer({
 	const isPublished = podcastEpisode?.status === "published" && isPublishedPodcastEpisode(podcastEpisode)
 	return (
 		<CollapsibleSection
-			title={toTopicPodcastName(topic)}
+			title={toTopicKindDefinition(topic).podcastName}
 			titleNote={<PodcastThemeSongNote />}
 			titleAside={<PodcastEpisodeTitleAside podcastEpisode={podcastEpisode} isLoaded={isLoaded} />}
 			hasClosedDivider
@@ -72,6 +72,7 @@ export function PodcastEpisodePlayer({
 			) : (
 				<UnpublishedPodcastEpisodeCard
 					podcastEpisode={podcastEpisode}
+					podcastName={toTopicKindDefinition(topic).podcastName}
 					scanControl={isManualScanShown(topic) ? scanControl : undefined}
 				/>
 			)}

@@ -750,6 +750,9 @@ A Finding SHALL also be spared if it has a Comment, so a re-score never deletes 
 NOT spare a Finding, because its author is not shown and the Topic's owner cannot remove it. A Comment from an author
 under an admin block, or in a block with the Topic's owner, SHALL NOT spare a Finding.
 
+A Finding SHALL also be spared while a public Skill Topic follows the package that is stored with it. Once that Skill is
+deleted or no longer public, the Finding counts like any other from the next scan.
+
 #### Scenario: The prune keeps the top of the ranking
 - **WHEN** a scan finishes on a topic with more Findings nobody bookmarked or rated than its `max_results`
 - **THEN** only the top `max_results` by relevance score remain, plus every bookmarked or rated Finding
@@ -786,6 +789,15 @@ under an admin block, or in a block with the Topic's owner, SHALL NOT spare a Fi
 #### Scenario: A raised max results fills at the next scan
 - **WHEN** an owner raises a topic's `max_results` and the topic's next scan rediscovers pages filtered before
 - **THEN** the best of those pages are judged again, one for each open place, and no Finding is written before that scan
+
+#### Scenario: A Finding whose package has a Skill is spared
+- **GIVEN** a topic whose `max_results` of 20 is full and five more Findings whose packages have a public Skill Topic
+- **WHEN** a scan prunes the topic
+- **THEN** all 25 remain, and the five take none of the 20 places
+
+#### Scenario: The Skill of a spared Finding is deleted
+- **WHEN** the Skill Topic that spared a Finding is deleted or made private
+- **THEN** the next scan ranks that Finding with the others and prunes it if it falls past the cut
 
 ### Requirement: A fetched page's own title replaces a title read off the url
 

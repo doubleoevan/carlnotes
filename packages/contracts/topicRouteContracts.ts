@@ -64,7 +64,10 @@ import {
 } from "./topicMemories"
 import {
 	attachmentContextPayload,
+	createReleasesTopicPayload,
 	featuredOrderPayload,
+	makeSkillPayload,
+	makeSkillResponse,
 	suggestSourcesPayload,
 	updateTopicPayload,
 } from "./topicPayloads"
@@ -73,6 +76,7 @@ import {
 	addableTopicsResponse,
 	manualScanResponse,
 	relatedTopicsResponse,
+	releasesTopicResponse,
 	suggestSourcesResponse,
 	topicCreateResponse,
 	topicFeedResponse,
@@ -121,6 +125,7 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		query: addableTopicsQuery,
 		response: addableTopicsResponse,
 	},
+	"topicClient.fetchReleasesTopicId": { method: "GET", path: "/api/topics/releases", response: releasesTopicResponse },
 	"topicClient.fetchRelatedTopics": {
 		method: "GET",
 		path: "/api/topics/:id/related-topics",
@@ -184,6 +189,19 @@ export const topicRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/topics",
 		body: { json: updateTopicPayload },
 		response: topicCreateResponse,
+	},
+	"topicClient.sendCreateReleasesTopic": {
+		method: "POST",
+		path: "/api/topics/releases",
+		body: { json: createReleasesTopicPayload },
+		response: topicCreateResponse,
+	},
+	"topicClient.sendMakeSkill": {
+		method: "POST",
+		path: "/api/topic-findings/:id/skill",
+		params: idParam,
+		body: { json: makeSkillPayload },
+		response: makeSkillResponse,
 	},
 	"topicClient.sendCreateTopicInvite": {
 		method: "POST",

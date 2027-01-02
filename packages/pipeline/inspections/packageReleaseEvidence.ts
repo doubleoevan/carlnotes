@@ -117,7 +117,7 @@ export function createPackageReleaseEvidenceReader(
 			changes: [],
 			archived: false,
 		}
-		const upstream = toPackageUpstream(name, packageMetadata)
+		const upstream = toNpmPackageUpstream(name, packageMetadata)
 		if (upstream) {
 			await readUpstreamEvidence(releaseEvidence, upstream)
 		}
@@ -136,8 +136,13 @@ function latestStablePackageVersionAt(packageMetadata: NpmPackageMetadata, asOf:
 	return Object.keys(packageMetadata.versions).filter(isReleasedInTime).sort(Bun.semver.order).at(-1) ?? latestTag
 }
 
-// where npm places the package in a repository, or undefined if npm lists no repository
-function toPackageUpstream(packageName: string, { repository }: NpmPackageMetadata): PackageUpstream | undefined {
+/**
+ * Returns where npm places a package in a repository, or undefined if npm lists no repository.
+ */
+export function toNpmPackageUpstream(
+	packageName: string,
+	{ repository }: NpmPackageMetadata,
+): PackageUpstream | undefined {
 	const listedUrl = typeof repository === "string" ? repository : repository?.url
 	if (!listedUrl) {
 		return undefined

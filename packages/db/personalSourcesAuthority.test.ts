@@ -10,7 +10,13 @@ import {
 
 // keep database substitutions local to each fixture
 afterEach(restoreConnectionPool)
-const personalTopic = { id: "topic-1", ownerId: "owner-1", visibility: "private", teamId: null } as const
+const personalTopic = {
+	id: "topic-1",
+	ownerId: "owner-1",
+	visibility: "private",
+	teamId: null,
+	topicKind: "topic",
+} as const
 
 test("the owner can receive, import, read, and delete on every plan", async () => {
 	stubConnectionPool(({ text }) =>
@@ -90,7 +96,7 @@ test("Plus can forward email but cannot create agent API keys", async () => {
 })
 
 test("an inspection does not accept personal imports even from its owner", async () => {
-	expect(
-		await isAllowed("owner-1", "personalSources:import", { ...personalTopic, inspectionKind: "performance" }),
-	).toBe(false)
+	expect(await isAllowed("owner-1", "personalSources:import", { ...personalTopic, topicKind: "inspection" })).toBe(
+		false,
+	)
 })

@@ -5,7 +5,8 @@ import { feedbackText, findingRatingPayload } from "@carlnotes/contracts/payload
 import { z } from "zod"
 import { loadFindingRatingNote } from "../topic/findingFeedback"
 import { setTopicSubscription } from "../topic/subscriptions"
-import { bookmarkFinding, CONNECT_ACCOUNT_TEXT, rateFinding, sendFindingFeedback, toToolTopicId } from "./results"
+import { bookmarkFinding, rateFinding, sendFindingFeedback } from "./findingResults"
+import { CONNECT_ACCOUNT_TEXT, toToolTopicId } from "./results"
 import { toMcpAnalyticsProperties } from "./toolCaller"
 import { type RegisterToolsOptions, topicIdArgument, toStatusResult, toTextResult } from "./toolShapes"
 

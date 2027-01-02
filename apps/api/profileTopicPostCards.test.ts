@@ -16,7 +16,7 @@ afterEach(() => {
 const TOPIC_POST_ORDER_SQL =
 	'order by "topic_posts"."profile_order" is null, "topic_posts"."profile_order" asc, "topic_posts"."published_at" desc'
 
-test("a visitor reads a person's published Topic Posts of public topics alone, and the person reads every one", async () => {
+test("a visitor reads Topic Posts of public topics, and the author all but those of an inspection they can't open", async () => {
 	const sentQueries = stubConnectionPool(() => [])
 	await loadProfileTopicPostCards("user-1", false)
 	await loadProfileTopicPostCards("user-1", true)
@@ -26,7 +26,10 @@ test("a visitor reads a person's published Topic Posts of public topics alone, a
 	expect(sentQueries[0]?.text).toContain('"topic_posts"."author_user_id" = $1')
 	expect(sentQueries[0]?.text).toContain('"topics"."visibility" = $2')
 	expect(sentQueries[0]?.text).toContain(TOPIC_POST_ORDER_SQL)
-	expect(sentQueries[1]?.text).not.toContain('"topics"."visibility" =')
+
+	// the person reads every post on a topic that runs Scans, and a post on an inspection only if they can open it
+	expect(sentQueries[1]?.text).toMatch(/"topic_posts"\."author_user_id" = \$1 and \("topics"\."topic_kind" in \(/)
+	expect(sentQueries[1]?.text).toContain('"github_repository_grants"')
 
 	// a read that names no page reads the first page of six, with the count of every post and of the featured ones
 	for (const sentQuery of sentQueries) {

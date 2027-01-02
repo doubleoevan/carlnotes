@@ -2,12 +2,13 @@
 // Podcast Episode has a film
 
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
+import { toScanCalendarEntryKind } from "@carlnotes/contracts/scanCalendar"
 import { toCountLabel } from "@carlnotes/contracts/text"
-import type { NewsEvent, TopicUpdatesPlace } from "@carlnotes/contracts/topicUpdates"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
+import { type NewsEvent, type TopicUpdatesPlace, toNewsEventTopicKindFields } from "@carlnotes/contracts/topicUpdates"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { PublishedResultDetailsProps } from "../components/PublishedResultRow"
 import { toTimeAgoLabel } from "./chatMessages"
-import { toPodcastEpisodeKindLabel } from "./inspectionTopicPage"
 import { toScheduleChangeNewsText } from "./scanCalendarCopy"
 import { CARL_NAME } from "./socialLabels"
 
@@ -49,7 +50,7 @@ function toScheduleChangeText(newsEvent: NewsEvent): string {
 	return toScheduleChangeNewsText({
 		actorName: newsEvent.actor?.username ?? "Someone",
 		topicName: newsEvent.topicName,
-		kind: newsEvent.topicInspectionKind ? "inspection" : "scan",
+		kind: toScanCalendarEntryKind(toNewsEventTopicKindFields(newsEvent)),
 		scheduleChange: newsEvent.scheduleChange,
 	})
 }
@@ -63,14 +64,13 @@ function toCommentReactionsText(newsEvent: NewsEvent, reactionCount: number, rea
 }
 
 /**
- * Returns the texts of the line under a News Event's title, which the line separates with dots. A Podcast Episode's are
- * its search result's, which its Topic's link follows: its kind, Inspection for an inspection Topic's, its age, and its
- * listeners. Every other row names its Topic and its age.
+ * Returns the texts under a News Event's title, which the row separates with dots.
+ * A Podcast Episode shows its kind's label, its age, and its listeners. Every other row shows its Topic and its age.
  */
 export function toNewsEventDetailsTexts(newsEvent: NewsEvent, timeLabel: string): string[] {
 	return newsEvent.kind === "podcastEpisode"
 		? [
-				toPodcastEpisodeKindLabel(newsEvent.topicInspectionKind, newsEvent.topicPackageSkill),
+				toTopicKindDefinition(toNewsEventTopicKindFields(newsEvent)).podcastEpisodeLabel,
 				timeLabel,
 				toCountLabel(newsEvent.listenerCount ?? 0, "listener"),
 			]
@@ -129,12 +129,7 @@ export function toPublishedTopicUpdate(
 		title: newsEvent.title ?? newsEvent.topicName,
 		path: newsEvent.path,
 		image: newsEvent.image,
-		topic: {
-			id: newsEvent.topicId,
-			name: newsEvent.topicName,
-			inspectionKind: newsEvent.topicInspectionKind,
-			packageSkill: newsEvent.topicPackageSkill,
-		},
+		topic: { id: newsEvent.topicId, name: newsEvent.topicName, ...toNewsEventTopicKindFields(newsEvent) },
 		occurredAt: newsEvent.occurredAt,
 		listenerCount: newsEvent.listenerCount,
 		podcastEpisode,

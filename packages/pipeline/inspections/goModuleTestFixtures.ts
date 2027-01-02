@@ -29,7 +29,7 @@ export function stubGoModuleProxy({
 }: StubGoModuleProxy): PackageRegistryStub {
 	return stubPackageRegistry({
 		registryHost: "proxy.golang.org",
-		toRegistryResponse: (requestPath) => toProxyResponse(modules, requestPath),
+		toRegistryResponse: (requestPath) => toGoProxyResponse(modules, requestPath),
 		repositories,
 		toFailureResponse: (url, requestCount) => {
 			const failureStatus = toFailureStatus?.(url, requestCount)
@@ -53,7 +53,10 @@ export function runWithoutBackoff<Result>(run: () => Promise<Result>): Promise<R
 	)
 }
 
-function toProxyResponse(stubModules: Record<string, StubGoModule>, requestPath: string): Response {
+/**
+ * Returns the Go module proxy's response for a request path.
+ */
+export function toGoProxyResponse(stubModules: Record<string, StubGoModule>, requestPath: string): Response {
 	// the proxy writes a capital letter as an exclamation mark and the small letter
 	const unescapedPath = requestPath.replace(/!([a-z])/g, (_, letter: string) => letter.toUpperCase())
 	const [, modulePath = "", proxyResource = ""] = unescapedPath.match(/^(.+)\/(@latest|@v\/.+)$/) ?? []

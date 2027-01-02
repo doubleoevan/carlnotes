@@ -171,6 +171,20 @@ test("a read with no dates covers the next seven days, with each start, schedule
 	})
 })
 
+test("the Scans of Releases count for an agent that reads the older count of Scans too", async () => {
+	const remainingCountsByTopicKind = { topic: 7, releases: 1, skill: 4, inspection: 2 }
+	spyOn(scanCalendarRead, "loadScanCalendar").mockResolvedValue({
+		...SCAN_CALENDAR,
+		...{ scansLeftCount: 12, skillsLeftCount: 4, inspectionsLeftCount: 2, remainingCountsByTopicKind },
+	})
+	expect(toStructuredContent(await toToolHandler("read_scan_calendar")({}))).toMatchObject({
+		scansLeftThisMonth: 8,
+		skillsLeftThisMonth: 4,
+		inspectionsLeftThisMonth: 2,
+		startsLeftThisMonthByTopicKind: remainingCountsByTopicKind,
+	})
+})
+
 test("named dates read from midnight to the midnight after the last in the call's zone, which the starts use", async () => {
 	const readSpy = spyOn(scanCalendarRead, "loadScanCalendar").mockResolvedValue(SCAN_CALENDAR)
 	const toolResult = await toToolHandler("read_scan_calendar")({

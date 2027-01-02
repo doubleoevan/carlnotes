@@ -1,8 +1,14 @@
+import type { IncompleteSkill } from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
 	INSPECTION_STORY_REPOSITORY,
 	INSPECTION_WORKSPACE_STORY_REQUESTS,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	RELEASES_STORY_TOPIC,
+	STORY_SKILL_WITH_UNCONFIRMED_PACKAGE,
+	STORY_SKILL_WITHOUT_TEAM,
+} from "@carlnotes/core/lib/releasesTopicStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { useState } from "react"
 import { View } from "react-native"
@@ -11,8 +17,8 @@ import { Text } from "@/components/primitives/text"
 import { EditTopicModal } from "./EditTopicModal"
 import { STORY_TOPIC_PAGE } from "./topicPageStories"
 
-// a saved topic with its podcast, and an inspection Topic, whose form holds its name, tags, visibility, Team, and image
-// alone, each opened from a trigger. a save reaches the dev api, which has no topic of the story's id
+// a saved Topic with its podcast, an inspection Topic and the Releases Topic, each in the form that a trigger opens.
+// a save reaches the dev api, which has no Topic of the story's id
 const meta = {
 	title: "Topic/EditTopicModal",
 	component: EditExample,
@@ -31,6 +37,19 @@ export const InspectionTopic: Story = {
 			inspectionRepository: INSPECTION_STORY_REPOSITORY,
 		},
 	},
+}
+
+// the form of the Releases Topic, without the frequency, the max findings, the visibility, the Sources and the package
+export const ReleasesTopic: Story = {
+	args: { topic: { ...RELEASES_STORY_TOPIC, podcast: STORY_TOPIC_PAGE.podcast } },
+}
+
+// the form that Make a Skill opens at its Team field if the admin leads no Team with Skills of the language
+export const SkillWithoutTeam: Story = { args: { topic: undefined, incompleteSkill: STORY_SKILL_WITHOUT_TEAM } }
+
+// the same form if the registry didn't confirm the package. the package shows only if the device's user is an admin
+export const SkillWithUnconfirmedPackage: Story = {
+	args: { topic: undefined, incompleteSkill: STORY_SKILL_WITH_UNCONFIRMED_PACKAGE },
 }
 
 // an inspection Topic on the fourth Monday in Tokyo, with the time zone line under its schedule
@@ -105,7 +124,7 @@ export const QuarterPastTime: Story = {
 }
 
 // mount the sheet from a persistent trigger, so closing it returns focus there
-function EditExample({ topic }: { topic: TopicResponse }) {
+function EditExample({ topic, incompleteSkill }: { topic?: TopicResponse; incompleteSkill?: IncompleteSkill }) {
 	const [isOpen, setIsOpen] = useState(true)
 	return (
 		<View>
@@ -116,6 +135,9 @@ function EditExample({ topic }: { topic: TopicResponse }) {
 				<EditTopicModal
 					workspaceRequests={INSPECTION_WORKSPACE_STORY_REQUESTS}
 					topic={topic}
+					isNewSkill={incompleteSkill !== undefined}
+					incompleteSkill={incompleteSkill}
+					initialTeam={incompleteSkill?.skillDraft.team}
 					onClose={() => setIsOpen(false)}
 					onTopicSaved={() => setIsOpen(false)}
 				/>

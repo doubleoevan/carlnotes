@@ -100,8 +100,9 @@ test("a Topic Post on a private topic is hidden from a reader without access", a
 	expect(userRead.text).toContain('"topics"."owner_id" = $')
 	expect(userRead.values).toContain("user-1")
 
-	// an admin's read has no topic rule
+	// an admin's read also finds the Topic Posts of every topic that runs Scans
 	const adminQueries = stubConnectionPool()
 	await searchTopicPosts({ ...VISITOR_SEARCH, userId: "admin-1", isAdmin: true })
-	expect(toTopicPostRead(adminQueries).text).not.toContain('"topics"."visibility" = $')
+	expect(toTopicPostRead(adminQueries).text).toMatch(/\("topics"\."topic_kind" in \(\$\d+, \$\d+, \$\d+\) or \(\(\(/)
+	expect(userRead.text).not.toMatch(/"topics"\."topic_kind" in \(\$\d+, \$\d+, \$\d+\) or/)
 })

@@ -1,5 +1,4 @@
-// the Scan Calendar on a phone in each view and screen state, over the week the web stories show, with the web stories'
-// names
+// the Scan Calendar on a phone in each view and screen state, over the week that the web stories show
 import { ScanCalendar } from "@carlnotes/core/components/ScanCalendar"
 import { SCAN_CALENDAR_STORY_NOW, SCAN_CALENDAR_STORY_STATES } from "@carlnotes/core/lib/scanCalendarStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -39,6 +38,9 @@ type Story = StoryObj<typeof meta>
 export const PhoneDay: Story = {}
 export const PhoneWeek: Story = { args: { initialView: "week" } }
 export const Month: Story = { args: { initialView: "month" } }
+
+// the Releases Topic with its own choice in the Filters menu, its running Scan and its own count of this month's Scans
+export const PhoneDayWithReleases: Story = { args: { fixedState: SCAN_CALENDAR_STORY_STATES.withReleasesTopic } }
 
 // the Day view in dark mode
 export const PhoneDayDark: Story = { globals: { backgrounds: { value: "dark" } } }

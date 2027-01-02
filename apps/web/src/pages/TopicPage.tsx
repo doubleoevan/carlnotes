@@ -2,19 +2,14 @@ import { authClient } from "@carlnotes/client/authClient"
 import { sendTopicHomeOrder, sendTopicSubscription } from "@carlnotes/client/topicClient"
 import type { TopicGate } from "@carlnotes/client/topicPageResult"
 import { isAdminRole } from "@carlnotes/contracts/enums"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { InspectionRecovery } from "@carlnotes/core/components/InspectionRecovery"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
 import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStatusPoll"
 import { useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
-import {
-	isInspectionTopic,
-	isInspectionTopicSlug,
-	opensTopicEditFormDirectly,
-	toTopicPostsEmptyText,
-	toTopicPostsTitle,
-} from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopicSlug } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSavedTopicCounts } from "@carlnotes/core/lib/pageReads"
 import { sendTopicViewOnce } from "@carlnotes/core/lib/pageViews"
 import type { FeaturedOrderMove } from "@carlnotes/core/lib/rankDialog"
@@ -83,6 +78,7 @@ export function TopicPage() {
 	usePageTitle(topic?.name ?? null)
 	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
 	const isInspection = isInspectionTopic(topic)
+	const topicKindDefinition = toTopicKindDefinition(topic)
 	// the reads of an inspection Topic's Inspection under way, and one read of the page once it stops
 	const inspectionRepository = topic?.inspectionRepository
 	useInspectionStatusPoll({
@@ -161,10 +157,11 @@ export function TopicPage() {
 						onToggleFollowTopic: () => void handleSubscriptionToggle(),
 						onRankHomeTopic: () => setOpenDialog("rank"),
 						onRankProfileTopic: () => setOpenDialog("rank-profile"),
-						// Open the saved Skill or Inspection form directly.
-						onEditTopic: () => setOpenDialog(opensTopicEditFormDirectly(topic) ? "edit" : "edit-choice"),
+						// Open the form of a saved Skill, Releases Topic or Inspection directly.
+						onEditTopic: () => setOpenDialog(topicKindDefinition.shouldOpenEditFormDirectly ? "edit" : "edit-choice"),
 						onEditTopicVideo: () => setOpenDialog("edit-film"),
 						onEditPodcastEpisode: () => setOpenDialog("edit-podcast"),
+						onTransferTopic: () => setOpenDialog("transfer"),
 						onDeleteTopic: () => setOpenDialog("delete"),
 					}),
 					report: { subjectKind: "topic", subjectId: topic.id, subjectLabel: topic.name },
@@ -348,8 +345,8 @@ export function TopicPage() {
 						<TopicPostsSection
 							topicId={topic.id}
 							{...topic.topicPosts}
-							title={toTopicPostsTitle(topic)}
-							emptyText={toTopicPostsEmptyText(topic)}
+							title={topicKindDefinition.topicPostsTitle}
+							emptyText={topicKindDefinition.emptyTopicPostsText}
 							serverPages={toTopicTopicPostCardPages(topic)}
 						/>
 					)}

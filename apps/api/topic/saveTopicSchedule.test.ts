@@ -17,6 +17,7 @@ afterEach(() => {
 // a UTC Topic that has scanned daily at 9:00 since before time zones were stored
 const UTC_TOPIC = {
 	id: "topic-1",
+	topicKind: "topic",
 	frequency: "daily",
 	scheduledTime: "09:00:00",
 	scheduledDayOfWeek: "monday",
@@ -135,7 +136,7 @@ test("an inspection Topic's week saves on its repository, bumps the version, and
 		}
 		return text.startsWith('delete from "schedule_changes"') ? [["2026-12-07", movedTo.toISOString()]] : []
 	})
-	const inspectionTopic = { ...UTC_TOPIC, frequency: "weekly", inspectionKind: "performance" } as const
+	const inspectionTopic = { ...UTC_TOPIC, frequency: "weekly", topicKind: "inspection" } as const
 	const result = await db.transaction((transaction) =>
 		saveTopicSchedule(transaction, {
 			topic: inspectionTopic,
@@ -240,7 +241,7 @@ test("a new inspection frequency forgets the pushes that came before it, and a n
 	})
 
 	// a save of the given fields that returns its repository update
-	const inspectionTopic = { ...UTC_TOPIC, frequency: "weekly", inspectionKind: "security" } as const
+	const inspectionTopic = { ...UTC_TOPIC, frequency: "weekly", topicKind: "inspection" } as const
 	const saveRepositoryFields = async (scheduleFields: Parameters<typeof saveTopicSchedule>[1]["scheduleFields"]) => {
 		sentQueries.length = 0
 		await db.transaction((transaction) =>

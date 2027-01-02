@@ -1,3 +1,4 @@
+import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { STORY_TOPIC_FEED_HANDLERS } from "@/components/topic/topicFeedStories"
@@ -24,6 +25,19 @@ const meta: Meta<typeof PodcastEpisodesCard> = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
+
+// a podcast episode of the Releases Topic names the kind of its Topic before its day
+export const ReleasesPodcastEpisodes: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			topicKind: "releases",
+			podcast: toTopicPodcastFixture({
+				latestSeasonPodcastEpisodes: { podcastEpisodes: [{ ...STORY_PODCAST_EPISODE, topicKind: "releases" }] },
+			}),
+		},
+	},
+}
 export const SeasonsAndPages: Story = {
 	args: {
 		topic: {

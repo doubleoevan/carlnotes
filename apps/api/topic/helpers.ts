@@ -4,6 +4,7 @@ import { toAvatarKeyVersion } from "@carlnotes/contracts/avatars"
 import { isDailyFrequency } from "@carlnotes/contracts/enums"
 import type { Invite } from "@carlnotes/contracts/invites"
 import type { ProfileIdentity } from "@carlnotes/contracts/profiles"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicAccessResponse, TopicGateResponse, TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
@@ -322,10 +323,10 @@ export function toLastSucceededTopicScan(scanHistory: TopicScan[]): TopicScan | 
  * Whether the owner holds more daily topics than their plan allows, leaving this topic's frequency skipped and unscanned.
  */
 export async function toDailyFrequencyPaused(
-	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "frequency" | "inspectionKind">,
+	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "frequency" | "topicKind">,
 	isTopicOwner: boolean,
 ): Promise<boolean> {
-	if (!isTopicOwner || !isDailyFrequency(topic.frequency) || topic.inspectionKind !== null) {
+	if (!isTopicOwner || !isDailyFrequency(topic.frequency) || isInspectionTopic(topic)) {
 		return false
 	}
 	return !(await dailyTopicIdsWithinLimit(topic.ownerId)).has(topic.id)

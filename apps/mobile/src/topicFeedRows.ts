@@ -1,4 +1,5 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails, TopicFeedResponse, TopicSectionKey } from "@carlnotes/contracts/topics"
 import { TOPICS_PER_PAGE } from "@carlnotes/contracts/topics"
 import {
@@ -138,7 +139,7 @@ function toTopicPreviewRows({
 	const rows: TopicFeedRow[] = [{ key: prefix, kind: "topic", topic, isFirstInSection }]
 
 	// an inspection Topic's findings list reads its own findings, with its own more toggle
-	if (topic.inspectionKind) {
+	if (isInspectionTopic(topic)) {
 		rows.push({ key: `${prefix}:inspectionFindings`, kind: "inspectionFindings", topic })
 		return rows
 	}

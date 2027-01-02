@@ -1,6 +1,7 @@
 // the options a podcast episode page gives the search bar's actions menu
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
-import { opensTopicEditFormDirectly, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
+import { toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { isTopicVideoEditShown } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import {
 	isPodcastEpisodeHomeOrderShown,
@@ -48,7 +49,11 @@ export function useRegisterPodcastEpisodePageActions({
 								podcastEpisodeTopic,
 								podcastEpisodePage.canEditPodcastEpisode
 									? () =>
-											onOpenDialog(opensTopicEditFormDirectly(podcastEpisodeTopic) ? "edit-topic" : "edit-topic-choice")
+											onOpenDialog(
+												toTopicKindDefinition(podcastEpisodeTopic).shouldOpenEditFormDirectly
+													? "edit-topic"
+													: "edit-topic-choice",
+											)
 									: null,
 							),
 							onEditTopicVideo: isTopicVideoEditShown(podcastEpisodePage) ? () => onOpenDialog("edit-film") : null,

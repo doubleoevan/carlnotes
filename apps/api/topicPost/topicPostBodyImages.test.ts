@@ -6,13 +6,12 @@ import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connect
 import * as quotas from "@carlnotes/db/quotas"
 import * as store from "@carlnotes/db/store"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
+import * as strictImageModeration from "@carlnotes/pipeline/strictImageModeration"
 import * as topicPostBodyImageFiles from "@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles"
 import { ONE_PIXEL_PNG_BYTES, toBombPng } from "@carlnotes/pipeline/topicPosts/topicPostBodyImageTestFixtures"
 import * as edgePurge from "@carlnotes/server/edgePurge"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-
 import * as authorization from "../authorization"
-import * as moderation from "../moderation"
 import { toSignedInApp } from "../testSession"
 import { removeReportedTopicPostBodyImage } from "./topicPostBodyImageReports"
 import {
@@ -197,7 +196,7 @@ function stubUpload(topicPostRow: TopicPostRow = TOPIC_POST_ROW): ReturnType<typ
 
 test("a clean upload is stored and returns the url the editor inserts, signed for a private post", async () => {
 	const storeSpy = stubUpload(PRIVATE_TOPIC_POST_ROW)
-	spyOn(moderation, "toStrictImageModeration").mockResolvedValue({ outcome: "clean" })
+	spyOn(strictImageModeration, "toStrictImageModeration").mockResolvedValue({ outcome: "clean" })
 
 	// the url names a new image of the post, signed, at the column copy's size
 	const response = await upload(ONE_PIXEL_PNG_BYTES)
@@ -226,7 +225,9 @@ test("a decompression bomb is too large before it decodes", async () => {
 
 test("a moderation check that fails or is skipped stores nothing, and a violation is rejected", async () => {
 	const storeSpy = stubUpload()
-	const moderationSpy = spyOn(moderation, "toStrictImageModeration").mockResolvedValue({ outcome: "unavailable" })
+	const moderationSpy = spyOn(strictImageModeration, "toStrictImageModeration").mockResolvedValue({
+		outcome: "unavailable",
+	})
 
 	// no verdict is a 503 the editor offers to retry
 	const unavailable = await upload(ONE_PIXEL_PNG_BYTES)

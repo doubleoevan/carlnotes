@@ -64,7 +64,8 @@ and the package boundary check fails anything else, a type-only import of `@carl
   `hooks/useFontScaledSize.ts` grows a size with the system text size, up to double, and
   `hooks/useIsReduceMotionEnabled.ts` follows the system's reduce motion setting. The `voice*.ts` modules and
   `spokenAnswerAudio.ts` are listed under Voice. The pure modules have `bun test` coverage beside them. No test renders
-  a React Native component or imports a native module.
+  a React Native component or imports a native module. Bun has methods that the app's engine lacks, such as `toSorted`,
+  `Map.groupBy` and `Intl.ListFormat`. `engineMethods.test.ts` refuses them in the app and in the universal packages.
 - `src/components/primitives/` — the app's implementation of each Nightshift component contract, at the path and file
   name of the web's implementation, added from React Native Reusables' Uniwind registry with its CLI and rebuilt on the
   contract. `button.tsx` and `badge.tsx` give the contract's box classes to the `Pressable` or `View` and its text
@@ -411,7 +412,9 @@ chat's `suggestedReplySwipe.ts` start rule at a threshold of its own below the s
 workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the schedule
 field of both inspection sheets, with Monthly by default and Weekly on eligible plans, through `ScheduleRow` in
 `components/topic/EditTopicFields.tsx`, the row with the device's time picker that the Scan schedule shares, and
-`components/topic/VisibilitySelect.tsx` the visibility select both share. `components/inspection/inspectionIcon.ts` is
+`components/topic/VisibilitySelect.tsx` the visibility select both share. The Topic form's sheet takes its groups of
+fields from `PodcastSwitch.tsx`, `TopicScheduleFields.tsx` and `TopicVisibilityFields.tsx` beside it.
+`components/inspection/inspectionIcon.ts` is
 the Health Code Inspection icon as a Lucide icon, from Nightshift's paths.
 `components/inspection/InspectionRepositoryLine.tsx` holds the elements of the inspection Topic screen's repository
 line, which the header, a podcast episode's header, and the topic info sheet share, and
@@ -624,8 +627,12 @@ The AI chip follows Skill and the install action stays outside the toggle. The f
 workspace and model controls as New inspection. The focused Storybook links accept `topic-edittopicmodal--inspection-topic`,
 `topic-skilltopicsection--published` and `podcast-podcastepisodetranscript--episode-section`.
 
-`components/topic/SkillTopicSection.tsx` adapts the shared responsive copy button, package heading, GitHub link and Markdown guide. Its Nightshift stories cover publication and absence. `components/common/ReadingCard.tsx` adapts the bounded reader for both a Skill and a podcast transcript.
+`components/topic/SkillTopicSection.tsx` adapts the responsive copy button, package heading, GitHub link and Markdown
+guide. Its Nightshift stories cover a published Skill and one before its first entry.
+`components/topic/TopicExplainerLink.tsx` adapts the link under a Topic's image and name through
+`components/common/LaunchLink.tsx`, the standalone link with the launch icon. `components/common/ReadingCard.tsx` adapts
+the bounded reader for both a Skill and a podcast transcript.
 
-TopicEditorChoiceSheet uses ChoiceSelect for the admin actions. EditTopicModal and TopicPageContent share Language and Package editing and SkillTopicSection with web. See parity.md.
+TopicEditorChoiceSheet uses ChoiceSelect for the admin actions, Releases among them. EditTopicModal and TopicPageContent share Language and Package editing and SkillTopicSection with web. EditTopicModal leaves out the fields that a kind's definition fixes. The Finding's sheet shows its package's Skill through `FindingTopicRow`. `FindingSkillAction` puts View Skill, or an admin's Make a Skill, at the far right of the Finding's row and on a row of its own at the top of its sheet, as on the web. Make a Skill asks with the native `ConfirmDialog`. `topicKindIcons.ts` maps each kind's icon name to its Lucide icon. See parity.md.
 
 Use the same shared InspectionReportCard, InspectionFindingInfo, InspectionPackageChangeInfo and estimate controls as web. The report's Skill link uses the native AnchorLink and its accessible text. Allow the estimate and long package names to wrap.

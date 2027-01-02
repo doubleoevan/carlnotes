@@ -1,4 +1,5 @@
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
+import { isFixedTopicSetting } from "@carlnotes/contracts/topicKinds"
 import {
 	type ScanCalendarScheduleDraft,
 	toScanCalendarScheduleFieldChanges,
@@ -53,6 +54,7 @@ export function ScanCalendarScheduleFields({
 	return (
 		<ScheduleFields
 			frequency={draft.frequency}
+			isFrequencyFixed={isFixedTopicSetting(topic, "frequency")}
 			onFrequencyChange={onFrequencyChange}
 			hasDailySlot
 			dailyTopicsRemaining={undefined}

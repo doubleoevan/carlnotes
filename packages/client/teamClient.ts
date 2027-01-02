@@ -20,7 +20,6 @@ import {
 	teamTopicsPage,
 } from "@carlnotes/contracts/teams"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import {
 	apiClient,
 	fetchApi,
@@ -111,19 +110,19 @@ export async function fetchTeamTopicPostsPage(teamId: string, page: number): Pro
 }
 
 /**
- * Fetches one zero-based page of a team's topic cards as the user may see them, of one topic kind if the read names
- * one, rejecting a failed read.
+ * Fetches one zero-based page of a team's topic cards as the user may see them. Named topic kinds limit the page to
+ * those kinds. A failed read rejects.
  */
 export async function fetchTeamTopicCardsPage(
 	teamId: string,
 	page: number,
-	topicKind?: TopicFeedKind,
+	topicFeedKindsQuery?: string,
 ): Promise<TeamTopicCardsPage> {
 	return readPageResponse(
 		teamTopicCardsPage,
 		apiClient().api.teams[":id"]["topic-cards"].$get({
 			param: { id: teamId },
-			query: { page: String(page), topicKind },
+			query: { page: String(page), topicKind: topicFeedKindsQuery },
 		}),
 		"team topic cards",
 	)

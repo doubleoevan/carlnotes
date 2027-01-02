@@ -123,7 +123,8 @@ test("the schedule read is one narrow row for each scan Topic, with its complete
 	const sentQueries = stubConnectionPool()
 	await loadScanTopicScheduleRows()
 	expect(sentQueries).toHaveLength(1)
-	expect(sentQueries[0]?.text).toContain('where ("topics"."inspection_kind" is null and ')
+	expect(sentQueries[0]?.text).toContain('where ("topics"."topic_kind" in (')
+	expect(sentQueries[0]?.values).not.toContain("inspection")
 	expect(sentQueries[0]?.text).not.toContain('"topics"."prompt"')
 
 	// a closing account's Topics wait for its close to delete them, so the sweep starts no Scan of them

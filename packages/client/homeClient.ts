@@ -10,7 +10,6 @@ import {
 	yourTopicsPage,
 } from "@carlnotes/contracts/home"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { apiClient, readPageResponse } from "./apiClient"
 import { toPageQuery } from "./cardPagesQuery"
 
@@ -35,13 +34,13 @@ export async function fetchHome(
 }
 
 /**
- * Fetches one zero-based page of the signed-in user's own and followed topics, of one kind if it names one, rejecting
- * a failed read.
+ * Fetches one zero-based page of the signed-in user's own and followed topics. Named topic kinds limit the page to
+ * those kinds. A failed read rejects.
  */
-export async function fetchYourTopicsPage(page: number, topicKind?: TopicFeedKind): Promise<YourTopicsPage> {
+export async function fetchYourTopicsPage(page: number, topicFeedKindsQuery?: string): Promise<YourTopicsPage> {
 	return readPageResponse(
 		yourTopicsPage,
-		apiClient().api.home["your-topics"].$get({ query: { page: String(page), topicKind } }),
+		apiClient().api.home["your-topics"].$get({ query: { page: String(page), topicKind: topicFeedKindsQuery } }),
 		"your topics",
 	)
 }

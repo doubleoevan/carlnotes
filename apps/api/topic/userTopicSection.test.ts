@@ -25,7 +25,7 @@ test("a section reads one page of matching topics, every tag, and a limited numb
 	const userTopicSection = await loadUserTopicSection({
 		sectionFilter,
 		page: 2,
-		topicFeedQuery: { yours: 2, subscribed: 0, tags: ["coffee"], tagMatchMode: "all", topicKind: "topics" },
+		topicFeedQuery: { yours: 2, subscribed: 0, tags: ["coffee"], tagMatchMode: "all", topicFeedKindsQuery: "topics" },
 	})
 	expect(userTopicSection.pagePosition).toEqual({ page: 2, totalCount: 1500 })
 	expect(userTopicSection.allTags).toEqual(["coffee", "tea"])
@@ -33,9 +33,10 @@ test("a section reads one page of matching topics, every tag, and a limited numb
 
 	// the page and the choices filter by tag and kind in the database, each with its own limit
 	const [pageQuery, tagsQuery, choicesQuery] = sentQueries
-	for (const { text } of [pageQuery, choicesQuery] as SentQuery[]) {
+	for (const { text, values } of [pageQuery, choicesQuery] as SentQuery[]) {
 		expect(text).toContain('"topics"."tags" @> ')
-		expect(text).toContain('"topics"."inspection_kind" is null')
+		expect(text).toMatch(/"topics"\."topic_kind" in \(\$\d+\)/)
+		expect(values).toContain("topic")
 	}
 	expect(pageQuery?.values.slice(-2)).toEqual([TOPICS_PER_PAGE, 2 * TOPICS_PER_PAGE])
 	expect(choicesQuery?.values.at(-1)).toBe(TOPIC_CHOICES_LIMIT)

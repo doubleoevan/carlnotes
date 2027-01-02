@@ -1,11 +1,10 @@
 // fetched Source reconciliation preserves asynchronously received Personal sources
-import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import type { DbTransaction } from "@carlnotes/db"
 import { sources } from "@carlnotes/db/schema/topics"
 import { FetchedSourceLimitError } from "@carlnotes/db/topicSourceCapacity"
 import { and, count, eq, isNull, notInArray } from "drizzle-orm"
-import { toNewSourceRow } from "./saveHelpers"
+import { type PayloadTopicSource, toNewSourceRow } from "./saveHelpers"
 
 /**
  * Reconciles fetched Sources while retaining hidden receiving Sources under the Topic lock.
@@ -18,7 +17,7 @@ export async function reconcileTopicSources({
 }: {
 	transaction: DbTransaction
 	topicId: string
-	payloadSources: UpdateTopicPayload["sources"]
+	payloadSources: PayloadTopicSource[]
 	podcastNames: Map<string, string>
 }): Promise<(typeof sources.$inferSelect)["kind"][]> {
 	// separate newly staged Sources from saved ids

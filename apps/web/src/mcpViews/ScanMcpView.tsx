@@ -8,7 +8,7 @@ import {
 	toIdleScanLine,
 } from "@carlnotes/contracts/mcpScanStatus"
 import { toCountLabel } from "@carlnotes/contracts/text"
-import { toTopicScanAction } from "@carlnotes/core/lib/topicActions"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { CirclePause } from "lucide-react"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -66,7 +66,7 @@ function RunningScan({
 	onStopped: (toolResultText: string) => void
 }) {
 	const { topicId, sourceResults, keptCount, startedAt, canStop } = mcpScanStatus
-	const scanAction = toTopicScanAction(Boolean(mcpScanStatus.isSkillTopic))
+	const { startButton } = toTopicKindDefinition(mcpScanStatus)
 	const [isStopping, setIsStopping] = useState(false)
 	const [stopError, setStopError] = useState<string | null>(null)
 
@@ -88,9 +88,9 @@ function RunningScan({
 	return (
 		<div className="space-y-3">
 			<div className="flex min-h-9 items-center gap-1">
-				<span className="shimmer-text text-base font-semibold">{scanAction.runningLabel}</span>
+				<span className="shimmer-text text-base font-semibold">{startButton.runningLabel}</span>
 				{canStop && !isStopping && (
-					<IconButton tooltip={scanAction.stopLabel} onClick={() => void stopScan()}>
+					<IconButton tooltip={startButton.stopLabel} onClick={() => void stopScan()}>
 						<CirclePause className="size-3.75" />
 					</IconButton>
 				)}

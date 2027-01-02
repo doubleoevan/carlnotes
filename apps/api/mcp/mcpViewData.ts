@@ -31,7 +31,8 @@ import { loadTopicAccessAndFindings } from "../topic/accessibleFindings"
 import { canBookmarkTopic, canRateTopic } from "../topic/findingPermissions"
 import { hasSubscription } from "../topic/permissions"
 import type { BuiltUpdates } from "../topic/updates"
-import { loadVisibleTopic, type TopicFeed } from "./results"
+import type { TopicFeed } from "./findingResults"
+import { loadVisibleTopic } from "./results"
 import { type ToolCaller, toToolCallerUserId } from "./toolCaller"
 import { loadTopicDraftMcpViewOptions } from "./topicDraftMcpViewOptions"
 
@@ -244,7 +245,8 @@ export async function loadMcpViewTopic(
 		canRate,
 		canBookmark,
 		image: toTopicImageUrlsOrNull(topic.id, topic.imageHash),
-		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
+		topicKind: topic.topicKind,
+		packageSkill: topic.packageSkill ?? undefined,
 	}
 }
 

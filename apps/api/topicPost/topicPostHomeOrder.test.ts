@@ -37,15 +37,15 @@ function stubTopicPost({
 	sentQueries: ReturnType<typeof stubConnectionPool>
 	clearHomeSpy: ReturnType<typeof spyOn>
 } {
-	// the post's published time and topic, or no post, and the topic if it is public and shown
-	const topicPostRows = isMissing ? [] : [[publishedAt, "topic-1"]]
+	// the post's published time, or no post, and the topic if it is public and shown
+	const topicPostRows = isMissing ? [] : [[publishedAt]]
 	const shownTopicRows = isTopicShown ? [["topic-1"]] : []
 	const sentQueries = stubConnectionPool(({ text, values }) => {
 		// the post's read, then its topic's
-		if (text.startsWith('select "published_at", "topic_id" from "topic_posts"')) {
+		if (text.startsWith('select "published_at" from "topic_posts"')) {
 			return topicPostRows
 		}
-		if (text.startsWith('select "id" from "topics"')) {
+		if (text.startsWith('select "topics"."id" from "topics" inner join "topic_posts"')) {
 			return shownTopicRows
 		}
 

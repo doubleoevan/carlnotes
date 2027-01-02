@@ -1,9 +1,9 @@
-// a topic card section the server pages reads its other pages, and with one topic kind kept it shows that kind's
-// cards, reading that kind's pages
+// tests that a paged section of topic cards reads its later pages from the server
+// with some Topic kinds kept, the section shows the cards and reads the pages of those kinds
 import { expect, test } from "bun:test"
 import type { TopicCard } from "@carlnotes/contracts/home"
 import type { SearchResultKind } from "@carlnotes/contracts/search"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
+import { TOPIC_FEED_KINDS } from "@carlnotes/contracts/topics"
 import { toShownTopicCards } from "../lib/searchResultKindCards"
 import { type CardsPageRows, toServerCardPages } from "./useServerPagedCards"
 import { toTopicCardPages } from "./useTopicCardPages"
@@ -17,20 +17,20 @@ const FIRST_PAGE_CARDS: KindCard[] = Array.from({ length: 6 }, (_, i) => ({
 	inspectionKind: i % 2 ? "performance" : null,
 }))
 
-// the section's cards and pages for the kept kinds, with the kept kind's first page if it has landed, and the reads
-// of later pages the pages send
+// returns the section's cards and pages for the kept kinds, and records each read of a later page
+// keptTopicKindsPage is the first page of the kept kinds, or undefined until that page has loaded
 function toCardPages(
 	searchResultKinds: SearchResultKind[],
-	topicKind?: TopicFeedKind,
-	topicKindPage?: KindCard[],
-): ReturnType<typeof toTopicCardPages<KindCard>> & { fetchedPages: [number, TopicFeedKind | undefined][] } {
+	topicFeedKindsQuery?: string,
+	keptTopicKindsPage?: KindCard[],
+): ReturnType<typeof toTopicCardPages<KindCard>> & { fetchedPages: [number, string | undefined][] } {
 	// the reads of later pages, recorded
-	const fetchedPages: [number, TopicFeedKind | undefined][] = []
+	const fetchedPages: [number, string | undefined][] = []
 	const fetchPage = async (
 		page: number,
-		fetchedTopicKind: TopicFeedKind | undefined,
+		fetchedTopicFeedKinds: string | undefined,
 	): Promise<CardsPageRows<KindCard>> => {
-		fetchedPages.push([page, fetchedTopicKind])
+		fetchedPages.push([page, fetchedTopicFeedKinds])
 		return { rows: [], totalCount: 8 }
 	}
 
@@ -47,15 +47,15 @@ function toCardPages(
 			fetchPage: (page) => fetchPage(page, undefined),
 		}),
 		searchResultKinds,
-		topicKind,
-		topicKindPage: topicKindPage && { rows: topicKindPage, totalCount: 4 },
+		topicFeedKindsQuery,
+		keptTopicKindsPage: keptTopicKindsPage && { rows: keptTopicKindsPage, totalCount: 4 },
 		fetchPage,
 	})
 	return { ...cardPages, fetchedPages }
 }
 
-test("a section with both topic kinds kept reads every topic's pages from the page read's page", async () => {
-	const { rows: shownCards, serverPages, fetchedPages } = toCardPages(["topics", "inspections"])
+test("a section with every topic kind kept reads every topic's pages from the page read's page", async () => {
+	const { rows: shownCards, serverPages, fetchedPages } = toCardPages([...TOPIC_FEED_KINDS])
 	expect(shownCards).toBe(FIRST_PAGE_CARDS)
 	expect(serverPages?.loadedPage).toEqual({ rows: FIRST_PAGE_CARDS, page: 0, totalCount: 8 })
 	await serverPages?.fetchPage(1)
@@ -80,7 +80,7 @@ test("with one topic kind kept, its cards show until its own first page lands, t
 	expect(cardPagesWithKindPage.fetchedPages).toEqual([[1, "inspections"]])
 })
 
-test("a section whose topic kinds are both left out shows no cards and reads no page", () => {
+test("a section whose topic kinds are all left out shows no cards and reads no page", () => {
 	const { rows: shownCards, serverPages } = toCardPages(["podcastEpisodes"])
 	expect(shownCards).toEqual([])
 	expect(serverPages).toBeUndefined()

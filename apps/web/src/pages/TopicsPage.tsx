@@ -1,17 +1,20 @@
 import { authClient } from "@carlnotes/client/authClient"
-import { startGithubInstallation } from "@carlnotes/client/inspectionClient"
-import { toKeptTopicFeedKind, toShownCardSections, toShownTopicCards } from "@carlnotes/core/lib/searchResultKindCards"
+import {
+	toShownCardSections,
+	toShownTopicCards,
+	toTopicFeedKindsQuery,
+} from "@carlnotes/core/lib/searchResultKindCards"
 import { isUserTopicFeedEmpty, toSectionTopicCount } from "@carlnotes/core/lib/topicFeed"
 import { toTopicsPageSections } from "@carlnotes/core/lib/topicFeedLabels"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee } from "lucide-react"
-import { useEffect, useState } from "react"
-import { toast } from "sonner"
+import { useState } from "react"
 import { Accordion } from "@/components/primitives/accordion"
 import { toSignupNavigation } from "@/components/session/signupPrompts"
 import { TagsAndNewTopicRow } from "@/components/topic/TagsAndNewTopicRow"
 import { TopicFeedSkeleton } from "@/components/topic/TopicFeedSkeleton"
 import { TopicSection } from "@/components/topic/TopicSection"
+import { useInspectParameter } from "@/hooks/useInspectParameter"
 import { lazyDialog } from "@/lib/lazyDialog"
 import { PAGE_CLASS } from "@/lib/styleClasses"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
@@ -31,25 +34,7 @@ export function TopicsPage() {
 	const { data: session } = authClient().useSession()
 	const isSignedIn = Boolean(session)
 	const [showInspection, setShowInspection] = useState(false)
-	useEffect(() => {
-		if (!isSignedIn) {
-			return
-		}
-		const url = new URL(window.location.href)
-		const action = url.searchParams.get("inspect")
-		if (action !== "connected" && action !== "connect") {
-			return
-		}
-		url.searchParams.delete("inspect")
-		window.history.replaceState(window.history.state, "", url)
-		if (action === "connect") {
-			void startGithubInstallation()
-				.then((link) => window.location.assign(link))
-				.catch(() => toast.error("Couldn’t connect GitHub."))
-		} else {
-			setShowInspection(true)
-		}
-	}, [isSignedIn])
+	useInspectParameter({ isSignedIn, setShowInspection })
 	// the shared feed state: the sections, the finding, resource, and tag filters, and the reheat
 	const {
 		topicFeed,
@@ -67,8 +52,8 @@ export function TopicsPage() {
 	const [openedSection, setOpenedSection] = useState<string | null>(null)
 	// the kinds of topic the Filters menu keeps. the server filters the paged sections, and this page filters the rest
 	const searchResultKinds = useSearchBarResultKinds()
-	const topicKind = toKeptTopicFeedKind(searchResultKinds)
-	const isEveryTopicKindKept = toShownCardSections(searchResultKinds).isTopicCardsShown && !topicKind
+	const topicFeedKindsQuery = toTopicFeedKindsQuery(searchResultKinds)
+	const isEveryTopicKindKept = toShownCardSections(searchResultKinds).isTopicCardsShown && !topicFeedKindsQuery
 	// each section with the topics of the kept kinds. a section the filter leaves with no topic hides
 	const shownSections = topicFeed
 		? toTopicsPageSections(topicFeed.sections)
@@ -117,7 +102,7 @@ export function TopicsPage() {
 		resourceKindsKey,
 		tagMatchMode,
 		tagFiltersKey,
-		topicKind,
+		topicFeedKindsQuery,
 		isEveryTopicKindKept,
 		isSignedIn,
 	].join("-")

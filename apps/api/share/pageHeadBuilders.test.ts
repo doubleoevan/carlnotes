@@ -22,7 +22,7 @@ const TOPIC_PREVIEW: TopicPreview = {
 	ownerUsername: "carl",
 	ownerAvatar: null,
 	keptCount: 4,
-	inspectionKind: null,
+	topicKind: "topic",
 	sourceCount: 2,
 	imageHash: null,
 	description: "What agents are shipping this week.",
@@ -178,7 +178,7 @@ test("toTopicPageHead leaves a public topic with too few findings unindexed", ()
 // a public inspection Topic holds no Findings, so its page is indexed once it has a published podcast episode
 test("toTopicPageHead indexes a public inspection Topic once it has a published podcast episode", () => {
 	// the inspection Topic before its first podcast episode publishes, and after
-	const topicPreview = { ...TOPIC_PREVIEW, keptCount: 0, inspectionKind: "performance" as const }
+	const topicPreview = { ...TOPIC_PREVIEW, keptCount: 0, topicKind: "inspection" as const }
 	const beforeHead = toTopicPageHead({ topicPreview, appUrl: "https://carlnotes.com", jsonLd: null })
 	const afterHead = toTopicPageHead({
 		topicPreview,
@@ -305,7 +305,7 @@ test("toPodcastEpisodePageHead leaves an episode of a topic that is not yet show
 // a published podcast episode of a public inspection Topic shows the Topic, so the episode's page is indexed
 test("toPodcastEpisodePageHead indexes an episode of a public inspection Topic", () => {
 	const head = toPodcastEpisodePageHead({
-		topicPreview: { ...TOPIC_PREVIEW, keptCount: 0, inspectionKind: "performance" },
+		topicPreview: { ...TOPIC_PREVIEW, keptCount: 0, topicKind: "inspection" },
 		podcastEpisodeRow: PODCAST_EPISODE_ROW,
 		appUrl: "https://carlnotes.com",
 	})

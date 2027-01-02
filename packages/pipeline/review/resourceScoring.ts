@@ -30,6 +30,11 @@ const MAX_SCORE_TOPIC_CONTEXT_CHARS = 32_000
 export const MAX_SCORE_PROMPT_CHARS = 48_000
 export const MAX_SCORE_OUTPUT_TOKENS = SCORE_OUTPUT_TOKENS
 
+// a maker can write long notes and name what breaks near their end
+// these notes get most of the room that the topic's context has for other pages
+const MAX_MAJOR_RELEASE_NOTES_CHARS = 30_000
+const MAX_MAJOR_RELEASE_TOPIC_CONTEXT_CHARS = 8000
+
 // Require an explicit safety verdict before clearing a stored mark.
 const safetySchema = z.object({ score: z.number(), isUnsafe: z.boolean() })
 const findingSchema = z.object({ score: z.number(), relevanceExplanation: z.string(), isUnsafe: z.boolean() })
@@ -49,6 +54,7 @@ export async function scoreResource(
 	litellmApiKey?: string,
 	personalSources?: PersonalSourcesReviewContext[],
 	topicMemoryPrompt?: string,
+	majorReleasePrompt?: string,
 ): Promise<ScoredResource> {
 	if (personalSources?.length) {
 		if (!litellmApiKey) {
@@ -64,7 +70,7 @@ export async function scoreResource(
 		})
 	}
 	// Keep a single prompt and billing key across retries.
-	const { prompt } = await buildScorePrompt(resourceContent, topicContext, topicMemoryPrompt)
+	const { prompt } = await buildScorePrompt(resourceContent, topicContext, topicMemoryPrompt, majorReleasePrompt)
 	const model = writingModel("finding", litellmApiKey)
 	let retriedNote = false
 	return runModelCall({
@@ -148,39 +154,65 @@ export async function markResourceSafety(resourceId: string, isUnsafe: boolean):
 		.where(and(eq(resources.id, resourceId), ne(resources.isUnsafe, isUnsafe)))
 }
 
-/** Build the prompt for a complete Finding, including the Topic's relevant Memories. */
+/**
+ * Build the prompt for a complete Finding, including the Topic's relevant Memories. A page about a new major version
+ * gets the rules for its shorter note too.
+ */
 export function buildScorePrompt(
 	resourceContent: string,
 	topicContext: string,
 	topicMemoryPrompt?: string,
+	majorReleasePrompt?: string,
 ): Promise<BuiltPrompt> {
-	return buildPagePrompt("summarize-resource", resourceContent, topicContext, topicMemoryPrompt)
+	return buildPagePrompt({
+		promptName: "summarize-resource",
+		resourceContent,
+		topicContext,
+		topicMemoryPrompt,
+		majorReleasePrompt,
+	})
 }
 
 /** Use the link check without adding Finding instructions or Memories. */
-export function buildLinkSafetyPrompt(content: string, topicContext: string): Promise<BuiltPrompt> {
-	return buildPagePrompt("judge-resource-safety", content, topicContext)
+export function buildLinkSafetyPrompt(resourceContent: string, topicContext: string): Promise<BuiltPrompt> {
+	return buildPagePrompt({ promptName: "judge-resource-safety", resourceContent, topicContext })
 }
 
-async function buildPagePrompt(
-	promptName: "summarize-resource" | "judge-resource-safety",
-	resourceContent: string,
-	topicContext: string,
-	topicMemoryPrompt?: string,
-): Promise<BuiltPrompt> {
+type BuildPagePromptOptions = {
+	promptName: "summarize-resource" | "judge-resource-safety"
+	resourceContent: string
+	topicContext: string
+	topicMemoryPrompt?: string
+	majorReleasePrompt?: string
+}
+
+async function buildPagePrompt({
+	promptName,
+	resourceContent,
+	topicContext,
+	topicMemoryPrompt = "",
+	majorReleasePrompt = "",
+}: BuildPagePromptOptions): Promise<BuiltPrompt> {
 	const [{ template, name, registryPrompt }, currentDayBlock] = await Promise.all([
 		fetchPromptTemplate(promptName),
 		loadCurrentDayContext(),
 	])
 
-	// Limit both inputs before adding the trusted date and Memory context.
+	// Limit both inputs before adding the trusted date, the Memory context and the rules for a major version.
 	const prompt = writePrompt(
-		toTopicMemoryPromptTemplate(template, topicMemoryPrompt ?? ""),
+		toTopicMemoryPromptTemplate(template, topicMemoryPrompt),
 		{
-			topicContext: topicContext.slice(0, MAX_SCORE_TOPIC_CONTEXT_CHARS),
-			resourceContent: resourceContent.slice(0, MAX_SCORE_CHARS),
+			topicContext: topicContext.slice(
+				0,
+				majorReleasePrompt ? MAX_MAJOR_RELEASE_TOPIC_CONTEXT_CHARS : MAX_SCORE_TOPIC_CONTEXT_CHARS,
+			),
+			resourceContent: resourceContent.slice(0, majorReleasePrompt ? MAX_MAJOR_RELEASE_NOTES_CHARS : MAX_SCORE_CHARS),
 		},
-		{ currentDayBlock, topicMemoryBlock: topicMemoryPrompt ?? "" },
+		{
+			currentDayBlock,
+			topicMemoryBlock: topicMemoryPrompt,
+			majorReleaseBlock: majorReleasePrompt && `\n\n${majorReleasePrompt}`,
+		},
 	)
 	if (prompt.length > MAX_SCORE_PROMPT_CHARS) {
 		throw new Error("Scoring prompt exceeds its reserved input limit")

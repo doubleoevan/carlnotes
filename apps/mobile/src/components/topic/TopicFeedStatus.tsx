@@ -1,5 +1,4 @@
-import type { TopicDetails } from "@carlnotes/contracts/topics"
-import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopic, type TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import { onlineManager } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
 import { ScrollView, Text, View } from "react-native"
@@ -17,8 +16,8 @@ export type TopicFeedStatusProps = {
 	hasError?: boolean
 	hasContent?: boolean
 	onRetry: () => void
-	// the Home feed's preview of the topic, whose inspection kind shows the loading mug in place of the skeleton
-	topicPreview?: NonNullable<TopicSkeletonProps["topicPreview"]> & Pick<TopicDetails, "inspectionKind">
+	// the Home feed's preview of the topic. an Inspection shows the loading mug in place of the skeleton
+	topicPreview?: NonNullable<TopicSkeletonProps["topicPreview"]> & TopicKindFields
 }
 
 /**

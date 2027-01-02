@@ -90,7 +90,7 @@ test("a deleted topic or revoked installation hides the inspection tooltip befor
 	// a historical cost row is not authority to read a repository
 	const sentQueries = stubConnectionPool((sentQuery) => {
 		if (sentQuery.text.includes('inner join "topics"')) {
-			return sentQuery.values.includes("deleted") ? [] : [["topic", "owner", "private", null, "performance"]]
+			return sentQuery.values.includes("deleted") ? [] : [["topic", "owner", "private", null, "inspection"]]
 		}
 		// the topic's repository row, and the console's rows for every other read
 		if (sentQuery.text.includes('from "topic_repositories"')) {
@@ -115,7 +115,7 @@ test("an inspection tooltip reads the modules pinned at inspection time", async 
 	// a later change to the repository's module paths does not rewrite this Inspection
 	const sentQueries = stubConnectionPool((sentQuery) => {
 		if (!sentQuery.text.includes('"commit_subject"') && sentQuery.text.includes('inner join "topics"')) {
-			return [["topic", "owner", "public", null, "performance"]]
+			return [["topic", "owner", "public", null, "inspection"]]
 		}
 		// the Inspection's repository, module paths, and commit, and the console's rows for every other read
 		if (sentQuery.text.includes('"commit_subject"')) {

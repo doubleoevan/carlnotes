@@ -4,7 +4,7 @@ import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
 import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { mocked } from "storybook/test"
+import { expect, mocked } from "storybook/test"
 import { PodcastEpisodesCard } from "./PodcastEpisodesCard"
 
 // a season of seven podcast episodes, newest first, so the list shows two pages
@@ -43,6 +43,27 @@ type Story = StoryObj
 
 export const PodcastEpisodes: Story = {
 	render: () => <PodcastEpisodesCard topic={topic} onPodcastEpisodeRemoved={async () => {}} />,
+}
+
+// a podcast episode of a Releases Topic shows the kind's name before the date
+export const ReleasesPodcastEpisodes: Story = {
+	render: () => (
+		<PodcastEpisodesCard
+			topic={{
+				...topic,
+				topicKind: "releases",
+				podcast: toTopicPodcastFixture({
+					latestSeasonPodcastEpisodes: {
+						podcastEpisodes: podcastEpisodes.map((podcastEpisode) => ({ ...podcastEpisode, topicKind: "releases" })),
+					},
+				}),
+			}}
+			onPodcastEpisodeRemoved={async () => {}}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await expect(canvas.getAllByText(/^Releases · /).length).toBeGreaterThan(0)
+	},
 }
 
 // The season list stays usable while the preview server declines a removal.

@@ -19,7 +19,7 @@ simulator, demo mode on Android. Take each screen in light mode, and add the dar
 | 1 | Home | The headline, Your topics, and the Brews News card | He already read it. All of it. |
 | 2 | A topic page | Its findings, Carl's notes, and the scan recap | Carl keeps what matters, and says why. |
 | 3 | The podcast episode player | Chapters, the transcript, and the full player | Carl and Vienna talk it through. |
-| 4 | Coffee Break Cinema | A film playing a chapter, with the page Carl read on screen | Watch it in Coffee Break Cinema. |
+| 4 | Coffee Break cinema | A film playing a chapter, with the page Carl read on screen | Watch it in Coffee Break cinema. |
 | 5 | Coffee Talk | A question, Carl's reply, and an attached photo | Ask Carl anything about your topics. |
 | 6 | A team room | Replies and a mention | Talk it over with your team. |
 | 7 | A Tasting Note | A formatted note with a comment | Keep notes together. |

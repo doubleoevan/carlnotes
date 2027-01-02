@@ -87,8 +87,15 @@ export const PODCAST_HOSTS_NAME = `${PODCAST_EPISODE_SPEAKER_NAMES.host} and ${P
 // the sentence that tells a listener that Carl and Vienna are AI, without its period
 export const AI_HOSTS_NOTE = `${PODCAST_HOSTS_NAME} are AI hosts`
 
-// the podcast's name in the app's copy
+// the podcast's name in the app's copy. the other Topic kinds have their own names in TOPIC_KIND_DEFINITIONS
 export const PODCAST_NAME = "Coffee Break podcast"
+
+/**
+ * Returns what the app's copy calls one episode of a podcast, as "Coffee Break episode" for the Coffee Break podcast.
+ */
+export function toPodcastEpisodeName(podcastName: string): string {
+	return podcastName.replace(" podcast", " episode")
+}
 
 // the name of one film in the app's copy
 export const TOPIC_VIDEO_NAME = "Coffee Break film"

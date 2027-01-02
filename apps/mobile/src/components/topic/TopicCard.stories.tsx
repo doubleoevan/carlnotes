@@ -46,6 +46,11 @@ export const NoImage: Story = { args: { topic: { ...TOPIC, tags: [], reactionCou
 // a topic with no tag shows its reaction count at the right of the byline's row, with no row of its own
 export const NoTags: Story = { args: { topic: { ...TOPIC, tags: [] } } }
 
+// the card of the Releases Topic shows a rocket and the word Releases on its image
+export const ReleasesTopic: Story = {
+	args: { topic: { ...TOPIC, name: "Open Source Releases", topicKind: "releases", tags: ["open source", "releases"] } },
+}
+
 // Show only the tags the inspection owner saved.
 export const Inspection: Story = {
 	args: { topic: { ...TOPIC, inspectionKind: "quality", tags: ["Health Code", "coffee"] } },

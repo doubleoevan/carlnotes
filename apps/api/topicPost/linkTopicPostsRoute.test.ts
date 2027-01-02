@@ -7,12 +7,12 @@ import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as socialLimits from "@carlnotes/db/socialLimits"
 import * as temporalClient from "@carlnotes/pipeline/temporalClient"
+import * as linkTopicPostImage from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import * as linkTopicPostScreen from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
 import * as linkPreviews from "../chat/linkPreviews"
 import * as moderation from "../moderation"
 import { toolCallerRateLimitStore, toRateLimitKey } from "../rateLimit"
 import { toJsonRequest, toSignedInApp } from "../testSession"
-import * as linkTopicPostImage from "./linkTopicPostImage"
 import { linkTopicPostsRoute } from "./linkTopicPostsRoute"
 import {
 	DRAFT_ROW,

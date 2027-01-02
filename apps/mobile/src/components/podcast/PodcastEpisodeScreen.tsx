@@ -4,18 +4,15 @@ import { fetchPodcastEpisodePageRead } from "@carlnotes/client/pageReadClient"
 import { fetchPodcastEpisodeCounts } from "@carlnotes/client/viewerCountsClient"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { useTopicEditorPage } from "@carlnotes/core/hooks/useEditorPage"
 import { usePolledCounts } from "@carlnotes/core/hooks/usePolledCounts"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { useTopicVideoRenderingPoll } from "@carlnotes/core/hooks/useTopicVideoRenderingPoll"
-import { opensTopicEditFormDirectly, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toPodcastEpisodeTitleLabel, toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { toPodcastEpisodePageResult, toSavedPodcastEpisodeCounts } from "@carlnotes/core/lib/pageReads"
-import {
-	PODCAST_EPISODE_LOAD_FAILED_TEXT,
-	toPodcastEpisodeVideoSectionTitle,
-	toTopicPodcastName,
-} from "@carlnotes/core/lib/podcastEpisodeCopy"
+import { PODCAST_EPISODE_LOAD_FAILED_TEXT } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import {
 	isTopicVideoEditShown,
 	toPodcastEpisodeEditableImage,
@@ -226,7 +223,7 @@ function EpisodeContent({
 			{topicVideoDisplay && (
 				<SectionAnchor name={FILM_ANCHOR_ID}>
 					<CollapsibleSection
-						title={toPodcastEpisodeVideoSectionTitle(topic)}
+						title={toTopicKindDefinition(topic).podcastEpisodeVideoTitle}
 						titleNote={<PodcastThemeSongNote />}
 						isContentKept
 						hasClosedDivider
@@ -240,7 +237,11 @@ function EpisodeContent({
 				</SectionAnchor>
 			)}
 			{/* the podcast's section, under the film's, with the theme song's credits right after its title and the player card */}
-			<CollapsibleSection title={toTopicPodcastName(topic)} titleNote={<PodcastThemeSongNote />} hasClosedDivider>
+			<CollapsibleSection
+				title={toTopicKindDefinition(topic).podcastName}
+				titleNote={<PodcastThemeSongNote />}
+				hasClosedDivider
+			>
 				<PodcastEpisodePlayerCard podcastEpisode={podcastEpisode} chapterTopicFeed={chapterTopicFeed} />
 			</CollapsibleSection>
 			{/* the podcast episode's comment thread, where a comment may name a chapter and a chapter's tag plays from it */}
@@ -376,12 +377,15 @@ function toPodcastEpisodeActionOptions({
 	return [
 		...(isAddTopicToTeamShown(page.topic, isSignedIn) ? [toAddTopicToTeamOption(() => onOpenDialog("team"))] : []),
 		toShareTopicOption(() => onOpenDialog("share")),
-		// Open the Skill or Inspection form directly for an editor of the episode's Topic.
+		// open the edit form directly if the kind of the Topic offers no chat with Carl first
 		...toEditOptions({
 			editTopic: toTopicEditAction(
 				page.topic,
 				page.canEditPodcastEpisode
-					? () => onOpenDialog(opensTopicEditFormDirectly(page.topic) ? "edit-topic" : "edit-topic-choice")
+					? () =>
+							onOpenDialog(
+								toTopicKindDefinition(page.topic).shouldOpenEditFormDirectly ? "edit-topic" : "edit-topic-choice",
+							)
 					: null,
 			),
 			onEditTopicVideo: isTopicVideoEditShown(page) ? () => onOpenDialog("edit-film") : null,

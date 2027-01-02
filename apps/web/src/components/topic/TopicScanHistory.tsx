@@ -2,9 +2,9 @@ import { type RemoveTopicSourceStatus, removeTopicSource } from "@carlnotes/clie
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { ScanNote } from "@carlnotes/contracts/scanSourceResults"
 import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import { hasPodcastEpisodeVideo } from "@carlnotes/core/components/PodcastEpisodePill"
-import { toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useServerPagedCards } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toScanTimestamp } from "@carlnotes/core/lib/labels"
 import { TOPIC_SCAN_HISTORY_PAGE_SIZE, toTopicScanPages } from "@carlnotes/core/lib/topicScanPages"
@@ -68,14 +68,14 @@ export function TopicScanHistory({
 	allowedUrls?: AllowedScanNoteUrls
 	findings?: TopicFinding[]
 	// names the topic in each diary's copied Markdown
-	topic: Pick<TopicResponse, "id" | "name" | "prompt" | "packageSkill">
+	topic: Pick<TopicResponse, "id" | "name" | "prompt" | keyof TopicKindFields>
 	// whether the user may edit the topic, and the topic's current Sources with their kinds
 	canEdit: boolean
 	topicSources: { id: string; sourceKind: string }[]
 	onReloadTopicPage: () => Promise<void>
 }) {
 	// the page shown, read from the server if the page read does not hold it, and the page that loads
-	const { title: historyTitle, journalCopy } = toScanHistoryCopy(Boolean(topic.packageSkill))
+	const { historyTitle, journalCopy } = toTopicKindDefinition(topic)
 	const scanPages = toTopicScanPages({ id: topic.id, scans, scansPage })
 	const { pageRows, pagination, loadingPage } = useServerPagedCards(scanPages)
 

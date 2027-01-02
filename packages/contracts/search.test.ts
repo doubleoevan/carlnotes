@@ -92,6 +92,7 @@ describe("searchRequestPayload", () => {
 			"topics",
 			"inspections",
 			"skills",
+			"releases",
 			"podcastEpisodes",
 			"topicPosts",
 			"findings",

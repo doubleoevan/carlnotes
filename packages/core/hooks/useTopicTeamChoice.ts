@@ -19,6 +19,8 @@ export type TopicTeamField = {
 	offeredTeams: OfferedTeam[]
 	selectedTeamIds: string[]
 	setSelectedTeamIds: (ids: string[]) => void
+	// whether the topic needs a team that Make a Skill didn't find
+	isTeamMissing: boolean
 	// whether the New team option is on, and the new team's name
 	isNewTeamSelected: boolean
 	newTeamName: string
@@ -39,10 +41,11 @@ export type TopicTeamField = {
 
 /**
  * Shares the Topic editor's team selection, permissions, and writes across platforms.
+ * A new topic whose initialTeam is null starts without a team, and isTeamMissing is then true.
  */
 export function useTopicTeamChoice(
 	topic: TopicResponse | undefined,
-	initialTeam?: { teamId: string; name: string },
+	initialTeam?: { teamId: string; name: string } | null,
 ): TopicTeamField {
 	const createdTeam = useRef<{ teamId: string; name: string } | null>(null)
 	const savedTeamIds = useRef(new Set<string>())
@@ -75,9 +78,12 @@ export function useTopicTeamChoice(
 					.map((team) => team.teamId)
 					.filter((teamId) => holdingTeamIds.includes(teamId))
 				savedTeamIds.current = new Set(holdingLeaderTeamIds)
-				// a selection made before the load stays, and an empty one starts on the topic's initial teams
+				// keep a selection made before the load
+				// an empty selection starts on the topic's initial teams, unless the team is missing
 				setSelectedTeamIds((chosen) =>
-					chosen.length > 0 ? chosen : toInitialTeamIds({ topic, leaderTeams, holdingLeaderTeamIds }),
+					chosen.length > 0 || initialTeam === null
+						? chosen
+						: toInitialTeamIds({ topic, leaderTeams, holdingLeaderTeamIds }),
 				)
 			})
 			// a failed load shows its note in place of the teams
@@ -193,6 +199,7 @@ export function useTopicTeamChoice(
 		offeredTeams,
 		selectedTeamIds,
 		setSelectedTeamIds,
+		isTeamMissing: initialTeam === null && selectedTeamIds.length === 0,
 		isNewTeamSelected,
 		newTeamName,
 		setNewTeamName,

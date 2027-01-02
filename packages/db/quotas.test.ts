@@ -204,9 +204,9 @@ test("an old inspection Topic takes no daily slot from a newer daily Topic", asy
 		"plus-1",
 		"daily",
 	])
-	stubConnectionPool(({ text }) => {
+	stubConnectionPool(({ text, values }) => {
 		if (text.includes('from "topics"')) {
-			const isInspectionTopicLeftOut = text.includes('"topics"."inspection_kind" is null')
+			const isInspectionTopicLeftOut = text.includes('"topics"."topic_kind" in') && !values.includes("inspection")
 			return isInspectionTopicLeftOut ? dailyTopicRows : [["inspection-0", "plus-1", "daily"], ...dailyTopicRows]
 		}
 		return [["plus-1", ...PLUS_USER_ACCESS_ROW]]

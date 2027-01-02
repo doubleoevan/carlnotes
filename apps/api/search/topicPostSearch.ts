@@ -4,13 +4,14 @@ import type { TopicPostSearchRow } from "@carlnotes/contracts/search"
 import { toTopicPostPath } from "@carlnotes/contracts/seo"
 import { toTopicImageUrlsOrNull, toTopicPostImageUrls } from "@carlnotes/contracts/topicImages"
 import { db } from "@carlnotes/db"
+import { isNotExplainerTopicPost, toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { and, desc, eq, isNotNull, like, or, type SQL, sql } from "drizzle-orm"
 import { toProfileIdentity } from "../avatars"
 import { toContainsLikePattern } from "../likePattern"
-import { toTopicViewFilter } from "../topic/permissions"
+import { toFindableTopicFilter, toTopicViewFilter } from "../topic/permissions"
 
 // who is searching, whether they are an admin, the trimmed query, the most rows to read, and the filter the Topic
 // Post's topic's tags must pass
@@ -71,8 +72,8 @@ function toTopicPostSearchQuery({ userId, isAdmin, query, limit, topicTagFilter 
 	const isSummaryMatch = like(sql`lower(${topicPosts.summary})`, likePattern)
 	const isBodyMatch = like(sql`lower(regexp_replace(${topicPosts.html}, '<[^>]*>', ' ', 'g'))`, likePattern)
 
-	// an admin may read every topic's Topic Posts, and everyone else the topics the view rules allow
-	const topicViewFilter = isAdmin ? undefined : toTopicViewFilter(userId)
+	// the Topic Posts of the topics that the view rules allow, and for an admin of every topic that runs Scans
+	const topicViewFilter = toFindableTopicFilter({ isAdmin, viewFilter: toTopicViewFilter(userId) })
 	return db
 		.select({
 			// the Topic Post's own columns, without its body
@@ -98,9 +99,11 @@ function toTopicPostSearchQuery({ userId, isAdmin, query, limit, topicTagFilter 
 		.where(
 			and(
 				isNotNull(topicPosts.publishedAt),
+				isNotExplainerTopicPost,
 				or(isTitleMatch, isSummaryMatch, isBodyMatch),
 				topicViewFilter,
 				topicTagFilter,
+				toDiscoverableRepositoryFilter(),
 			),
 		)
 		.orderBy(sql`(${isTitleMatch}) desc`, desc(topicPosts.publishedAt))

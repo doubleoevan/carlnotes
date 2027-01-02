@@ -8,13 +8,18 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { loadTopicSubscriptionStartDates } from "@carlnotes/db/topicPermissions"
 import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
+import { loadViewableTopicIds } from "@carlnotes/db/topicViewAccess"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { podcastEpisodeColumns, type TopicRow } from "./podcastEpisodeRows"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
+import { podcastEpisodeColumns, readyTopicVideoFilter, type TopicRow } from "./podcastEpisodeRows"
 import { loadPodcastEpisodeSummaries, loadPodcastEpisodes, type PodcastEpisodeRowTopic } from "./podcastEpisodeShapes"
 
 // the topic fields that the latest podcast episode loaders read: the podcast episode's topic and its access check
 type LatestPodcastEpisodeTopic = Pick<TopicRow, "id" | "name" | "ownerId" | "visibility" | "imageHash">
+
+// whether to read only podcast episodes with a ready film
+type LatestPodcastEpisodeOptions = { isTopicVideoRequired?: boolean }
 
 /**
  * Loads each topic's latest published podcast episode that the user may listen to, with its chapters, by topic id.
@@ -41,13 +46,15 @@ export async function loadLatestPodcastEpisodes(
 export function loadLatestPodcastEpisodeSummaries(
 	topicRows: LatestPodcastEpisodeTopic[],
 	userId: string | null,
+	{ isTopicVideoRequired = false }: LatestPodcastEpisodeOptions = {},
 ): Promise<Map<string, PodcastEpisodeSummary>> {
 	const topicIdsKey = topicRows
 		.map((topicRow) => topicRow.id)
 		.toSorted()
 		.join(",")
-	return memoizeInRequest(`latest-podcast-episode-summaries:${userId ?? ""}:${topicIdsKey}`, () =>
-		readLatestPodcastEpisodeSummaries(topicRows, userId),
+	return memoizeInRequest(
+		`latest-podcast-episode-summaries:${isTopicVideoRequired}:${userId ?? ""}:${topicIdsKey}`,
+		() => readLatestPodcastEpisodeSummaries(topicRows, userId, { isTopicVideoRequired }),
 	)
 }
 
@@ -55,9 +62,10 @@ export function loadLatestPodcastEpisodeSummaries(
 async function readLatestPodcastEpisodeSummaries(
 	topicRows: LatestPodcastEpisodeTopic[],
 	userId: string | null,
+	options: LatestPodcastEpisodeOptions,
 ): Promise<Map<string, PodcastEpisodeSummary>> {
 	// count the chapters of each newest podcast episode the user may listen to, then key the summaries by topic id
-	const latestPodcastEpisodeRowTopics = await loadLatestPodcastEpisodeRowTopics(topicRows, userId)
+	const latestPodcastEpisodeRowTopics = await loadLatestPodcastEpisodeRowTopics(topicRows, userId, options)
 	const latestPodcastEpisodeSummaries = await loadPodcastEpisodeSummaries(latestPodcastEpisodeRowTopics)
 	return new Map(
 		latestPodcastEpisodeRowTopics.map(({ topic }, i) => [
@@ -88,6 +96,7 @@ function toSubqueryColumns<Subquery extends Record<ColumnName, unknown>, ColumnN
 export async function loadLatestPodcastEpisodeRowTopics(
 	topicRows: LatestPodcastEpisodeTopic[],
 	userId: string | null,
+	{ isTopicVideoRequired = false }: LatestPodcastEpisodeOptions = {},
 ): Promise<PodcastEpisodeRowTopic[]> {
 	if (!isPodcastEpisodeRecordingConfigured() || topicRows.length === 0) {
 		return []
@@ -96,14 +105,21 @@ export async function loadLatestPodcastEpisodeRowTopics(
 	// each topic's newest published podcast episode, each read once in a request, and when the user's subscription to
 	// each gated topic activated
 	const topicIds = topicRows.map((topicRow) => topicRow.id)
+	const podcastEpisodeRowKind = isTopicVideoRequired ? "latest-topic-video-podcast-episodes" : "latest-podcast-episodes"
 	const [latestPodcastEpisodeRows, subscriberActivatedAtByTopicId] = await Promise.all([
-		memoizeRowsById("latest-podcast-episodes", topicIds, async (missingTopicIds) => {
+		memoizeRowsById(podcastEpisodeRowKind, topicIds, async (missingTopicIds) => {
 			// the newest published podcast episode of each topic that no earlier read in the request read, by its topic,
 			// read newest first on the topic's podcast episodes index and stopped at one row
 			const latestPodcastEpisodes = db
 				.select(podcastEpisodeColumns)
 				.from(podcastEpisodes)
-				.where(and(eq(podcastEpisodes.topicId, topics.id), eq(podcastEpisodes.status, "published")))
+				.where(
+					and(
+						eq(podcastEpisodes.topicId, topics.id),
+						eq(podcastEpisodes.status, "published"),
+						isTopicVideoRequired ? readyTopicVideoFilter : undefined,
+					),
+				)
 				.orderBy(desc(podcastEpisodes.publishedAt))
 				.limit(1)
 				.as("latest_podcast_episodes")
@@ -112,6 +128,7 @@ export async function loadLatestPodcastEpisodeRowTopics(
 			const missingPodcastEpisodeRows = await db
 				.select({
 					podcastEpisodeRow: toSubqueryColumns(latestPodcastEpisodes, PODCAST_EPISODE_COLUMN_NAMES),
+					topicKind: topics.topicKind,
 					inspectionKind: topics.inspectionKind,
 					packageSkill: topics.packageSkill,
 				})
@@ -123,14 +140,39 @@ export async function loadLatestPodcastEpisodeRowTopics(
 		loadTopicSubscriptionStartDates(userId, topicRows),
 	])
 
-	// keep each newest podcast episode that the user may listen to, with its topic
+	// the inspections among the podcast episodes' topics that the user can't open
 	const topicById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
-	return latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, inspectionKind, packageSkill }) => {
+	const unviewableInspectionTopicIds = await loadUnviewableInspectionTopicIds(
+		latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, topicKind }) => {
+			const topic = topicById.get(podcastEpisodeRow.topicId ?? "")
+			return topic ? [{ ...topic, topicKind }] : []
+		}),
+		userId,
+	)
+
+	// keep each newest podcast episode that the user may listen to, with its topic
+	return latestPodcastEpisodeRows.flatMap(({ podcastEpisodeRow, topicKind, inspectionKind, packageSkill }) => {
 		// the episode's topic and the user's activation on it, which the episode's publish time has to pass
 		const topic = podcastEpisodeRow.topicId ? topicById.get(podcastEpisodeRow.topicId) : undefined
 		const subscriberActivatedAt = topic ? subscriberActivatedAtByTopicId.get(topic.id) : null
-		return topic && isAfterSubscriberActivation(podcastEpisodeRow.publishedAt, subscriberActivatedAt)
-			? [{ podcastEpisodeRow, topic: { ...topic, inspectionKind, packageSkill } }]
+
+		// leave out a podcast episode older than the user's activation, and every inspection that the user can't open
+		return topic &&
+			!unviewableInspectionTopicIds.has(topic.id) &&
+			isAfterSubscriberActivation(podcastEpisodeRow.publishedAt, subscriberActivatedAt)
+			? [{ podcastEpisodeRow, topic: { ...topic, topicKind, inspectionKind, packageSkill } }]
 			: []
 	})
+}
+
+// the ids of the inspections among these topics that the user can't open
+async function loadUnviewableInspectionTopicIds(
+	topicRows: Pick<TopicRow, "id" | "ownerId" | "visibility" | "topicKind">[],
+	userId: string | null,
+): Promise<Set<string>> {
+	const restrictedTopicIds = topicRows
+		.filter((topicRow) => isRestrictedInspection(topicRow) && topicRow.ownerId !== userId)
+		.map((topicRow) => topicRow.id)
+	const viewableTopicIds = userId ? await loadViewableTopicIds(userId, restrictedTopicIds) : new Set<string>()
+	return new Set(restrictedTopicIds.filter((topicId) => !viewableTopicIds.has(topicId)))
 }

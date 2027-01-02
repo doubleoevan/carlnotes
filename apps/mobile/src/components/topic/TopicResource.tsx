@@ -2,6 +2,7 @@ import type { ChatLinkPreview } from "@carlnotes/contracts/chat"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { FindingSearchTopic } from "@carlnotes/contracts/search"
+import type { TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import type { TopicDetails } from "@carlnotes/contracts/topics"
 import type { TopicFeedHandlers } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -20,7 +21,7 @@ export type TopicResourceProps = {
 		| Pick<TopicDetails, "id" | "name" | "prompt" | "visibility" | "isTopicOwner" | "isTeamMember" | "canRate">
 		| Pick<FindingSearchTopic, "id" | "name" | "prompt" | "visibility" | "canRate" | "canBookmark">
 	) &
-		Partial<Pick<TopicDetails, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | "packageSkill">>
+		Partial<Pick<TopicDetails, "owner" | "teamLink" | "image" | "latestPodcastEpisode" | keyof TopicKindFields>>
 	latestPodcastEpisode?: PodcastEpisode | null
 	metadata?: ReactNode
 	children?: ReactNode

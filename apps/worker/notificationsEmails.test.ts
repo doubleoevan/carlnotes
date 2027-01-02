@@ -390,7 +390,7 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 
 		// the Topic is open to them, with no role on it
 		if (text.startsWith('select "id" from "topics"')) {
-			return text.includes('"inspection_kind"') ? [["topic-2"]] : []
+			return text.includes('"topic_kind"') ? [["topic-2"]] : []
 		}
 
 		// an active subscription, which activated in June
@@ -408,7 +408,7 @@ test("a recipient's access is read once however many Podcast Episodes their acti
 	// one access read and one role read for the recipient, and no read that repeats for a Podcast Episode
 	const accessReads = sentQueries.filter(({ text }) => text.startsWith('select "role", "plan"'))
 	const roleReads = sentQueries.filter(
-		({ text }) => text.startsWith('select "id" from "topics"') && !text.includes('"inspection_kind"'),
+		({ text }) => text.startsWith('select "id" from "topics"') && !text.includes('"topic_kind"'),
 	)
 	expect(accessReads).toHaveLength(1)
 	expect(roleReads).toHaveLength(1)

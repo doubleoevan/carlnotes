@@ -1,7 +1,8 @@
 // the read side of topic chat
 
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionKind, TopicKind } from "@carlnotes/contracts/enums"
 import { toSourceSummary } from "@carlnotes/contracts/sources"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { isReadySharedSource, toActivatedScanFilter } from "@carlnotes/db/contentFilters"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
@@ -46,7 +47,8 @@ export type ChatContext = {
 	topicPrompt: string
 	topicSettings: TopicSettings
 	findings: RetrievedFinding[]
-	// an inspection Topic's kind, which picks the chat model. null or unset for a scan Topic
+	// the Topic's kind, and which Inspection an inspection Topic runs. both pick the chat model
+	topicKind?: TopicKind
 	inspectionKind?: InspectionKind | null
 	isCustomerPaid?: boolean
 	// An inspection has a report and issues in place of scan findings.
@@ -105,6 +107,7 @@ export async function retrieveChatContext(
 			tags: topics.tags,
 			maxTopicFindings: topics.maxTopicFindings,
 			inspectionKind: topics.inspectionKind,
+			topicKind: topics.topicKind,
 		})
 		.from(topics)
 		.where(eq(topics.id, topicId))
@@ -113,8 +116,11 @@ export async function retrieveChatContext(
 	}
 
 	// Rank exact terms without a vector for Inspections and Topic Memories.
-	const { name: topicName, prompt: topicPrompt, inspectionKind, ...topicSettings } = chatTopic
-	const isInspectionChat = inspectionKind !== null && isChatTurn
+	const { name: topicName, prompt: topicPrompt, topicKind, inspectionKind, ...topicSettings } = chatTopic
+	const isInspectionChatTopic = isInspectionTopic(chatTopic)
+	const isInspectionChat = isInspectionChatTopic && isChatTurn
+
+	// count the tokens of the question's embedding for the recall of Topic Memories
 	let embeddingTokens = 0
 	const recordQuestionEmbeddingUsage = (questionEmbeddingTokens: number): void => {
 		embeddingTokens += questionEmbeddingTokens
@@ -122,7 +128,7 @@ export async function retrieveChatContext(
 	}
 	const shouldLoadTopicMemories = canReadChatTopicMemories(
 		{ shouldReadTopicMemories, isChatTurn, isCustomerPaid },
-		inspectionKind,
+		isInspectionChatTopic,
 	)
 	const questionVector = isCustomerPaid
 		? null
@@ -154,17 +160,17 @@ export async function retrieveChatContext(
 					isCustomerPaid,
 					topicId,
 					userId,
-					inspectionKind,
+					inspectionKind: chatTopic.inspectionKind,
 					question: chatQuestion,
 					questionVector,
 					litellmApiKey,
 				})
 			: undefined,
-		inspectionKind || !questionVector
+		isInspectionChatTopic || !questionVector
 			? []
 			: retrieveFindings([topicId], questionVector, { scanFilter: toActivatedScanFilter(userId) }),
-		inspectionKind ? [] : readSources(topicId),
-		inspectionKind ? [] : readScanSummaries(topicId, userId),
+		isInspectionChatTopic ? [] : readSources(topicId),
+		isInspectionChatTopic ? [] : readScanSummaries(topicId, userId),
 		// read the topic's attachments for its owner and the user's kept chat attachments. a chat room turn reads no attachments
 		readTurnAttachments(topicId, isTopicOwner, shouldIncludeAttachments),
 		readTurnChatAttachments(userId, topicId, shouldIncludeAttachments, isChatTurn),
@@ -187,11 +193,12 @@ export async function retrieveChatContext(
 	}
 	return {
 		isCustomerPaid,
-		topicName: topicName,
+		topicName,
 		topicMemories: topicMemoryContext,
-		topicPrompt: topicPrompt,
+		topicPrompt,
 		topicSettings,
 		findings: retrievedFindings,
+		topicKind,
 		inspectionKind,
 		inspectionBlock,
 		sources: topicSources,
@@ -222,12 +229,12 @@ async function readTurnChatAttachments(
 // keep shared readers and customer-paid calls out of Topic chat retrieval
 function canReadChatTopicMemories(
 	retrievalOptions: RetrieveChatContextOptions,
-	inspectionKind: InspectionKind | null,
+	isInspectionChatTopic: boolean,
 ): boolean {
 	return (
 		!!retrievalOptions.shouldReadTopicMemories &&
 		!!retrievalOptions.isChatTurn &&
-		!inspectionKind &&
+		!isInspectionChatTopic &&
 		!retrievalOptions.isCustomerPaid
 	)
 }

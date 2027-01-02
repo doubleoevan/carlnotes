@@ -1,6 +1,7 @@
 // core's recording and listen mode hooks over a fake recorder: the states from the tap to the transcript, listen
 // mode's reopen and its endings, the rejected microphone, and the spoken questions cutoff
-import { afterEach, expect, jest, type Mock, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeAll, expect, jest, type Mock, mock, spyOn, test } from "bun:test"
+import { configureApiClient } from "@carlnotes/client/apiClient"
 import type { SpokenQuestionsState } from "@carlnotes/contracts/chat"
 import type { VoiceChatPage } from "@carlnotes/contracts/payloads"
 import { LISTEN_WAIT_TIMEOUT_MS, useListenMode } from "@carlnotes/core/hooks/useListenMode"
@@ -30,6 +31,9 @@ type FakeRecording = {
 	send: Mock<() => void>
 	cancel: Mock<() => void>
 }
+
+// send requests without the web app's own transport, which an earlier test file may have configured
+beforeAll(() => configureApiClient({ apiBaseUrl: "", showError: () => {} }))
 
 // what each test mounted, unmounted after it, and the fetch, notices, and spies put back
 const originalFetch = globalThis.fetch

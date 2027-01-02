@@ -1,4 +1,5 @@
 import { fetchRepositoryTakeaways, rateRepositoryTakeaway } from "@carlnotes/client/topicMemoriesClient"
+import { BINDER_COPY, JOURNAL_COPY, type JournalCopy } from "@carlnotes/contracts/journalCopy"
 import {
 	type RepositoryTakeawayTag,
 	TOPIC_MEMORY_NOTE_LIMIT,
@@ -14,83 +15,21 @@ import type { InspectionFilterProps } from "./InspectionFilter"
 import type { Rating } from "./RatingThumbs"
 import { type RatingWithFeedbackProps, toRatingFeedback } from "./RatingWithFeedback"
 
-// Inspection Binders open on the Topic’s notes. Ordinary Topics keep their single list of takeaways.
-export type JournalCopy = {
-	isInspection?: boolean
-	isInspecting?: boolean
-	isEmptyRightAligned?: boolean
-	buttonIcon: string
-	buttonLabel: string
-	title: string
-	titleIcon?: string
-	singularTitle: string
-	entryName: string
-	entriesName: string
-	itemName: string
-	itemsName: string
-	ratingItemName?: string
-	pagesLabel: string
-	emptyLine: string
-}
-export const JOURNAL_COPY: JournalCopy = {
-	buttonIcon: "📙",
-	buttonLabel: "Journal",
-	title: "Topic Takeaways 🧠",
-	singularTitle: "Topic Takeaway 🧠",
-	entryName: "entry",
-	entriesName: "entries",
-	itemName: "takeaway",
-	itemsName: "takeaways",
-	pagesLabel: "Takeaways pages",
-	emptyLine: "Carl hasn’t written any takeaways yet. Check back after a brew.",
-}
-// Give Skill Topics their own Notebook labels while keeping the same Journal data and actions.
-const SKILL_JOURNAL_COPY: JournalCopy = {
-	...JOURNAL_COPY,
-	buttonLabel: "Notebook",
-	title: "Release notes",
-	titleIcon: "💻",
-	singularTitle: "Release note",
-	entryName: "update",
-	entriesName: "updates",
-	itemName: "note",
-	itemsName: "notes",
-	ratingItemName: "release note",
-	pagesLabel: "Release notes pages",
-	emptyLine: "No release notes yet. Check back after the next update.",
-}
-
-/** Keep the history title, page controls and Journal wording together on both clients. */
-export function toScanHistoryCopy(isSkillTopic: boolean) {
-	return isSkillTopic
-		? { title: "Checkpoints", journalCopy: SKILL_JOURNAL_COPY }
-		: { title: "Brew diary", journalCopy: JOURNAL_COPY }
-}
-
-export const BINDER_COPY: JournalCopy = {
-	...JOURNAL_COPY,
-	buttonLabel: "Binder",
-	isInspection: true,
-	title: "Inspection checklist",
-	singularTitle: "Inspection checklist",
-	itemName: "inspection note",
-	itemsName: "inspection notes",
-	pagesLabel: "Inspection notes pages",
-	emptyLine: "Nothing yet.",
-}
 /** Only an active inspection can still produce new notes. */
-export function toInspectionBinderCopy(isInspecting: boolean): JournalCopy {
-	return isInspecting ? { ...BINDER_COPY, isInspecting, emptyLine: "Still inspecting..." } : BINDER_COPY
+export function toInspectionBinderCopy(isInspectionRunning: boolean): JournalCopy {
+	return isInspectionRunning
+		? { ...BINDER_COPY, isInspectionRunning, emptyJournalText: "Still inspecting..." }
+		: BINDER_COPY
 }
 const CODEBASE_COPY: JournalCopy = {
-	isEmptyRightAligned: true,
+	isEmptyTextRightAligned: true,
 	...JOURNAL_COPY,
-	title: "Codebase checklist",
-	singularTitle: "Codebase checklist",
-	itemName: "codebase note",
-	itemsName: "codebase notes",
+	journalTitle: "Codebase checklist",
+	singularJournalTitle: "Codebase checklist",
+	topicMemoryName: "codebase note",
+	topicMemoriesName: "codebase notes",
 	pagesLabel: "Codebase notes pages",
-	emptyLine: "Nothing yet.",
+	emptyJournalText: "Nothing yet.",
 }
 const codebaseFilters: { value: RepositoryTakeawayTag; label: string }[] = [
 	{ value: "performance", label: "Performance" },
@@ -125,11 +64,11 @@ export type TopicMemoriesDialogElements = {
 /** Formats the visible total for the Journal heading on web and mobile. */
 export function toTopicMemoriesTitle(topicMemoryCount = 0, copy: JournalCopy = JOURNAL_COPY): string {
 	// The Inspection log’s count applies only to the first tab.
-	if (copy.isInspection) {
+	if (copy.isInspectionJournal) {
 		return copy.buttonLabel
 	}
 	// name a single item in the singular
-	const title = topicMemoryCount === 1 ? copy.singularTitle : copy.title
+	const title = topicMemoryCount === 1 ? copy.singularJournalTitle : copy.journalTitle
 	return `${topicMemoryCount} ${title}`
 }
 
@@ -140,21 +79,21 @@ export function toScanHistoryCounts(
 	copy: JournalCopy = JOURNAL_COPY,
 ): string {
 	// The Inspection log counts the inspection notes for this Topic.
-	if (copy.isInspection) {
+	if (copy.isInspectionJournal) {
 		return `${topicMemoryCount} ${topicMemoryCount === 1 ? "note" : "notes"}`
 	}
 	// format each count in the singular when it is one
-	const entries = `${entryCount} ${entryCount === 1 ? copy.entryName : copy.entriesName}`
-	return `${entries} · ${topicMemoryCount} ${topicMemoryCount === 1 ? copy.itemName : copy.itemsName}`
+	const entryCountText = `${entryCount} ${entryCount === 1 ? copy.historyEntryName : copy.historyEntriesName}`
+	return `${entryCountText} · ${topicMemoryCount} ${topicMemoryCount === 1 ? copy.topicMemoryName : copy.topicMemoriesName}`
 }
 
 /** Reads and renders the Journal content inside the web dialog or native sheet. */
 export function TopicMemoriesDialog(journalProps: Parameters<typeof JournalEntries>[0]) {
-	useVisitAction("visit_journal_opened", true, { kind: journalProps.copy?.isInspection ? "binder" : "journal" })
+	useVisitAction("visit_journal_opened", true, { kind: journalProps.copy?.isInspectionJournal ? "binder" : "journal" })
 	const [selectedIndex, setSelectedIndex] = useState(0)
 	const [tags, setTags] = useState(allCodebaseTags)
 	const { NoteTabs, NoteFilter } = journalProps.elements
-	if (!journalProps.copy?.isInspection) {
+	if (!journalProps.copy?.isInspectionJournal) {
 		return <JournalEntries {...journalProps} />
 	}
 
@@ -175,12 +114,12 @@ export function TopicMemoriesDialog(journalProps: Parameters<typeof JournalEntri
 	}
 	return (
 		<NoteTabs
-			labels={[journalProps.copy.title, CODEBASE_COPY.title]}
+			labels={[journalProps.copy.journalTitle, CODEBASE_COPY.journalTitle]}
 			selectedIndex={selectedIndex}
 			onSelect={setSelectedIndex}
 		>
 			{selectedIndex === 0 ? (
-				<JournalEntries key={journalProps.copy.isInspecting ? "running" : "inspection"} {...journalProps} />
+				<JournalEntries key={journalProps.copy.isInspectionRunning ? "running" : "inspection"} {...journalProps} />
 			) : (
 				<>
 					<NoteFilter
@@ -199,7 +138,9 @@ export function TopicMemoriesDialog(journalProps: Parameters<typeof JournalEntri
 						topicId={journalProps.topicId}
 						userId={journalProps.userId}
 						elements={journalProps.elements}
-						copy={showAll ? CODEBASE_COPY : { ...CODEBASE_COPY, emptyLine: "No codebase notes match these filters." }}
+						copy={
+							showAll ? CODEBASE_COPY : { ...CODEBASE_COPY, emptyJournalText: "No codebase notes match these filters." }
+						}
 						client={client}
 					/>
 				</>
@@ -239,8 +180,8 @@ function JournalEntries({
 	}
 	if (!isLoading && pageCount === 0) {
 		return (
-			<Message isRightAligned={copy.isEmptyRightAligned} isInspecting={copy.isInspecting}>
-				{copy.emptyLine}
+			<Message isRightAligned={copy.isEmptyTextRightAligned} isInspecting={copy.isInspectionRunning}>
+				{copy.emptyJournalText}
 			</Message>
 		)
 	}
@@ -275,7 +216,7 @@ function JournalEntries({
 										key={item.note ?? ""}
 										item={item}
 										isSaving={journal.isSaving}
-										itemName={copy.ratingItemName ?? copy.itemName}
+										itemName={copy.ratedTopicMemoryName ?? copy.topicMemoryName}
 										RatingControl={Rating}
 										onRate={journal.handleRate}
 									/>

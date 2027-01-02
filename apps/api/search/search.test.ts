@@ -118,13 +118,13 @@ test("a member finds their own private teams, and a visitor the public teams alo
 	expect(userTeamRead.values).toContain("user-1")
 })
 
-// Return a Finding row on an invite Topic or a public Skill, in the order the finding search selects its columns: the finding, its scan, and
-// its resource, its dates, notes, rating, and view count, the user's consumed and bookmarked states, and its topic
+// Return a Finding row on an invite Topic or a public Skill, with the columns in the order that the finding search
+// selects them
 function toSearchFindingRow(findingId: string, packageSkill: PackageSkill | null = null): unknown[] {
 	// Match the query’s selected Topic fields before the time the Finding was kept.
 	const findingColumns = [findingId, "scan-1", `resource-${findingId}`, `https://example.com/${findingId}`]
 	const resourceColumns = ["read", `Orbit ${findingId}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-	const noteColumns = [0.9, "Why it matters", 0, null, null, null]
+	const noteColumns = [0.9, "Why it matters", 0, null, null, null, null]
 	const topicColumns = [
 		"topic-1",
 		"Orbit",
@@ -133,6 +133,7 @@ function toSearchFindingRow(findingId: string, packageSkill: PackageSkill | null
 		packageSkill ? "public" : "invite",
 		null,
 		"orbit-image",
+		packageSkill ? "skill" : "topic",
 		packageSkill,
 	]
 	return [...findingColumns, ...resourceColumns, ...noteColumns, ...topicColumns, "2026-01-05T00:00:00Z"]
@@ -164,7 +165,7 @@ test("a Skill Finding keeps the package, thumbnail and original time together", 
 		text.includes('from "resources"') ? [toSearchFindingRow("package", packageSkill)] : [],
 	)
 	const [result] = await searchFindings({ userId: "user-1", isAdmin: false, query: "orbit", limit: 50 })
-	expect(result?.topic.packageSkill).toEqual(packageSkill)
+	expect(result?.topic).toMatchObject({ topicKind: "skill", packageSkill })
 	expect(result?.topic.image?.thumbnail.url).toContain("orbit-image")
 	expect(result?.keptAt).toBe("2026-01-05T00:00:00.000Z")
 })

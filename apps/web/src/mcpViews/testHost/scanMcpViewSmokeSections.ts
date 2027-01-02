@@ -9,8 +9,8 @@ import {
 	RUNNING_SCAN_STATUS,
 	toRecapWithPodcastEpisode,
 } from "@carlnotes/contracts/mcpScanStatusTestFixtures"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import { UPDATES_TITLE } from "@carlnotes/contracts/updates"
-import { STOP_SCAN_LABEL } from "@carlnotes/core/lib/labels"
 import type { FrameLocator } from "playwright-core"
 import {
 	FINDINGS_MCP_VIEW_DATA,
@@ -24,6 +24,9 @@ import {
 import { waitForRecord, withMcpView } from "./mcpViewTestHarness"
 import type { ToolCallResponder } from "./mcpViewTestHost"
 import { type OpenMcpViewOptions, TEST_SITE_URL } from "./mcpViewTestHost"
+
+// the button that stops a Scan
+const STOP_SCAN_LABEL = TOPIC_KIND_DEFINITIONS.topic.startButton.stopLabel
 
 // how far a test moves the clock for the next Scan poll, the fast poll's delay and a little more
 const SCAN_POLL_STEP_MS = 10_100
@@ -66,7 +69,7 @@ function toScanStatusResponder(mcpScanStatuses: McpScanStatus[]): ToolCallRespon
 test("show the Skill update and its stop control during a Scan", async () => {
 	// Keep the running state local to the embedded view.
 	await withMcpView({ mcpView: "scan" }, async ({ frame, sendToolResult }) => {
-		await sendToolResult(toScanToolResult({ ...RUNNING_SCAN_STATUS, isSkillTopic: true }))
+		await sendToolResult(toScanToolResult({ ...RUNNING_SCAN_STATUS, topicKind: "skill" }))
 		await frame.getByText("Carl is updating…").waitFor()
 		await frame.getByRole("button", { name: "Stop this update" }).waitFor()
 	})

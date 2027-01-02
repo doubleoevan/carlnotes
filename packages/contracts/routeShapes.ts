@@ -12,7 +12,7 @@ import { chatToolCallPayload } from "./payloads"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
 import { socialId } from "./social"
 import { proposeTopicEditPayload, topicDraftPayload } from "./topicPayloads"
-import { TOPIC_FEED_SELECTIONS } from "./topics"
+import { TOPIC_FEED_KINDS } from "./topics"
 
 // every pending invitation address for the topic editor
 export const pendingTopicInviteEmails = z.array(z.string())
@@ -26,8 +26,17 @@ export const noteCommentsQuery = z.object({ cursor: z.string().optional() })
 // what a write returns
 export const okResponse = z.object({ ok: z.literal(true) })
 
+// the kinds of Topic that a feed keeps, with commas between
+const topicFeedKindsQuery = z
+	.string()
+	.refine((joinedTopicFeedKinds) =>
+		joinedTopicFeedKinds
+			.split(",")
+			.every((topicFeedKind) => (TOPIC_FEED_KINDS as readonly string[]).includes(topicFeedKind)),
+	)
+
 // the topic feed's query: every finding or the unread ones, each paged section's page, the tag filters, the trending
-// sort, and the one kind of topic it keeps
+// sort, and the kinds of Topic it keeps
 export const topicFeedQuery = z.object({
 	all: z.enum(["true", "false"]).optional(),
 	yours: optionalCardsPageNumber,
@@ -35,12 +44,11 @@ export const topicFeedQuery = z.object({
 	tags: z.union([z.string(), z.array(z.string())]).optional(),
 	mode: z.enum(TAG_MATCH_MODES).optional(),
 	trending: z.literal("1").optional(),
-	topicKind: z.enum(TOPIC_FEED_SELECTIONS).optional(),
+	topicKind: topicFeedKindsQuery.optional(),
 })
 
-// the query of one page of topic cards, as the home's Your topics, a profile, and a team read them, and the one kind of
-// topic it keeps
-export const topicCardsPageQuery = cardsPageQuery.extend({ topicKind: z.enum(TOPIC_FEED_SELECTIONS).optional() })
+// the query of one page of topic cards, with the kinds of Topic that the page keeps
+export const topicCardsPageQuery = cardsPageQuery.extend({ topicKind: topicFeedKindsQuery.optional() })
 
 // the topic page read's query: the zero-based page of the Topic Posts it holds, the first if it names none, and whether
 // the read leaves an owner's invite list for a read of its own. every read holds the newest page of scans, so the

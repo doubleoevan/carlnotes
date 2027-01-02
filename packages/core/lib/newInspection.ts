@@ -255,7 +255,7 @@ export function withRepositoryUrl(
 	return {
 		...EMPTY_NEW_INSPECTION,
 		repositoryUrl,
-		...(inspectionKind ? { inspectionKind } : {}),
+		inspectionKind,
 		...(isSecurityModelUnavailable ? { isSecurityModelUnavailable } : {}),
 	}
 }

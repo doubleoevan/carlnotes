@@ -1,4 +1,5 @@
 import { toTestTopicFeed, toTestTopicFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { RELEASES_STORY_ADMIN_TOPIC } from "@carlnotes/core/lib/releasesTopicStories"
 import { applyTopicFindingChanges, type TopicFindingChange } from "@carlnotes/core/lib/topicFindingChanges"
 import { matchesTopicFindingFilter } from "@carlnotes/core/lib/topicFindingFilters"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -11,7 +12,7 @@ import { TopicFindingList } from "./TopicFindingList"
 import { STORY_TOPIC_FEED_HANDLERS } from "./topicFeedStories"
 
 // several rows share exactly one shadow and one border
-const meta = {
+const meta: Meta<typeof TopicFindingList> = {
 	title: "Topic/TopicFindingList",
 	component: TopicFindingList,
 	parameters: { webReference: "apps/web/src/components/topic/TopicFindingsSection.tsx#TopicFindingList" },
@@ -24,11 +25,27 @@ const meta = {
 		),
 		state: { handlers: STORY_TOPIC_FEED_HANDLERS, pendingChanges: [] },
 	},
-} satisfies Meta<typeof TopicFindingList>
+	// the rows fill the width of a page, because a story alone takes only the width of its content
+	decorators: [
+		(Story) => (
+			<View className="w-full">
+				<Story />
+			</View>
+		),
+	],
+}
 export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 export const Single: Story = { args: { findingRows: toTopicFindingRows([toTestTopicFinding()]) } }
+// an admin's Findings of major releases, the first with View Skill and the second with Make a Skill.
+// a confirmed press reaches the dev api, which has no Finding of the story's id
+export const AdminSkillActions: Story = {
+	args: {
+		topic: { ...toTestTopicFeed(), ...RELEASES_STORY_ADMIN_TOPIC },
+		findingRows: toTopicFindingRows(RELEASES_STORY_ADMIN_TOPIC.findings),
+	},
+}
 
 // exercise list removal and restoration without sending a real rating
 export const RatingRemovalAndRollback: Story = { render: () => <RatingRemovalStory /> }

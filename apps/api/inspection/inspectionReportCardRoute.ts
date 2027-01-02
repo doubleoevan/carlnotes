@@ -2,6 +2,7 @@
 // `fixPrompt:read` and so sees Fix all on its rows
 
 import type { InspectionReportCardResponse } from "@carlnotes/contracts/inspectionReportCards"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
@@ -15,12 +16,12 @@ import { readInspectionCoverage, readLatestInspectionReport, visibleReportCard }
 export const inspectionReportCardRoute = new Hono<AppEnv>().get(
 	"/topics/:id/inspection-report-card",
 	async (context) => {
-		// a Topic the caller may not view, or one with no inspection kind, returns nothing
+		// a Topic the caller may not view, or one that runs no Inspections, returns nothing
 		const userId = currentUser(context)
 		const topicId = context.req.param("id")
 		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		const topic = await loadViewableTopic(userId, topicId)
-		if (!topic?.inspectionKind) {
+		if (!isInspectionTopic(topic)) {
 			return context.json({ error: "not found" }, 404)
 		}
 

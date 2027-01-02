@@ -1,4 +1,5 @@
 // the Journal's read-only tool for Topic takeaways and inspection notes
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import {
 	topicMemoryPageNumber,
 	toTopicMemoryDisplayText,
@@ -41,7 +42,8 @@ export function registerTopicMemoriesTool({ mcpServer, toolCaller, routeTopicId 
 				return toTextResult("No readable topic has that id.", true)
 			}
 			// Keep the Notebook and Binder labels in view metadata. The model reads fenced Topic Memories.
-			const { isInspectionTopic } = result
+			const { topicKind } = result
+			const isInspectionJournal = isInspectionTopic({ topicKind })
 			const pageNumber = toTopicMemoryPageNumber(page, result.pageCount)
 			const meta = toMcpViewMeta({
 				session: null,
@@ -51,12 +53,13 @@ export function registerTopicMemoriesTool({ mcpServer, toolCaller, routeTopicId 
 					pageNumber,
 					pageCount: result.pageCount,
 					items: result.items.map(({ id, text, factDate }) => ({ id, text: toTopicMemoryDisplayText(text, factDate) })),
-					isInspectionTopic,
-					isSkillTopic: result.isSkillTopic,
+					topicKind,
+					isInspectionTopic: isInspectionJournal,
+					isSkillTopic: topicKind === "skill",
 				},
 			})
 			if (result.pageCount === 0) {
-				const emptyText = isInspectionTopic
+				const emptyText = isInspectionJournal
 					? "Carl hasn’t written any inspection notes yet."
 					: "Carl hasn’t written any takeaways yet."
 				return { ...toTextResult(emptyText), _meta: meta }
@@ -64,10 +67,10 @@ export function registerTopicMemoriesTool({ mcpServer, toolCaller, routeTopicId 
 
 			// a field note is a plain fact with no date, so the model reads its text alone
 			const items = result.items.map(({ kind, text, factDate }) =>
-				isInspectionTopic ? { text } : { kind, text, factDate },
+				isInspectionJournal ? { text } : { kind, text, factDate },
 			)
 			const text = writePrompt(
-				`${isInspectionTopic ? "Inspection checklist, page" : "Page"} {{page}} of {{pageCount}}\n{{topicMemories}}`,
+				`${isInspectionJournal ? "Inspection checklist, page" : "Page"} {{page}} of {{pageCount}}\n{{topicMemories}}`,
 				{ topicMemories: JSON.stringify(items) },
 				{
 					page: String(pageNumber),

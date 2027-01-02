@@ -323,7 +323,7 @@ test("the spend for a plan is filtered to that plan's users who are not admins",
 	}
 })
 
-// a podcast episode film's cost adds to the podcast episode spend of its podcast episode's owner
+// a podcast episode film's cost adds to the podcast episode spend of its podcast episode's billed user
 test("the films' cost counts as podcast episode spend", async () => {
 	// the podcast episode sum and the film sum each return a cost, and every other sum returns none
 	const sentQueries = stubConnectionPool(({ text }) => {
@@ -341,7 +341,7 @@ test("the films' cost counts as podcast episode spend", async () => {
 		restoreConnectionPool()
 	}
 
-	// the film sum filters by the podcast episode's owner
+	// the film sum filters by the podcast episode's billed user
 	const filmSumQuery = sentQueries.find((sentQuery) => sentQuery.text.includes('from "topic_videos"'))
 	expect(filmSumQuery?.text).toContain('"episodes"."owner_id"')
 	expect(filmSumQuery?.values).toContain("user-1")

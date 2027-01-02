@@ -1,8 +1,9 @@
 // the Scan Calendar's view logic both apps share: the range a date reads, the date a view moves to, the filters,
 // and each entry's look
 
-import type { Frequency } from "@carlnotes/contracts/enums"
-import type { ScanCalendarEntry, ScanCalendarEntryKind, ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
+import type { Frequency, TopicKind } from "@carlnotes/contracts/enums"
+import type { ScanCalendarEntry, ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
+import { isInspectionTopic, toTopicKind } from "@carlnotes/contracts/topicKinds"
 import {
 	type CalendarEntryVariant,
 	type CalendarEvent,
@@ -21,15 +22,15 @@ const FILTER_FREQUENCY_BY_FREQUENCY: Record<Frequency, ScanCalendarFilterFrequen
 	monthly: "monthly",
 }
 
-// the Topics a user cleared in the Filters menu, and the kinds and frequencies shown
+// the Topics a user cleared in the Filters menu, and the kinds of Topic and the frequencies shown
 export type ScanCalendarFilters = {
 	hiddenTopicIds: string[]
-	kinds: Record<ScanCalendarEntryKind, boolean> & { skill?: boolean }
+	shownTopicKinds: Record<TopicKind, boolean>
 	frequencies: Record<ScanCalendarFilterFrequency, boolean>
 }
 export const SCAN_CALENDAR_NO_FILTERS: ScanCalendarFilters = {
 	hiddenTopicIds: [],
-	kinds: { scan: true, inspection: true, skill: true },
+	shownTopicKinds: { topic: true, inspection: true, skill: true, releases: true },
 	frequencies: { daily: true, weekly: true, monthly: true },
 }
 
@@ -80,20 +81,18 @@ export function toFilteredEntries(
 		return []
 	}
 
-	// each Topic's frequency: an inspection Topic's is the one its slots follow, none if it starts on each push
-	const skillTopics = new Set(scanCalendar.topics.filter((topic) => topic.packageSkill).map((topic) => topic.id))
-	const frequencyByTopicId = new Map(
-		scanCalendar.topics.map((topic) => [topic.id, topic.inspectionKind ? topic.slotFrequency : topic.frequency]),
-	)
-
-	// an entry of a shown kind, of a shown frequency, and of a Topic the user did not clear
+	// find each entry's Topic by its id
+	const topicsById = new Map(scanCalendar.topics.map((topic) => [topic.id, topic]))
 	return scanCalendar.entries.filter((entry) => {
-		const frequency = frequencyByTopicId.get(entry.topicId)
+		// read an inspection Topic's frequency from its slots, which have none if it starts on each push
+		const topic = topicsById.get(entry.topicId)
+		const frequency = isInspectionTopic(topic) ? topic.slotFrequency : topic?.frequency
 		const filterFrequency = frequency ? FILTER_FREQUENCY_BY_FREQUENCY[frequency] : null
 		const isFrequencyHidden = filterFrequency !== null && !filters.frequencies[filterFrequency]
-		// Treat Skills as their own display filter while keeping Scan actions.
+
+		// keep an entry of a shown kind and a shown frequency, if the user did not clear its Topic
 		return (
-			(skillTopics.has(entry.topicId) ? filters.kinds.skill !== false : filters.kinds[entry.kind]) &&
+			filters.shownTopicKinds[toTopicKind(topic)] &&
 			!isFrequencyHidden &&
 			!filters.hiddenTopicIds.includes(entry.topicId)
 		)

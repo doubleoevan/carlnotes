@@ -1,8 +1,8 @@
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { NO_SCRIPT_ROW_LIMIT } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { EMPTY_FILTERED_FINDINGS, EMPTY_TOPIC_FINDINGS } from "@carlnotes/core/lib/topicFeedLabels"
-import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type * as React from "react"
 import { useState } from "react"
@@ -48,7 +48,7 @@ export function TopicFindingsSection({
 		<CollapsibleSection
 			id={TOPIC_FINDINGS_ANCHOR_ID}
 			value="findings"
-			title={toTopicFindingLabels(topic).section}
+			title={toTopicKindDefinition(topic).findingLabels.sectionTitle}
 			titleAside={newCountInfo}
 			hasClosedDivider
 		>

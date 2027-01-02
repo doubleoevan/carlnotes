@@ -17,6 +17,8 @@ export const fetchedSourceKinds = [
 	"x",
 	"composio",
 	"plugin",
+	// the Source of Open Source Releases, which only the server creates
+	"package_registries",
 ] as const
 // receiving sources use dedicated contracts alongside the frozen fetched-source responses
 export const personalSourceKinds = ["ai_agent", "email"] as const
@@ -225,6 +227,27 @@ export const inspectionEvalModels = [
 ] as const
 export type InspectionModel = (typeof inspectionEvalModels)[number]
 export const DEFAULT_INSPECTION_MODEL = "anthropicStandard" as const
+
+// what a Topic is. topicKinds.ts holds what each kind shows and what it can do
+export const topicKinds = ["topic", "inspection", "skill", "releases"] as const
+export type TopicKind = (typeof topicKinds)[number]
+
+// the languages whose Skills a Team can hold, at most one Team for each
+export const skillTeamLanguages = [
+	"typescript",
+	"vue",
+	"svelte",
+	"python",
+	"go",
+	"rust",
+	"java",
+	"kotlin",
+	"csharp",
+	"php",
+	"ruby",
+	"swift",
+] as const
+export type SkillTeamLanguage = (typeof skillTeamLanguages)[number]
 
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency
 export const inspectionKinds = ["performance", "quality", "upgrades", "security"] as const

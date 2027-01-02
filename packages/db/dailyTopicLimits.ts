@@ -8,9 +8,10 @@ import { billingSubscriptions } from "./schema/billing"
 import { scans } from "./schema/scans"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
+import { scanTopicFilter } from "./topicKindFilters"
 
 // a Topic on a daily or weekdays frequency. an inspection Topic is never scanned, so its frequency does not count
-const isDailyTopic = and(inArray(topics.frequency, [...dailyFrequencies]), isNull(topics.inspectionKind))
+const isDailyTopic = and(inArray(topics.frequency, [...dailyFrequencies]), scanTopicFilter)
 
 /**
  * Returns the ids of the user's Topics that their plan runs on a daily frequency, oldest first. A user whose daily

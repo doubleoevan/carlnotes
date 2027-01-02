@@ -14,6 +14,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { EMBED_MODEL_NAME } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { podcastEpisodeVectors } from "@carlnotes/db/schema/vectors"
+import { toFindableTopicFilter } from "@carlnotes/db/topicPermissions"
 import { loadUserOrPublicLiteLLMKey } from "@carlnotes/models/litellm"
 import { isBudgetRejection } from "@carlnotes/models/models"
 import { embedRetrievalQuery } from "@carlnotes/pipeline/chat/retrieveDocs"
@@ -62,6 +63,7 @@ const podcastEpisodeMatchColumns = {
 	...podcastEpisodeColumns,
 	topicId: topics.id,
 	topicName: topics.name,
+	topicKind: topics.topicKind,
 	topicInspectionKind: topics.inspectionKind,
 	topicPackageSkill: topics.packageSkill,
 	topicVisibility: topics.visibility,
@@ -89,16 +91,18 @@ async function loadPodcastEpisodeMatchRows({
 	limit,
 	topicTagFilter,
 }: SearchPodcastEpisodesOptions): Promise<PodcastEpisodeMatchRow[]> {
-	// an admin finds every published episode, and everyone else the episodes the view rules allow, with the topic's tags
-	// filtered. the meaning match checks a public episode by its vector's saved public
-	// and shown flag, so a visitor's read ranks through that flag's index
+	// the podcast episodes that the view rules allow, and for an admin all of the topics that run Scans. the meaning
+	// match checks a public podcast episode by its vector's saved flag, so a visitor's read uses the flag's index
 	const viewFilter = and(
-		isAdmin ? undefined : toPodcastEpisodeViewFilter(userId),
+		toFindableTopicFilter({ isAdmin, viewFilter: toPodcastEpisodeViewFilter(userId) }),
 		topicTagFilter,
 		toDiscoverableRepositoryFilter(),
 	)
 	const meaningMatchViewFilter = and(
-		isAdmin ? undefined : toPodcastEpisodeViewFilter(userId, isPublicAndShownPodcastEpisodeVector),
+		toFindableTopicFilter({
+			isAdmin,
+			viewFilter: toPodcastEpisodeViewFilter(userId, isPublicAndShownPodcastEpisodeVector),
+		}),
 		topicTagFilter,
 		toDiscoverableRepositoryFilter(),
 	)
@@ -299,6 +303,7 @@ async function toPodcastEpisodeSearchRows(
 		topic: {
 			id: podcastEpisodeMatchRow.topicId,
 			name: podcastEpisodeMatchRow.topicName,
+			topicKind: podcastEpisodeMatchRow.topicKind,
 			inspectionKind: podcastEpisodeMatchRow.topicInspectionKind,
 			packageSkill: podcastEpisodeMatchRow.topicPackageSkill,
 			visibility: podcastEpisodeMatchRow.topicVisibility,
@@ -316,6 +321,12 @@ async function toPodcastEpisodeSearchRows(
 		date: podcastEpisodeRow.publishedAt?.toISOString() ?? null,
 		count: podcastEpisodeRow.listenerCount,
 		podcastEpisode: podcastEpisodeSummaries[i] as PodcastEpisodeSummary,
-		topic: { id: topic.id, name: topic.name, inspectionKind: topic.inspectionKind, packageSkill: topic.packageSkill },
+		topic: {
+			id: topic.id,
+			name: topic.name,
+			topicKind: topic.topicKind,
+			inspectionKind: topic.inspectionKind,
+			packageSkill: topic.packageSkill,
+		},
 	}))
 }

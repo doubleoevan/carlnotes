@@ -5,7 +5,9 @@ import {
 	type ScanCalendarEntry,
 	type ScanCalendarEntryKind,
 	type ScanCalendarResponse,
+	type ScanCalendarTopic,
 	type ScheduleChangeRefusalReason,
+	toRemainingCountsByTopicKind,
 	toScanCalendarEntryKind,
 } from "@carlnotes/contracts/scanCalendar"
 import {
@@ -15,6 +17,7 @@ import {
 } from "@carlnotes/contracts/scanCalendarRefusals"
 import { toScanCalendarScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { toTimeZoneLabel, UTC_TIME_ZONE } from "@carlnotes/contracts/time"
+import { toTopicKind } from "@carlnotes/contracts/topicKinds"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import type { UnsavedScheduleWrite } from "../scanCalendar/editableScheduledSlots"
 import { toDollarText, UNTRUSTED_TEXT_NOTICE } from "./results"
@@ -33,17 +36,12 @@ const SCHEDULE_CONFLICT_TEXT = "Someone else just changed this schedule. Read th
  * the writes name, the counts left, and the estimate in dollars. A bound server shows its Topic alone.
  */
 export function toReadResult(
-	{
-		entries,
-		topics: calendarTopics,
-		scansLeftCount,
-		inspectionsLeftCount,
-		skillsLeftCount,
-		estimate,
-	}: ScanCalendarResponse,
+	scanCalendar: ScanCalendarResponse,
 	timeZone: string | null,
 	routeTopicId: string | null,
 ): Record<string, unknown> {
+	const { entries, topics: calendarTopics, estimate } = scanCalendar
+
 	// the Topics the result names, by id, with their names and the Schedule Change authors' fenced as someone's words
 	const toFencedText = toUntrustedFence()
 	const shownTopics = calendarTopics.filter((topic) => !routeTopicId || topic.id === routeTopicId)
@@ -54,8 +52,9 @@ export function toReadResult(
 	const resultTopics = shownTopics.map((topic) => ({
 		topicId: topic.id,
 		name: toFencedText(topic.name),
-		...(topic.packageSkill ? { packageSkill: topic.packageSkill } : {}),
-		kind: topic.packageSkill ? "skill" : toScanCalendarEntryKind(topic),
+		topicKind: toTopicKind(topic),
+		packageSkill: topic.packageSkill ?? undefined,
+		kind: toScanCalendarResultKind(topic),
 		schedule: toScanCalendarScheduleSentence(topic),
 		timeZone: topic.scheduledTimeZone,
 		canEdit: topic.canEdit,
@@ -68,8 +67,9 @@ export function toReadResult(
 		return {
 			topicId: entry.topicId,
 			topicName: toFencedText(topic?.name ?? ""),
-			...(topic?.packageSkill ? { packageSkill: topic.packageSkill } : {}),
-			kind: topic?.packageSkill ? "skill" : entry.kind,
+			topicKind: toTopicKind(topic),
+			packageSkill: topic?.packageSkill ?? undefined,
+			kind: toScanCalendarResultKind(topic),
 			state: entry.state,
 			startsAt: entry.startsAt,
 			localStart: toStartLabel(new Date(entry.startsAt), timeZone ?? topic?.scheduledTimeZone ?? UTC_TIME_ZONE),
@@ -79,14 +79,19 @@ export function toReadResult(
 
 	// the counts left and the estimate on the Topics the caller pays for, in dollars
 	const topicNamesById = new Map(calendarTopics.map((topic) => [topic.id, toFencedText(topic.name)]))
+	const remainingCountsByTopicKind = toRemainingCountsByTopicKind(scanCalendar)
+
+	// an agent from before the counts by kind knows Skills and Inspections, and every other Scan is one count for it
+	const scansLeftThisMonth = Math.max(0, scanCalendar.scansLeftCount - (scanCalendar.skillsLeftCount ?? 0))
 	return {
 		notice: UNTRUSTED_TEXT_NOTICE,
 		topics: resultTopics,
 		entries: resultEntries,
 		...(shownEntries.length > resultEntries.length ? { moreEntriesNotice: "Name fewer dates to read the rest." } : {}),
-		scansLeftThisMonth: Math.max(0, scansLeftCount - (skillsLeftCount ?? 0)),
-		inspectionsLeftThisMonth: inspectionsLeftCount,
-		...(skillsLeftCount ? { skillsLeftThisMonth: skillsLeftCount } : {}),
+		scansLeftThisMonth,
+		inspectionsLeftThisMonth: remainingCountsByTopicKind.inspection ?? 0,
+		...(remainingCountsByTopicKind.skill ? { skillsLeftThisMonth: remainingCountsByTopicKind.skill } : {}),
+		startsLeftThisMonthByTopicKind: remainingCountsByTopicKind,
 		estimate: estimate && {
 			costSoFar: toDollarText(estimate.monthCostCents),
 			forecast: toDollarText(estimate.forecastCents),
@@ -102,6 +107,12 @@ export function toReadResult(
 				})),
 		},
 	}
+}
+
+// the kind field of a Topic and of its entries: "skill" for a Skill, or whether the Topic runs Scans or Inspections.
+// a client without topicKind reads this field
+function toScanCalendarResultKind(calendarTopic: ScanCalendarTopic | undefined): ScanCalendarEntryKind | "skill" {
+	return toTopicKind(calendarTopic) === "skill" ? "skill" : toScanCalendarEntryKind(calendarTopic ?? {})
 }
 
 // an entry's slot date, which move_scan and skip_scan name, and who moved or skipped it

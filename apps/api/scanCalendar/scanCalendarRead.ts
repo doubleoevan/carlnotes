@@ -2,6 +2,7 @@
 // there, the Topics they belong to, the Scans and Inspections left this UTC month, and the month's estimate on the
 // Topics the user pays for
 
+import { type TopicKind, topicKinds } from "@carlnotes/contracts/enums"
 import { effectiveInspectionFrequency } from "@carlnotes/contracts/inspectionSchedule"
 import { canScheduleWeeklyInspections, canStartInspectionsOnPush } from "@carlnotes/contracts/plans"
 import {
@@ -13,6 +14,7 @@ import {
 import { SCHEDULED_SLOT_LOOKAHEAD_MS, SCHEDULED_SLOT_LOOKBACK_MS } from "@carlnotes/contracts/scanSchedule"
 import { toUtcDay } from "@carlnotes/contracts/time"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
+import { INSPECTION_TOPIC_KINDS, SCAN_TOPIC_KINDS } from "@carlnotes/contracts/topicKinds"
 import { toMonthRemainingStartCount, type UpcomingStart } from "@carlnotes/contracts/upcomingScans"
 import { db } from "@carlnotes/db"
 import { toVisibleAuthorFilter } from "@carlnotes/db/contentFilters"
@@ -127,6 +129,7 @@ export async function loadScanCalendar({
 		({ topic, slotFrequency, inspectionScheduledSlotSchedule, canEdit }): ScanCalendarTopic => ({
 			id: topic.id,
 			name: topic.name,
+			topicKind: topic.topicKind,
 			inspectionKind: topic.inspectionKind,
 			packageSkill: topic.packageSkill,
 			image: toTopicImageUrlsOrNull(topic.id, topic.imageHash),
@@ -172,20 +175,24 @@ export async function loadScanCalendar({
 		}),
 	)
 
-	// the Scans and Inspections still to start this UTC month on the Topics the user may edit, whatever the range
-	const toRemainingCount = (isInspection: boolean, skillsOnly = false): number =>
+	// the Scans and Inspections still to start this UTC month on the Topics of some kinds that the user may edit,
+	// whatever the range
+	const toRemainingCount = (countedTopicKinds: TopicKind[]): number =>
 		toMonthRemainingStartCount(
 			editableTopics
-				.filter(({ topic }) => Boolean(topic.inspectionKind) === isInspection && (!skillsOnly || !!topic.packageSkill))
+				.filter(({ topic }) => countedTopicKinds.includes(topic.topicKind))
 				.flatMap(({ topic }) => upcomingStartsByTopicId.get(topic.id) ?? []),
 			now,
 		)
 	return {
 		entries: [...pastEntries, ...upcomingEntries].sort((left, right) => left.startsAt.localeCompare(right.startsAt)),
 		topics: responseTopics,
-		scansLeftCount: toRemainingCount(false),
-		skillsLeftCount: toRemainingCount(false, true),
-		inspectionsLeftCount: toRemainingCount(true),
+		scansLeftCount: toRemainingCount(SCAN_TOPIC_KINDS),
+		skillsLeftCount: toRemainingCount(["skill"]),
+		inspectionsLeftCount: toRemainingCount(INSPECTION_TOPIC_KINDS),
+		remainingCountsByTopicKind: Object.fromEntries(
+			topicKinds.map((topicKind) => [topicKind, toRemainingCount([topicKind])]),
+		),
 		estimate,
 	}
 }

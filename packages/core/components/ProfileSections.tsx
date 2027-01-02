@@ -61,8 +61,10 @@ export function ProfileSections({
 		rows: profile.profileTopics,
 		position: profile.profileTopicsPage,
 		searchResultKinds,
-		fetchPage: (page, topicKind) =>
-			fetchProfileTopicCardsPage(profile.userId, page, { audience, topicKind }).then(toCardsPageRows("profileTopics")),
+		fetchPage: (page, topicFeedKindsQuery) =>
+			fetchProfileTopicCardsPage(profile.userId, page, { audience, topicFeedKindsQuery }).then(
+				toCardsPageRows("profileTopics"),
+			),
 	})
 
 	// the person's own topics with their owner columns, or the topics anyone else reads

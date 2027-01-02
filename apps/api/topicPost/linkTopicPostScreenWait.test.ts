@@ -5,10 +5,10 @@ import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import * as socialLimits from "@carlnotes/db/socialLimits"
+import * as linkTopicPostImage from "@carlnotes/pipeline/topicPosts/linkTopicPostImage"
 import * as linkTopicPostScreen from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
 import * as linkPreviews from "../chat/linkPreviews"
 import { toolCallerRateLimitStore, toRateLimitKey } from "../rateLimit"
-import * as linkTopicPostImage from "./linkTopicPostImage"
 import {
 	ESSAY_LINK_PREVIEW,
 	LINK_TOPIC_POST_DRAFT_ROW,

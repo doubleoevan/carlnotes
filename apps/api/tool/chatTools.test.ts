@@ -55,8 +55,9 @@ test("the rejections and the other add texts are plain words", () => {
 	expect(toAddTopicSourceText({ status: "present", topicSourceLabel: "rss — a.test" })).toContain("already reads")
 	expect(toAddTopicSourceText({ status: "limit", limit: 10 })).toContain("10 sources")
 	expect(toAddTopicSourceText({ status: "invalid" })).toContain("url, handle, or id")
-	expect(toRejectionText("missing")).toContain("not there")
-	expect(toRejectionText("forbidden")).toContain("may not change")
+	expect(toRejectionText({ status: "missing" })).toContain("not there")
+	expect(toRejectionText({ status: "forbidden" })).toContain("may not change")
+	expect(toRejectionText({ status: "fixedSetting", refusalText: "Code sets that." })).toBe("Code sets that.")
 })
 
 // the cancel tool takes a preview off the card and saves nothing

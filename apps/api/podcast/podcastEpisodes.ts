@@ -11,6 +11,7 @@ import {
 	podcastEpisodePageParam,
 	seasonPodcastEpisodesQuery,
 } from "@carlnotes/contracts/routeShapes"
+import { isInspectionTopic, toTopicKind } from "@carlnotes/contracts/topicKinds"
 import { topicPodcastPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
@@ -29,6 +30,7 @@ import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { clearProfilePage, PRIVATE_NO_STORE_CACHE_CONTROL, renderedPageReadCacheHeaders } from "../edgeCache"
 import { loadPodcastEpisodeCardsFromRows } from "../home/topicCards"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { toObjectionableCategory, toObjectionableContentResponse } from "../moderation"
 import { readRequestPlace } from "../requestPlace"
 import { toCardResponse } from "../share/cardResponse"
@@ -38,7 +40,7 @@ import { loadReactionSummaries } from "../social/reactionRows"
 import { updateTopicFields } from "../tool/topicTools"
 import { canRateTopic } from "../topic/findingPermissions"
 import { clearHomeCaches } from "../topic/homeOrder"
-import { INSPECTION_PODCAST_EPISODE_RATING_REFUSAL, INSPECTION_TOPIC_EDIT_REFUSAL } from "../topic/inspectionTopicEdits"
+import { INSPECTION_PODCAST_EPISODE_RATING_REFUSAL } from "../topic/inspectionTopicEdits"
 import { overlayUncheckedPodcastEpisodeImages } from "../uncheckedImageOverlays"
 import { loadSeasonPodcastEpisodes } from "./helpers"
 import { loadPodcastEpisodeEditor } from "./podcastEpisodeEditor"
@@ -98,7 +100,7 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
-		if (topic.inspectionKind && topic.visibility !== "public") {
+		if (isRestrictedInspection(topic)) {
 			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		}
 		// the podcast episodes of the season that the query names
@@ -115,7 +117,8 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 		})
 		if (podcastEpisodePage) {
 			// set the cache policy before returning the page
-			if (podcastEpisodePage.topic.inspectionKind && podcastEpisodePage.topic.visibility !== "public") {
+			const { topic } = podcastEpisodePage
+			if (isRestrictedInspection({ ...topic, topicKind: toTopicKind(topic) })) {
 				context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 			}
 			return context.json(podcastEpisodePage)
@@ -151,8 +154,8 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 		}
 
 		// an inspection Topic's podcast is always on
-		if (updateTopicFieldsResult.status === "inspectionTopic") {
-			return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
+		if (updateTopicFieldsResult.status === "fixedSetting") {
+			return context.json({ error: updateTopicFieldsResult.refusalText }, 409)
 		}
 
 		// respond with a 404 or 403 for the gate's rejections
@@ -182,7 +185,7 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
-		if (accessiblePodcastEpisode.topic.inspectionKind && accessiblePodcastEpisode.topic.visibility !== "public") {
+		if (isRestrictedInspection(accessiblePodcastEpisode.topic)) {
 			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		}
 		// the podcast episode, which anyone but a signed-in editor of its topic reads as published
@@ -309,7 +312,7 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			}
 
 			// an inspection podcast episode's chapters take no rating
-			if (podcastEpisodeTopicRow.topic.inspectionKind !== null) {
+			if (isInspectionTopic(podcastEpisodeTopicRow.topic)) {
 				return context.json({ error: INSPECTION_PODCAST_EPISODE_RATING_REFUSAL }, 409)
 			}
 

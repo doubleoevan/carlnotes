@@ -1,9 +1,9 @@
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import {
 	type PersonalSourceLinkElements,
 	type PersonalSourceLinkProps,
 	PersonalSourceLink as SharedPersonalSourceLink,
 } from "@carlnotes/core/components/PersonalSourceLink"
-import { TOPIC_FINDING_NOTE_TOOLTIP } from "@carlnotes/core/lib/topicFindingCopy"
 import { ExternalLink } from "lucide-react-native"
 import { type ComponentRef, createContext, type RefObject, useContext, useRef } from "react"
 import { View } from "react-native"
@@ -72,7 +72,7 @@ function FindingFrame({
 				variant="link"
 				size="sm"
 				accessibilityLabel={label}
-				accessibilityHint={TOPIC_FINDING_NOTE_TOOLTIP}
+				accessibilityHint={TOPIC_KIND_DEFINITIONS.topic.findingLabels.noteTooltip}
 				accessibilityState={{ expanded: isOpen }}
 				className="min-h-8 max-w-full self-start p-0"
 				onPress={() => onOpenChange(true)}

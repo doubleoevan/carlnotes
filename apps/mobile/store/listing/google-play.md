@@ -19,7 +19,7 @@ Paste `description.md`.
 ## Release notes for 1.0 (399 of 500)
 
 The first CarlNotes app. Read your feed and Carl's notes, make and follow topics, and talk to Carl in Coffee Talk,
-typing or out loud. Play Coffee Break podcast episodes with the screen off, watch them in Coffee Break Cinema, and keep
+typing or out loud. Play Coffee Break podcast episodes with the screen off, watch them in Coffee Break cinema, and keep
 up with your team in its room and its Tasting Notes. Notifications tell you when a topic finds something new or
 someone mentions you. Same account as carlnotes.com.
 

@@ -25,6 +25,13 @@ export class PackageRegistryError extends Error {
 }
 
 /**
+ * Checks whether an error means that a registry doesn't have the package. The Go proxy can return a 410 for this.
+ */
+export function isUnknownPackageError(readError: unknown): boolean {
+	return readError instanceof PackageRegistryError && (readError.status === 404 || readError.status === 410)
+}
+
+/**
  * Checks whether a registry refused a request because of the number of requests.
  */
 export function isRequestLimit(requestError: unknown): boolean {

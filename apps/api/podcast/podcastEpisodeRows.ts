@@ -14,6 +14,7 @@ import { isAfterSubscriberActivation } from "@carlnotes/db/topicSubscriptions"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, count, desc, eq, gt, inArray, ne, or, type SQL, sql } from "drizzle-orm"
 import { isAllowed } from "../authorization"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { lastScanSummary, shownFindingCount } from "../seo"
 
 // a podcast episode's columns, without its script
@@ -58,6 +59,7 @@ export const podcastEpisodeTopicColumns = {
 	name: topics.name,
 	visibility: topics.visibility,
 	imageHash: topics.imageHash,
+	topicKind: topics.topicKind,
 	inspectionKind: topics.inspectionKind,
 	packageSkill: topics.packageSkill,
 }
@@ -216,7 +218,7 @@ export async function loadPublishedPodcastEpisodeById(
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
 		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "published")))
 	// exclude nonpublic inspection topics from episode previews
-	if (publishedPodcastEpisode?.topic.inspectionKind && publishedPodcastEpisode.topic.visibility !== "public") {
+	if (publishedPodcastEpisode && isRestrictedInspection(publishedPodcastEpisode.topic)) {
 		return null
 	}
 	return isPodcastEpisodeRecordingConfigured() && publishedPodcastEpisode ? publishedPodcastEpisode : null
@@ -455,7 +457,8 @@ export async function loadPodcastEpisodeListenRows(
 		)
 }
 
-const readyTopicVideoFilter = sql`exists (select 1 from ${topicVideos} where ${topicVideos.podcastEpisodeId} = ${podcastEpisodes.id} and ${topicVideos.status} = 'ready')`
+// whether a podcast episode has a ready film
+export const readyTopicVideoFilter = sql`exists (select 1 from ${topicVideos} where ${topicVideos.podcastEpisodeId} = ${podcastEpisodes.id} and ${topicVideos.status} = 'ready')`
 
 type PublishedEpisodeSelection =
 	| { topicVideoPageIndex: number }

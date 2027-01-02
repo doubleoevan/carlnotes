@@ -7,6 +7,12 @@ import { readNugetReleaseTags } from "./nugetReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PackageUpstream, SharedEvidenceOptions, UpstreamReleases } from "./packageUpstreamEvidence"
 import { isStableVersion, toVersionRules } from "./packageVersions"
+import {
+	isRepositoryPath,
+	type RepositoryName,
+	type RepositoryReader,
+	type RepositoryRelease,
+} from "./repositoryReader"
 import { readCrateReleaseTags } from "./rustReleaseTags"
 
 // how a repository's tags and changelog name one package's versions
@@ -60,7 +66,7 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	if (upstream.ecosystem === "composer") {
 		return toComposerReleaseNaming(releaseEvidence)
 	}
-	return toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
+	return toPackageReleaseNaming(options)
 }
 
 // Cargo sets no rule for tags. a tag with the crate's name is the crate's own, and a manifest at a bare version tag
@@ -221,18 +227,34 @@ function toVersionNumbers(versionText: string): string {
 }
 
 // Require complete evidence before assigning bare tags to an npm or PyPI package.
-function toPackageReleaseNaming(
-	{ latestStablePackageVersion }: PackageReleaseEvidence,
-	{ packageName, directory }: PackageUpstream,
-	sharedReleases: UpstreamReleases,
-): ReleaseNaming {
-	// a matching root manifest alone does not prove that bare tags belong to this package
+async function toPackageReleaseNaming(options: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	const {
+		releaseEvidence: { latestStablePackageVersion },
+		upstream: { packageName, directory: packageDirectory },
+		sharedReleases: { releases: repositoryReleases, incomplete: hasUnreadReleases, rootPackage },
+		reader: repositoryReader,
+		repository: githubRepository,
+	} = options
 	const packageTagPrefix = `${packageName}@`
-	const hasSiblingTags = sharedReleases.releases.some(
+
+	// a repository can tag its main package with bare versions and its other packages by name. null means a failed read
+	const isMainPackage =
+		!!packageDirectory &&
+		(await isMainRepositoryPackage({
+			repositoryReader,
+			githubRepository,
+			repositoryReleases,
+			packageName,
+			packageDirectory,
+			latestStablePackageVersion,
+		}).catch(() => null))
+
+	// a matching root manifest alone does not prove that bare tags belong to this package
+	const hasSiblingTags = repositoryReleases.some(
 		({ tagName }) => tagName.includes("@") && !tagName.startsWith(packageTagPrefix),
 	)
 	const isScoped =
-		!!directory || sharedReleases.incomplete || hasSiblingTags || sharedReleases.rootPackage !== packageName
+		!isMainPackage && (!!packageDirectory || hasUnreadReleases || hasSiblingTags || rootPackage !== packageName)
 
 	// a scoped package's own tags start with its name. a bare tag belongs to another package
 	return {
@@ -243,9 +265,56 @@ function toPackageReleaseNaming(
 			return isScoped ? "" : tagName.replace(/^v/, "")
 		},
 		toHeadingVersion: (headingVersionText) => headingVersionText,
-		latestTagName: isScoped ? `${packageTagPrefix}${latestStablePackageVersion}` : `v${latestStablePackageVersion}`,
-		isChangelogShared: isScoped && !directory,
+		latestTagName: isScoped
+			? `${packageTagPrefix}${latestStablePackageVersion}`
+			: toBareTagName(repositoryReleases, latestStablePackageVersion),
+		isChangelogShared: isScoped && !packageDirectory,
+		packageCoverageReason:
+			isMainPackage === null ? "Couldn’t read package.json at the tag of the latest release." : undefined,
 	}
+}
+
+type IsMainRepositoryPackageOptions = {
+	repositoryReader: RepositoryReader
+	githubRepository: RepositoryName
+	repositoryReleases: RepositoryRelease[]
+	packageName: string
+	// the package's folder and latest stable version, both from the package's registry
+	packageDirectory: string
+	latestStablePackageVersion: string
+}
+
+/**
+ * Checks whether a repository tags the npm package in a folder with bare versions. Then no tag starts with the
+ * package's name, and the folder's package.json at the latest version's tag has the package's name and version.
+ */
+export async function isMainRepositoryPackage({
+	repositoryReader,
+	githubRepository,
+	repositoryReleases,
+	packageName,
+	packageDirectory,
+	latestStablePackageVersion,
+}: IsMainRepositoryPackageOptions): Promise<boolean> {
+	const manifestPath = `${packageDirectory}/package.json`
+	const hasPackageTags = repositoryReleases.some(({ tagName }) => tagName.startsWith(`${packageName}@`))
+	if (hasPackageTags || !isRepositoryPath(manifestPath)) {
+		return false
+	}
+
+	// read package.json at the tag. a missing tag or file returns no text and can never match
+	const latestTagName = toBareTagName(repositoryReleases, latestStablePackageVersion)
+	const manifestText = await repositoryReader.readFileAtTag?.(githubRepository, latestTagName, manifestPath)
+	const npmManifest: { name?: unknown; version?: unknown } | null = JSON.parse(manifestText ?? "null")
+	return npmManifest?.name === packageName && npmManifest.version === latestStablePackageVersion
+}
+
+// returns the bare tag of a version as the version's release writes it, or the version after a v by default
+function toBareTagName(repositoryReleases: RepositoryRelease[], packageVersion: string): string {
+	return (
+		repositoryReleases.find(({ tagName }) => tagName.replace(/^v/, "") === packageVersion)?.tagName ??
+		`v${packageVersion}`
+	)
 }
 
 // Go puts a module's folder before the version in its tag. a bare version is always a version of the root module

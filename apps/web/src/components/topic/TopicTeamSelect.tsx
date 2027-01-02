@@ -1,5 +1,6 @@
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
-import { useId } from "react"
+import { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
+import { useEffect, useId, useRef } from "react"
 
 export type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
 export { useTopicTeamChoice } from "@carlnotes/core/hooks/useTopicTeamChoice"
@@ -10,6 +11,7 @@ import { TeamInviteFields } from "@/components/invite/TeamInviteFields"
 import { Input } from "@/components/primitives/input"
 import { Switch } from "@/components/primitives/switch"
 import { NEW_TEAM_OPTION, toTeamChoices } from "@/lib/topicTeamChoices"
+
 /**
  * The topic teams multiselect: the leader teams this topic may sit on, and a new team created on save.
  */
@@ -17,6 +19,12 @@ export function TopicTeamSelect({ teamField }: { teamField: TopicTeamField }) {
 	// the ids that tie each field label to its field
 	const teamsComboboxId = useId()
 	const newTeamNameInputId = useId()
+
+	// scroll the note of a missing Team into view. the effect runs once the prompt field above has its full height
+	const missingTeamNoteRef = useRef<HTMLParagraphElement>(null)
+	useEffect(() => {
+		missingTeamNoteRef.current?.scrollIntoView({ block: "nearest" })
+	}, [])
 	return (
 		<div className="space-y-3">
 			{teamField.loadError && <p className="text-destructive text-sm">{teamField.loadError}</p>}
@@ -30,7 +38,13 @@ export function TopicTeamSelect({ teamField }: { teamField: TopicTeamField }) {
 					placeholder="Pick teams…"
 					emptyLabel="No teams to pick."
 					pinnedOption={NEW_TEAM_OPTION}
+					isChoiceMissing={teamField.isTeamMissing}
 				/>
+				{teamField.isTeamMissing && (
+					<p ref={missingTeamNoteRef} role="alert" className="text-destructive mt-1 text-xs">
+						{MISSING_FIELD_NOTES.team}
+					</p>
+				)}
 			</div>
 			{teamField.isNewTeamSelected && (
 				<>

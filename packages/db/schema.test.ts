@@ -252,11 +252,13 @@ test("finding feedback and views are written and displayed, never read into rank
 	const readers = listSourceFiles(["apps/api", "apps/worker", "packages/pipeline"])
 		.filter((file) => /(?<!\/)findingFeedback|findingViews|ratedTeamId|ratedRole/.test(file.text))
 		.map((file) => file.path)
-	// the viewer count seed reads opens only to count the people a topic page shows as its viewers
+	// the viewer count seed reads opens only to count the people that a topic page shows as its viewers
+	// saving a Finding clears the rating of the package's earlier major version
 	expect(readers.sort()).toEqual([
 		"apps/api/topic/findingFeedback.ts",
 		"apps/api/topic/findingsRoute.ts",
 		"apps/worker/viewerCountSeeds.ts",
+		"packages/pipeline/review/saveFinding.ts",
 	])
 })
 

@@ -1,6 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
+import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { toStablePromptIdentity } from "@carlnotes/models/prompts/write"
 import { newBudget } from "@carlnotes/models/scanBudget"
 import { buildScorePrompt, judgeResourceSafety, scoreResource } from "./resourceScoring"
 import { meetsMemoryScore } from "./scorePolicy"
@@ -26,6 +28,39 @@ test("the scoring prompt requests safety and a full note once", async () => {
 	expect(result.prompt).not.toContain("premium-tier")
 	expect(result.prompt).not.toContain("{{")
 	expect(result.registryPrompt).toBeUndefined()
+})
+
+// the template's place for the rules about a major version stays empty for every other page
+test("only a page about a major version asks for the short note", async () => {
+	const majorReleasePrompt = await loadPromptFragment("scan-review-major-release")
+	const [ordinaryScorePrompt, majorReleaseScorePrompt] = await Promise.all([
+		buildScorePrompt("article body", "topic context", "earlier claims"),
+		buildScorePrompt("article body", "topic context", "earlier claims", majorReleasePrompt),
+	])
+	expect(majorReleaseScorePrompt.prompt).toContain("one or two short sentences, in place of three to six")
+	expect(majorReleaseScorePrompt.prompt).not.toContain("{{")
+
+	// without the rules both prompts are the same to the letter
+	const promptWithoutRules = majorReleaseScorePrompt.prompt.replace(`\n\n${majorReleasePrompt}`, "")
+	expect(toStablePromptIdentity(promptWithoutRules)).toBe(toStablePromptIdentity(ordinaryScorePrompt.prompt))
+	expect(ordinaryScorePrompt.prompt).toContain("earlier claims\n\nNow score the content")
+})
+
+test("a maker's long notes reach the model, and still fit its reserved input", async () => {
+	const longReleaseNotes = `${"A new feature. ".repeat(1500)}Node 20 is no longer supported.`
+	const longTopicContext = "topic context ".repeat(5000)
+	const majorReleasePrompt = await loadPromptFragment("scan-review-major-release")
+	const majorReleaseScorePrompt = await buildScorePrompt(
+		longReleaseNotes,
+		longTopicContext,
+		"m".repeat(1800),
+		majorReleasePrompt,
+	)
+	expect(majorReleaseScorePrompt.prompt).toContain("Node 20 is no longer supported.")
+
+	// any other page is cut much earlier
+	const ordinaryScorePrompt = await buildScorePrompt(longReleaseNotes, longTopicContext)
+	expect(ordinaryScorePrompt.prompt).not.toContain("Node 20 is no longer supported.")
 })
 
 // Protect both safety outcomes and keep malformed calls out of public state.

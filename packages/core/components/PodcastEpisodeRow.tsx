@@ -1,4 +1,5 @@
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { ComponentType, ReactNode } from "react"
 import { toPodcastEpisodeDayAndDurationLabels, toPodcastEpisodeTitleLabel } from "../lib/labels"
 import { togglePodcastEpisodePlayback } from "../stores/podcastEpisodePlayActions"
@@ -51,7 +52,6 @@ export function PodcastEpisodeRow({
 	// combine playback state with the row metadata
 	const isPlaying = useIsPodcastEpisodePlaying(podcastEpisode.id, "audio")
 	const details = [
-		...(podcastEpisode.packageSkill ? ["Skill"] : []),
 		...toPodcastEpisodeDayAndDurationLabels(podcastEpisode),
 		...(isLatestPodcastEpisode ? ["latest"] : []),
 	]
@@ -70,7 +70,7 @@ export function PodcastEpisodeRow({
 				<Title podcastEpisode={podcastEpisode} path={podcastEpisodePath}>
 					{toPodcastEpisodeTitleLabel(podcastEpisode)}
 				</Title>
-				<Metadata>{details.join(" · ")}</Metadata>
+				<Metadata>{toTopicKindDefinition(podcastEpisode).titlePrefix + details.join(" · ")}</Metadata>
 				{filmSubscribeButton}
 			</Group>
 			{podcastSubscribeButton}

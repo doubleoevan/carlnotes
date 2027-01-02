@@ -75,6 +75,41 @@ test("upsertFinding writes the found scan on the insert and never on the re-scor
 	}
 })
 
+// the next major version can be explained at the same address, and nobody rated or found that version yet
+test("a note about the next major version makes its Finding new again", async () => {
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith('insert into "findings"') ? [["finding-1", false, 0.71]] : [],
+	)
+	try {
+		const packageRelease = { packageKey: "kettle", packageVersion: "3.0.0", relevanceScore: 0.71, hasFinding: false }
+		const upsertFindingResult = await upsertFinding({
+			scan: { id: "scan-2" } as typeof scans.$inferSelect,
+			topicId: "topic-1",
+			resource: { id: "resource-1", contentHash: null, packageRelease } as Parameters<
+				typeof upsertFinding
+			>[0]["resource"],
+			score: 0.71,
+			relevanceExplanation: "Version 3 drops the old handle.",
+			topicContextHash: "context-hash",
+			isFromCustomSource: false,
+		})
+		expect(upsertFindingResult.isNew).toBe(true)
+
+		// the update names the Scan that found this version and clears the rating of the version before
+		const upsertQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "findings"'))
+		const updateClause = upsertQuery?.text.split("on conflict")[1] ?? ""
+		for (const columnName of [
+			...["package_key", "package_version", "found_scan_id", "created_at"],
+			...["rating", "rating_note", "rated_by_user_id", "rated_team_id", "rated_role"],
+		]) {
+			expect(updateClause).toContain(`"${columnName}" = `)
+		}
+		expect(upsertQuery?.values.filter((queryValue) => queryValue === "3.0.0")).toHaveLength(2)
+	} finally {
+		restoreConnectionPool()
+	}
+})
+
 // a resource with no stored content hash is reviewed against no content hash instead of an empty string
 test("a review keeps a null content hash null", () => {
 	const review = toFindingReviewFields({

@@ -144,6 +144,13 @@ export function createRegistryLookup({
 }
 
 /**
+ * Returns a registry's name for the middle of a sentence, such as the Go module proxy.
+ */
+export function toRegistryName(packageEcosystem: PackageEcosystem): string {
+	return REGISTRY_NAMES[packageEcosystem].registryName
+}
+
+/**
  * Explains a lookup that a private repository's read skipped because it would have sent a name with no public proof.
  */
 export function unconfirmedPackageReason(ecosystem: PackageEcosystem, packageLabel: string): string {

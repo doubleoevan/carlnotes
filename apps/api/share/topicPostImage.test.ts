@@ -25,7 +25,7 @@ const TOPIC_POST_ROW: TopicPostRow = {
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "public",
-		inspectionKind: null,
+		topicKind: "topic",
 		teamId: null,
 		name: "Coffee",
 		imageHash: "topichash",
@@ -38,6 +38,7 @@ const TOPIC_POST_ROW: TopicPostRow = {
 		image: null,
 	},
 	topicCounts: { viewerCount: 0, subscriberCount: 0 },
+	explainerTopicPostId: null,
 }
 
 // the Topic's preview, with its owner's byline and its image
@@ -49,7 +50,7 @@ const TOPIC_PREVIEW: TopicPreview = {
 	ownerUsername: "TopicOwner",
 	ownerAvatar: null,
 	keptCount: 4,
-	inspectionKind: null,
+	topicKind: "topic",
 	sourceCount: 2,
 	imageHash: "topichash",
 	description: "Carl reads about coffee.",

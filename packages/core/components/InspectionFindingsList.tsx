@@ -3,6 +3,8 @@ import {
 	type InspectionIssueType,
 	toFileName,
 	toGitHubRepositoryUrl,
+	toInspectionIssues,
+	toInspectionIssueTitle,
 } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionPackageChange,
@@ -12,6 +14,7 @@ import {
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType, ReactNode } from "react"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
@@ -24,8 +27,6 @@ import {
 	toInspectionFindingCountsLine,
 	toInspectionFindingMetadataTexts,
 	toInspectionFindingStatusFiltersLabel,
-	toInspectionFindingTitle,
-	toInspectionIssueHeading,
 } from "../lib/inspectionTopicPage"
 import type { InspectionFilterProps } from "./InspectionFilter"
 import {
@@ -115,7 +116,7 @@ export function InspectionFindingsList({
 	const selectedSort = findingsState.sort ?? "rank"
 
 	// the number of the page's first finding, counted across the pages
-	const issues = toIssueRows(findingsState)
+	const issues = toInspectionIssues(findingsState)
 	const firstRank = (pageNumber - 1) * findingsState.pageSize + 1
 
 	// check or uncheck a status filter the menu offers, which every choice is
@@ -181,7 +182,7 @@ export function InspectionFindingsList({
 			{/* the first page loading, a filter with no finding, or the findings */}
 			{isLoading && <Loading />}
 			{!isLoading && issues.length === 0 && !errorLine && <Text tone="muted" text={toEmptyFilterLine(filters)} />}
-			{issues.map(({ finding: inspectionFinding, packageChange }, index) => {
+			{issues.map(({ inspectionFinding, packageChange }, index) => {
 				// Keep evidence-only issues readable without offering a write against a made-up finding ID.
 				const key =
 					packageChange?.packageChangeActionId ??
@@ -230,8 +231,8 @@ export function InspectionFindingsList({
 						key={key}
 						rank={firstRank + index}
 						isFirst={index === 0}
-						title={packageChange.packageChangeSummary}
-						heading={toInspectionIssueHeading(inspectionKind)}
+						title={toInspectionIssueTitle({ packageChange })}
+						heading={toIssuePopupHeading(inspectionKind)}
 						isMuted={false}
 						isHighlighted={false}
 						metadata={metadata}
@@ -282,10 +283,10 @@ function InspectionFindingListRow({
 		<Row
 			rank={rank}
 			isFirst={isFirst}
-			title={packageChange?.packageChangeSummary ?? toInspectionFindingTitle(inspectionFinding)}
+			title={toInspectionIssueTitle({ inspectionFinding, packageChange })}
 			isMuted={!isActionableInspectionFinding(inspectionFinding)}
 			isHighlighted={isChapterPlaying}
-			heading={toInspectionIssueHeading(inspectionKind)}
+			heading={toIssuePopupHeading(inspectionKind)}
 			metadata={
 				<>
 					<infoElements.Metadata
@@ -311,6 +312,11 @@ function InspectionFindingListRow({
 			}
 		/>
 	)
+}
+
+// returns the heading of an issue's popup, which names the Inspection kind, such as "Performance issue"
+function toIssuePopupHeading(inspectionKind: FindingRowOptions["inspectionKind"]): string {
+	return toTopicKindDefinition({ topicKind: "inspection", inspectionKind }).findingLabels.popupHeading
 }
 
 // Both menus retain status selections. A report link starts with just the type the reader opened.
@@ -344,32 +350,6 @@ function toIssueFilters(
 			},
 		},
 	}
-}
-
-// Each package action gets its own row. Findings without current package evidence keep their original row.
-function toIssueRows(
-	findingsState: InspectionFindingsState,
-): { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] {
-	const { findings: inspectionFindings } = findingsState
-	const packageChanges = findingsState.inspectionPackageChanges ?? []
-	const issues: { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] = []
-	for (const inspectionFinding of inspectionFindings) {
-		const linked = packageChanges.filter((packageChange) => packageChange.inspectionFindingId === inspectionFinding.id)
-		if (linked.length) {
-			for (const packageChange of linked) {
-				issues.push({ finding: inspectionFinding, packageChange })
-			}
-		} else {
-			issues.push({ finding: inspectionFinding })
-		}
-	}
-	for (const packageChange of packageChanges) {
-		if (!packageChange.inspectionFindingId) {
-			issues.push({ packageChange })
-		}
-	}
-
-	return issues
 }
 
 // Older reports retain the release URL or the inspected repository's pinned manifest.

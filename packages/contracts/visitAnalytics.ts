@@ -1,11 +1,12 @@
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "./analyticsEvents"
-import type { Visibility } from "./enums"
+import { topicKinds, type Visibility } from "./enums"
 import type { PodcastEpisodeFormat } from "./podcast"
 import { publicHostname } from "./publicHostname"
 import { toReportedPath } from "./reportedPath"
 import type { SearchRow } from "./search"
 import { safeProperties } from "./telemetryPrivacy"
 import { toDiscussionTopicPostId } from "./topicPostDiscussions"
+import { transferPageReaders } from "./topicTransfers"
 import { TOPIC_WIDGET_REF } from "./topicWidgets"
 
 // the refs a page view reports, each naming where the link that opened the page came from
@@ -124,6 +125,8 @@ export type TopicVideoDialogSurface =
 	| "chapter"
 	// the play button over the film's poster in a topic's info
 	| "topic-info"
+	// the film button of a Skill in a Finding's popup
+	| "finding-info"
 	// the Video button on a podcast episode's search result, and the film button on a Topic's search result
 	| "search"
 	// the Video pill before a podcast episode's pill in a Topic's Brew diary or Inspection log
@@ -279,6 +282,7 @@ const visitActionFields = {
 	visit_inspection_detail_opened: {},
 	visit_inspection_estimate_shown: {},
 	visit_invite_opened: {},
+	visit_topic_transfer_viewed: { reader: transferPageReaders },
 	visit_navigation_failed: {},
 	visit_profile_section_selected: {},
 	visit_push_disabled: {},
@@ -300,7 +304,8 @@ const visitActionFields = {
 	visit_chat_action: { action: ["clear", "stop"] },
 	visit_consent_choice: { isAccepted: "flag" },
 	visit_editor_action: { action: ["done"] },
-	visit_skill_action: { action: ["create", "assign", "clear", "copy", "source", "folder", "filter", "retire"] },
+	visit_explainer_opened: { topicKind: topicKinds },
+	visit_skill_action: { action: ["make", "create", "assign", "clear", "copy", "source", "folder", "filter", "retire"] },
 	visit_email_link_opened: { kind: ["reset-password", "unsubscribe"] },
 	visit_episode_control: { action: ["playToggle"] },
 	visit_finding_action: { action: ["opened", "consumed", "rating", "bookmark"] },

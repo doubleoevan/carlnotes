@@ -17,7 +17,6 @@ import {
 } from "@carlnotes/contracts/profiles"
 import type { FeaturedOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import { type TopicPostCardsPage, topicPostCardsPage } from "@carlnotes/contracts/topicPosts"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { apiClient, fetchApi, readApiErrorMessage, readApiResponse, readPageResponse } from "./apiClient"
 
 // a user's public profile by id, read for the user audience unless the visitor audience is named, or null if there is
@@ -53,18 +52,18 @@ export async function fetchProfileTopicPostsPage(
 
 /**
  * Fetches one zero-based page of a person's topic cards as the user reads them, in the user audience unless the visitor
- * audience is named, of one topic kind if the read names one, rejecting a failed read.
+ * audience is named. Named topic kinds limit the page to those kinds. A failed read rejects.
  */
 export async function fetchProfileTopicCardsPage(
 	userId: string,
 	page: number,
-	{ audience, topicKind }: { audience?: ProfileAudience; topicKind?: TopicFeedKind } = {},
+	{ audience, topicFeedKindsQuery }: { audience?: ProfileAudience; topicFeedKindsQuery?: string } = {},
 ): Promise<ProfileTopicCardsPage> {
 	return readPageResponse(
 		profileTopicCardsPage,
 		apiClient().api.profiles[":userId"]["topic-cards"].$get({
 			param: { userId },
-			query: { page: String(page), audience, topicKind },
+			query: { page: String(page), audience, topicKind: topicFeedKindsQuery },
 		}),
 		"profile topic cards",
 	)

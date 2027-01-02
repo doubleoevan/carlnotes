@@ -14,21 +14,16 @@ import { primaryId, timestamps } from "./columns"
 import { topics } from "./topics"
 
 // Preserve the package identity and cleanup work when a Topic disappears.
-export const packageSkills = pgTable(
-	"package_skills",
-	{
-		// Encode the registry with skillPackageKey, retaining legacy npm identifiers.
-		name: text("name").primaryKey(),
-		slug: text("slug").notNull().unique(),
-		topicId: text("topic_id")
-			.unique()
-			.references(() => topics.id, { onDelete: "set null" }),
-		generation: integer("generation").notNull().default(1),
-		nextReleaseCheck: timestamp("next_release_check", { withTimezone: true }).defaultNow().notNull(),
-		...timestamps(),
-	},
-	(table) => [index("skill_release_due").on(table.nextReleaseCheck)],
-)
+export const packageSkills = pgTable("package_skills", {
+	// Encode the registry with skillPackageKey, retaining legacy npm identifiers.
+	name: text("name").primaryKey(),
+	slug: text("slug").notNull().unique(),
+	topicId: text("topic_id")
+		.unique()
+		.references(() => topics.id, { onDelete: "set null" }),
+	generation: integer("generation").notNull().default(1),
+	...timestamps(),
+})
 
 // Keep the last published revision while its successor awaits proof.
 export const skillEntries = pgTable(

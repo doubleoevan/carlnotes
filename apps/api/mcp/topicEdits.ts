@@ -8,6 +8,7 @@ import {
 	type ExistingTopicDraft,
 	toEditableTopicDraft,
 } from "@carlnotes/contracts/topicEdits"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { trackEvent } from "@carlnotes/server/analytics"
@@ -15,6 +16,7 @@ import type { AnalyticsProperties } from "../currentUser"
 import { addTopicToTeam, removeTopicFromTeam } from "../team/teams"
 import { toEmptyChatTurnToolCalls, toRejectionToast } from "../tool/chatTools"
 import { applyTopicEditSaves, type TopicEditSaveBinding, toTopicEditRejectionCall } from "../tool/topicEditSaves"
+import { toChangedSettingNames, toFixedSettingRejection } from "../topic/fixedTopicSettings"
 import { loadTopicPage } from "../topic/topics"
 import {
 	isTopicEditConfirmed,
@@ -91,15 +93,21 @@ export async function editTopic({
 		return { status: "forbidden" }
 	}
 
-	// a Security Topic never goes public, so an edit that asks for it saves nothing and asks for no confirmation
+	// an edit that changes a fixed setting, or that makes a Security Topic public, saves nothing and asks for no
+	// confirmation
 	const editableTopicFields = toEditableTopicFields(topicPage)
-	if (isSecurityVisibilityRefused(topicPage.inspectionKind, topicEdit.visibility)) {
+	const securityVisibilityRefusal = isSecurityVisibilityRefused(topicPage.inspectionKind, topicEdit.visibility)
+		? SECURITY_VISIBILITY_REFUSAL
+		: null
+	const topicEditRefusal =
+		toFixedSettingRejection(topicPage, toChangedSettingNames(topicEdit))?.refusalText ?? securityVisibilityRefusal
+	if (topicEditRefusal) {
 		return {
 			status: "saved",
 			...toEditTopicResultTopic(topicPage, toEditableTopicDraft(editableTopicFields)),
 			savedLines: [],
-			rejectedLines: [toRejectionToast("save the settings", SECURITY_VISIBILITY_REFUSAL)],
-			serverToolCallOutputs: [SECURITY_VISIBILITY_REFUSAL],
+			rejectedLines: [toRejectionToast("save the settings", topicEditRefusal)],
+			serverToolCallOutputs: [topicEditRefusal],
 		}
 	}
 
@@ -169,7 +177,7 @@ export function toEditableTopicFields(topicPage: TopicResponse): EditableTopicFi
 		team: topicPage.team,
 		tags: topicPage.tags,
 		frequency: inspectionRepository?.frequency ?? topicPage.frequency,
-		isInspection: !!topicPage.inspectionKind,
+		isInspection: isInspectionTopic(topicPage),
 		scheduledTime: topicPage.scheduledTime,
 		scheduledDayOfWeek: topicPage.scheduledDayOfWeek,
 		scheduledWeekOfMonth: inspectionRepository?.scheduledWeekOfMonth ?? topicPage.scheduledWeekOfMonth,

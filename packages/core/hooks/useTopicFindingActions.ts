@@ -200,6 +200,15 @@ async function sendFindingChange({ change, shouldThrowOnError }: SendFindingChan
 // the query roots of every cached read that holds a finding
 const FINDING_QUERY_ROOTS = ["topic-feed", "topic-page", "site-search", "podcast-episode-page"]
 
+/**
+ * Reloads every cached page that holds a Finding, after a write that the cache can't apply by itself.
+ */
+export function reloadFindings(queryClient: QueryClient): void {
+	for (const queryRoot of [...FINDING_QUERY_ROOTS, "news"]) {
+		void queryClient.invalidateQueries({ queryKey: [queryRoot] })
+	}
+}
+
 // News keys start with the profile. Their metadata names the reader whose marks the page holds.
 function readerNewsQueries(userId: string | null): QueryFilters {
 	return { queryKey: ["news"], predicate: (query) => query.meta?.userId === userId }

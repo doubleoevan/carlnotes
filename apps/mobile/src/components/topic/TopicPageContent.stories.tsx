@@ -1,4 +1,5 @@
 import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import { RELEASES_STORY_TOPIC } from "@carlnotes/core/lib/releasesTopicStories"
 import { SKILL_STORY_PAGE } from "@carlnotes/core/lib/skillTopicStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { View } from "react-native"
@@ -35,6 +36,12 @@ export const Default: Story = {}
 export const SkillPage: Story = {
 	args: { topic: SKILL_STORY_PAGE, findings: SKILL_STORY_PAGE.findings },
 	parameters: { webReference: "Topic/SkillTopicSection/SkillPage at 375px" },
+}
+
+// the Releases Topic's page, with the explainer link under its name, its Findings and its notes
+export const ReleasesTopicPage: Story = {
+	args: { topic: RELEASES_STORY_TOPIC, findings: RELEASES_STORY_TOPIC.findings },
+	parameters: { webReference: "Topic/SkillTopicSection/ReleasesTopicPage at 375px" },
 }
 
 // every section in the page's order: the film cards, the podcast player, the findings, the comment thread, the Topic

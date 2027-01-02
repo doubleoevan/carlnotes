@@ -91,6 +91,29 @@ export async function ledger(database: Handle): Promise<LedgerEntry[]> {
 	return result.rows
 }
 
+// The model no longer has these objects, but the previous release still reads them. A later migration drops them.
+const objectsAwaitingDrop = [
+	"column.resources.engagement",
+	"column.findings.viewer_count",
+	"column.package_skills.next_release_check",
+	"indexes.package_skills.skill_release_due",
+]
+
+/**
+ * Returns a report without the objects that a later migration drops. Throws an error if one is already gone.
+ */
+export function withoutObjectsAwaitingDrop(schemaReportObjects: SchemaReport): SchemaReport {
+	const keptSchemaObjects = { ...schemaReportObjects }
+	for (const objectKey of objectsAwaitingDrop) {
+		// Stop if the migration dropped the object, because its name no longer belongs in the list.
+		if (!(objectKey in keptSchemaObjects)) {
+			throw Error(`Remove ${objectKey} from the objects that wait for their drop`)
+		}
+		delete keptSchemaObjects[objectKey]
+	}
+	return keptSchemaObjects
+}
+
 // Compare Drizzle-owned objects. Keep migration-only functions, views, triggers and
 // validation flags in both the upgrade and live comparisons.
 export function modelObjects(report: SchemaReport): SchemaReport {

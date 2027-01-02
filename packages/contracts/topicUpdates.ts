@@ -1,11 +1,13 @@
 // Topic updates list a window's News Events in pages on Home, profiles and Teams.
 import { z } from "zod"
-import { inspectionKinds, reactionTypes, scheduleChangeKinds } from "./enums"
+import { inspectionKinds, reactionTypes, scheduleChangeKinds, topicKinds } from "./enums"
 import { findingSearchTopic, topicFinding } from "./findings"
 import { packageSkill } from "./packageSkills"
 import { podcastEpisode } from "./podcast"
 import { profileQuery } from "./profiles"
+import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
+import type { TopicKindFields } from "./topicKinds"
 
 // The Topic updates windows in picker order.
 export const topicUpdatesWindows = ["week", "day", "hour"] as const
@@ -79,6 +81,7 @@ const newsEvent = z.object({
 	// the Topic's inspection kind, null for a Topic that is no inspection
 	topicInspectionKind: z.enum(inspectionKinds).nullable().optional(),
 	topicPackageSkill: packageSkill.nullable().optional(),
+	topicKind: displayEnum(topicKinds).optional(),
 	// the image of the Podcast Episode or the published Topic Post the row is about, or of its Topic. null for a Topic
 	// with no image yet
 	image: topicImageUrls.nullable(),
@@ -108,6 +111,17 @@ const newsEvent = z.object({
 })
 
 export type NewsEvent = z.infer<typeof newsEvent>
+
+/**
+ * Returns the fields of a News Event that say its Topic's kind.
+ */
+export function toNewsEventTopicKindFields(newsEvent: NewsEvent): TopicKindFields {
+	return {
+		topicKind: newsEvent.topicKind,
+		inspectionKind: newsEvent.topicInspectionKind,
+		packageSkill: newsEvent.topicPackageSkill,
+	}
+}
 
 // one numbered page of a window's news: its rows, the Podcast Episodes those rows play, the window's row count, and
 // the window's cursor, which a read of another page passes back so every page reads the same rows

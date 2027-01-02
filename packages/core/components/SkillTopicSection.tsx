@@ -5,9 +5,13 @@ import { toSkillGuide } from "../lib/skillGuide"
 import { visitAction } from "../lib/visitActions"
 import type { ReadingCardProps } from "./ReadingCard"
 
+const SKILL_GUIDE_DESCRIPTION =
+	"Tested changes in this package, so your coding agent works from the version you have installed."
+
 export type SkillTopicSectionProps = { topic: Pick<TopicResponse, "packageSkill" | "publishedSkill"> }
 export type SkillTopicElements = {
 	Section: ComponentType<{ title: string; action: ReactNode; children: ReactNode }>
+	GuideDescription: ComponentType<{ children: string }>
 	Card: ComponentType<ReadingCardProps>
 	PackageHeading: ComponentType<{ packageName: string; href: string; onPress: () => void; children: string }>
 	CopyButton: ComponentType<{ installCommand: string; label: string; shortLabel: string; onPress: () => void }>
@@ -16,11 +20,12 @@ export type SkillTopicElements = {
 }
 
 /**
- * Keep the install command beside the Skill title and the public folder beside the package.
+ * Shows a Skill's guide, with the install command beside the title and the public folder beside the package name.
+ * A line above the guide says what the guide is for.
  */
 export function SkillTopicSection({
 	topic,
-	elements: { Section, Card, PackageHeading, CopyButton, Markdown, copyToClipboard },
+	elements: { Section, GuideDescription, Card, PackageHeading, CopyButton, Markdown, copyToClipboard },
 }: SkillTopicSectionProps & { elements: SkillTopicElements }) {
 	const { packageSkill, publishedSkill } = topic
 	const skillGuide = useMemo(
@@ -46,6 +51,7 @@ export function SkillTopicSection({
 				/>
 			}
 		>
+			<GuideDescription>{SKILL_GUIDE_DESCRIPTION}</GuideDescription>
 			<Card key={publishedSkill.folder}>
 				<PackageHeading
 					packageName={packageName}

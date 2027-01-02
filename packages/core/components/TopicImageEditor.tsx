@@ -22,6 +22,7 @@ import {
 	toTopicVideoImageUrls,
 	toUncheckedTopicImageUrls,
 } from "@carlnotes/contracts/topicImages"
+import type { TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { useTopicImageRender } from "../hooks/useTopicImageRender"
@@ -51,7 +52,7 @@ export type EditableImage = Pick<
 	| "imagePrompt"
 	| "imageRegenerationQuota"
 	| "isImageUnchecked"
-	| "inspectionKind"
+	| keyof TopicKindFields
 > & { kind: EditableImageKind }
 
 // the api calls that change each kind's image: a fresh render, and an upload that returns the image the block shows

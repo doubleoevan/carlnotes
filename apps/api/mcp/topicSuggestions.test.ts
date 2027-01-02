@@ -203,11 +203,14 @@ test("empty suggestions skip Finding reads and a character-limited page does not
 test("autocomplete uses literal editable names, five-result cursors and no content matching", async () => {
 	// watch the matcher and capture queries
 	const match = spyOn(matching, "matchPersonalSourcesTopics")
-	const queries = stubConnectionPool(() => Array.from({ length: 6 }, (_, index) => [String(index), `Agent ${index}`]))
+	const queries = stubConnectionPool(() =>
+		Array.from({ length: 6 }, (_, index) => [String(index), `Agent ${index}`, "skill"]),
+	)
 	// request autocomplete suggestions
 	const result = await suggestTopics("owner", { ...payload, autocomplete: true, query: "50%_", cursor: toCursor(5) })
 	expect(result).toMatchObject({ status: "suggested", nextCursor: toCursor(10), publicTopicsToFollow: [] })
 	expect(result.status === "suggested" && result.editableTopics).toHaveLength(5)
+	expect(result.status === "suggested" && result.editableTopics[0]).toMatchObject({ topicKind: "skill" })
 	expect(match).not.toHaveBeenCalled()
 	// locate the lookup query
 	const query = queries.find((query) => query.text.includes('from "topics"'))

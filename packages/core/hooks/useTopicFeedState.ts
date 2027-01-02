@@ -213,7 +213,7 @@ function toTopicFeedPageRequest(
 		return undefined
 	}
 	const pageIndexes = pages ?? mobileFeedPageIndexes
-	if (filters.tagFilters.length || filters.sort === "trending" || pageIndexes.topicKind) {
+	if (filters.tagFilters.length || filters.sort === "trending" || pageIndexes.topicFeedKindsQuery) {
 		return {
 			...pageIndexes,
 			tags: filters.tagFilters,

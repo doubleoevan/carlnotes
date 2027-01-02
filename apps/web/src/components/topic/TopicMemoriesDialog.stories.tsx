@@ -1,5 +1,5 @@
 import { fetchRepositoryTakeaways, fetchTopicMemories, rateTopicMemory } from "@carlnotes/client/topicMemoriesClient"
-import { BINDER_COPY, toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { BINDER_COPY, NOTEBOOK_COPY } from "@carlnotes/contracts/journalCopy"
 import {
 	TOPIC_MEMORY_STORY_CORRECTION,
 	TOPIC_MEMORY_STORY_TEXT,
@@ -26,7 +26,7 @@ type Story = StoryObj<typeof meta>
 
 export const SkillNotebook: Story = {
 	globals: PHONE_VIEWPORT_GLOBALS,
-	args: { entryCount: 0, topicMemoryCount: 0, copy: toScanHistoryCopy(true).journalCopy },
+	args: { entryCount: 0, topicMemoryCount: 0, copy: NOTEBOOK_COPY },
 	beforeEach: () => {
 		mocked(fetchTopicMemories).mockResolvedValue(toTopicMemoryStoryPage({ isEmpty: true }))
 	},

@@ -1,28 +1,28 @@
-// the site search's topic reader: the topics whose name contains the query, under the topic view rules in SQL, either
-// the inspection Topics or the rest
+// the site search's topic reader: topics of one kind whose name contains the query, under the topic view rules in SQL
+import type { TopicKind } from "@carlnotes/contracts/enums"
 import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import type { TopicSearchRow } from "@carlnotes/contracts/search"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { toDiscoverableRepositoryFilter } from "@carlnotes/db/contentFilters"
 import { packageSkills } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, isNotNull, isNull, like, type SQL, sql } from "drizzle-orm"
+import { and, eq, like, type SQL, sql } from "drizzle-orm"
 import { toContainsLikePattern } from "../likePattern"
 import { loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
-import { loadSubscribedTopicIds, toTopicViewFilter } from "./permissions"
+import { loadSubscribedTopicIds, toFindableTopicFilter, toTopicViewFilter } from "./permissions"
 
 // who is searching, whether they are an admin, the trimmed query, the most rows to read, the filter a topic's tags
-// must pass, and whether the search reads the inspection Topics or the rest
+// must pass, and the kind of Topic to read
 type SearchTopicsOptions = {
 	userId: string | null
 	isAdmin: boolean
 	query: string
 	limit: number
 	topicTagFilter?: SQL
-	isInspection: boolean
-	isSkill?: boolean
+	topicKind: TopicKind
 }
 
 /**
@@ -58,6 +58,7 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
 		topic: {
 			id: topicRow.id,
 			name: topicRow.name,
+			topicKind: topicRow.topicKind,
 			inspectionKind: topicRow.inspectionKind,
 			packageSkill: topicRow.packageSkill,
 			latestPodcastEpisode: latestPodcastEpisodeByTopicId.get(topicRow.id) ?? null,
@@ -72,30 +73,18 @@ export async function searchTopics(searchTopicsOptions: SearchTopicsOptions): Pr
  * Returns permitted Topics by title or qualified package, shorter names first.
  */
 // biome-ignore lint/nursery/useExplicitReturnType: drizzle's select builder type is generated, and naming it here would break on an upgrade
-export function toTopicSearchQuery({
-	userId,
-	isAdmin,
-	query,
-	limit,
-	topicTagFilter,
-	isSkill,
-	isInspection,
-}: SearchTopicsOptions) {
+export function toTopicSearchQuery({ userId, isAdmin, query, limit, topicTagFilter, topicKind }: SearchTopicsOptions) {
 	// Escape typed wildcards in title searches.
 	const titleMatch = like(sql`lower(${topics.name})`, toContainsLikePattern(query))
 	// Require the registry prefix for a package lookup and preserve case-sensitive module paths.
-	const isNameMatch = isSkill ? toSkillSearchFilter(query, titleMatch) : titleMatch
-	const isKindMatch = isInspection
-		? isNotNull(topics.inspectionKind)
-		: isSkill
-			? isNotNull(topics.packageSkill)
-			: and(isNull(topics.inspectionKind), isNull(topics.packageSkill))
+	const isNameMatch = topicKind === "skill" ? toSkillSearchFilter(query, titleMatch) : titleMatch
 
-	// an admin may open every topic, and everyone else the topics the view rules allow
+	// the topics that the view rules allow, and for an admin also every topic that isn't an Inspection
 	return db
 		.select({
 			id: topics.id,
 			name: topics.name,
+			topicKind: topics.topicKind,
 			inspectionKind: topics.inspectionKind,
 			packageSkill: topics.packageSkill,
 			ownerId: topics.ownerId,
@@ -109,10 +98,10 @@ export function toTopicSearchQuery({
 		.where(
 			and(
 				isNameMatch,
-				isKindMatch,
-				isAdmin ? undefined : toTopicViewFilter(userId),
+				eq(topics.topicKind, topicKind),
+				toFindableTopicFilter({ isAdmin, viewFilter: toTopicViewFilter(userId) }),
 				topicTagFilter,
-				isInspection ? toDiscoverableRepositoryFilter() : undefined,
+				isInspectionTopic({ topicKind }) ? toDiscoverableRepositoryFilter() : undefined,
 			),
 		)
 		.orderBy(sql`length(${topics.name})`, topics.id)

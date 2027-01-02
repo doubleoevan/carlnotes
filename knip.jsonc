@@ -121,8 +121,9 @@
 				"workflows/backfillTopicImages.ts",
 				"workflows/screenSource.ts",
 				"workflows/runInspection.ts",
-				// workflows/topicMemories.test.ts passes this interceptor file to its test worker by path
-				"workflows/failingTopicMemoryStartTestFixtures.ts",
+				// workflows/topicMemories.test.ts and runTopicScan.test.ts pass this interceptor file to their test workers by
+				// path
+				"workflows/failingChildStartTestFixtures.ts",
 				// workflows/runInspection.test.ts passes this workflows file, with its stub recording, to its test worker by path
 				"workflows/inspectionWorkflowTestFixtures.ts",
 				// workflows/recordInspectionPodcastEpisode.test.ts passes the inspection podcast episode's workflows file to its

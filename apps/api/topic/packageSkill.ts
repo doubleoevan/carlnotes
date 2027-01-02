@@ -5,22 +5,19 @@ import {
 	skillPackageKey,
 	toSkillSlug,
 } from "@carlnotes/contracts/packageSkills"
+import { isFixedTopicSetting } from "@carlnotes/contracts/topicKinds"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import type { DbTransaction } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
 import { packageSkills, skillPublications } from "@carlnotes/db/schema/packageSkills"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { PackageRegistryError } from "@carlnotes/pipeline/inspections/packageRegistryFetch"
+import { isUnknownPackageError } from "@carlnotes/pipeline/inspections/packageRegistryFetch"
 import { scheduleSkillGuide } from "@carlnotes/pipeline/packageSkills/refreshSkillGuides"
 import { readSkillPackage } from "@carlnotes/pipeline/packageSkills/skillPackageReleases"
 import { startSkillExtractions } from "@carlnotes/pipeline/packageSkills/startSkillExtractions"
 import { reportError } from "@carlnotes/server/monitoring"
 import { eq, sql } from "drizzle-orm"
-
-function isMissingPackage(error: unknown, registry: string) {
-	return error instanceof PackageRegistryError && (error.status === 404 || (registry === "go" && error.status === 410))
-}
 
 class SkillSaveError extends Error {
 	constructor(
@@ -45,7 +42,17 @@ export function skillSaveFailure(error: unknown): {
 	return { status: "skillRejected", code: error.code, message: error.message }
 }
 
+// the refusal of a package on a Topic that can't have one
+const TOPIC_CANNOT_HAVE_PACKAGE_REFUSAL = "Choose a public Topic that can have a package."
+
 type EditorSave = Pick<UpdateTopicPayload, "visibility" | "packageSkill" | "expectedSkillVersion">
+
+// whether a save may change the package: the Topic is public, stays public, and is of a kind that can have a package
+function canSavePackage(topic: typeof topics.$inferSelect, topicPayload: EditorSave): boolean {
+	return (
+		topic.visibility === "public" && topicPayload.visibility === "public" && !isFixedTopicSetting(topic, "packageSkill")
+	)
+}
 
 /**
  * Check role and visibility before contacting the registry.
@@ -62,8 +69,8 @@ export async function verifySkillSave(
 		throw new SkillSaveError("Only an admin can change Package.", 403)
 	}
 	// Require a separate public edit on conversion.
-	if (payload.visibility !== "public" || (topic && (topic.visibility !== "public" || topic.inspectionKind))) {
-		throw new SkillSaveError("Choose a public Topic that runs Scans.", 422)
+	if (topic ? !canSavePackage(topic, payload) : payload.visibility !== "public") {
+		throw new SkillSaveError(TOPIC_CANNOT_HAVE_PACKAGE_REFUSAL, 422)
 	}
 	// Allow a deliberate clear only on an existing public Topic.
 	if (!payload.packageSkill) {
@@ -80,7 +87,7 @@ export async function verifySkillSave(
 		await readSkillPackage(skillPackageKey(payload.packageSkill))
 	} catch (error) {
 		// Distinguish a missing package from an unavailable registry.
-		if (isMissingPackage(error, payload.packageSkill.registry)) {
+		if (isUnknownPackageError(error)) {
 			throw new SkillSaveError("That package is missing from this registry.", 422)
 		}
 		throw new SkillSaveError("Could not verify that package. Please try again.", 503)
@@ -125,8 +132,8 @@ export async function savePackageSkill(
 	}
 	// Lock the Topic and validate the actual stored audience.
 	const [topic] = await transaction.select().from(topics).where(eq(topics.id, topicId)).for("update")
-	if (!topic || topic.visibility !== "public" || topic.inspectionKind || payload.visibility !== "public") {
-		throw new SkillSaveError("Choose a public Topic that runs Scans.", 409)
+	if (!topic || !canSavePackage(topic, payload)) {
+		throw new SkillSaveError(TOPIC_CANNOT_HAVE_PACKAGE_REFUSAL, 409)
 	}
 	const packageKey = payload.packageSkill ? skillPackageKey(payload.packageSkill) : undefined
 	const previousPackageKey = topic.packageSkill ? skillPackageKey(topic.packageSkill) : undefined
@@ -156,6 +163,7 @@ export async function savePackageSkill(
 	await transaction
 		.update(topics)
 		.set({
+			topicKind: payload.packageSkill ? "skill" : "topic",
 			packageSkill: payload.packageSkill ? canonicalSkillPackage(payload.packageSkill) : null,
 			skillVersion: topic.skillVersion + 1,
 			skillContentChangedAt: new Date(),

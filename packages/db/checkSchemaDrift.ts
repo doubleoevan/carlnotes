@@ -12,6 +12,7 @@ import {
 	type SchemaReport,
 	schemaReport,
 	verifiedMigrationCount,
+	withoutObjectsAwaitingDrop,
 } from "./schemaReport"
 
 type Database = typeof import("./index").db
@@ -134,7 +135,7 @@ async function compare(fresh: Database): Promise<void> {
 		for (const statement of definitions) {
 			await model.execute(sql.raw(statement))
 		}
-		compareObjects("model", modelObjects(expected), modelObjects(await schemaReport(model)))
+		compareObjects("model", modelObjects(withoutObjectsAwaitingDrop(expected)), modelObjects(await schemaReport(model)))
 	})
 }
 

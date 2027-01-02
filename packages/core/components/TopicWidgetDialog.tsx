@@ -1,3 +1,4 @@
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import {
 	TOPIC_WIDGET_THEMES,
 	type TopicWidgetTheme,
@@ -9,7 +10,6 @@ import {
 	TOPIC_WIDGET_FORMATS,
 	type TopicWidgetFormat,
 	type TopicWidgetSubject,
-	toTopicWidgetDialogTitle,
 	toTopicWidgetFormats,
 } from "../lib/topicWidget"
 import { CopyFormatsDialog, type CopyFormatsDialogElements, FormatTabs } from "./CopyFormatsDialog"
@@ -43,7 +43,7 @@ export function TopicWidgetDialog({
 	return (
 		<CopyFormatsDialog
 			copyEvent="visit_topic_widget_copied"
-			title={toTopicWidgetDialogTitle(topic)}
+			title={toTopicKindDefinition(topic).widgetTitle}
 			description={`Put ${topic.name} on your site. Carl keeps it fresh after every brew.`}
 			formatLabel="Format"
 			formatNames={TOPIC_WIDGET_FORMATS}

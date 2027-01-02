@@ -44,7 +44,7 @@ export async function loadUserTopicSection({
 	const topicFilter = and(
 		sectionFilter,
 		toTopicTagFilter({ tags: topicFeedQuery?.tags ?? [], tagMatch: topicFeedQuery?.tagMatchMode ?? "any" }),
-		toTopicFeedKindFilter(topicFeedQuery?.topicKind),
+		toTopicFeedKindFilter(topicFeedQuery?.topicFeedKindsQuery),
 	)
 	const topicOrder = topicFeedQuery?.isTrending ? toTrendingOrder() : [desc(topics.createdAt)]
 
@@ -60,6 +60,7 @@ export async function loadUserTopicSection({
 				id: topics.id,
 				name: topics.name,
 				visibility: topics.visibility,
+				topicKind: topics.topicKind,
 				inspectionKind: topics.inspectionKind,
 			})
 			.from(topics)

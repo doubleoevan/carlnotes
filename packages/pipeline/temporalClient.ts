@@ -15,6 +15,7 @@ import {
 	toPodcastEpisodeWorkflowId,
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import { withTimeLimit } from "@carlnotes/contracts/time"
+import { TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
 import {
 	Client,
 	Connection,
@@ -40,8 +41,7 @@ const SOURCE_WORKFLOW = "screenSourceWorkflow"
 // a Topic Post Discussion records on the podcast recordings' queue, which the worker's recording slots limit
 const TOPIC_POST_DISCUSSION_WORKFLOW = "recordTopicPostDiscussionWorkflow"
 
-// the topic post workflows' queue and names
-export const TOPIC_POST_TASK_QUEUE = "topic-posts"
+// the topic post workflows' names
 const TOPIC_POST_PUBLISH_WORKFLOW = "publishTopicPostWorkflow"
 const TOPIC_POST_SUMMARY_WORKFLOW = "summarizeTopicPostWorkflow"
 

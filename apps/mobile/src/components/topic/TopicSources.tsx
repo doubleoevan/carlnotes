@@ -1,5 +1,4 @@
-import type { TopicDetails } from "@carlnotes/contracts/topics"
-import { type TopicSourceRow, toTopicSourceRows } from "@carlnotes/core/lib/topicSources"
+import { type TopicSourceRow, type TopicWithSources, toTopicSourceRows } from "@carlnotes/core/lib/topicSources"
 import { AudioLines, Diamond, Globe, Link, Plug, Puzzle, Rss } from "lucide-react-native"
 import { Text, View } from "react-native"
 import { Path } from "react-native-svg"
@@ -24,11 +23,11 @@ const SOURCE_BRANDS = { reddit: siReddit, youtube: siYoutube, x: siX, bluesky: s
 /**
  * Lists the default and custom Sources with the web's summaries and processing states.
  */
-export function TopicSources({ sources }: { sources: TopicDetails["sources"] }) {
+export function TopicSources({ topic }: { topic: TopicWithSources }) {
 	return (
 		<View className="gap-1">
-			{toTopicSourceRows(sources).map((source) => (
-				<TopicSource key={source.id} {...source} />
+			{toTopicSourceRows(topic).map((topicSourceRow) => (
+				<TopicSource key={topicSourceRow.id} {...topicSourceRow} />
 			))}
 		</View>
 	)

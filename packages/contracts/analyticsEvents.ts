@@ -32,6 +32,7 @@ export type VisitAnalyticsEvent =
 	| "visit_chat_opened"
 	| "visit_consent_choice"
 	| "visit_editor_action"
+	| "visit_explainer_opened"
 	| "visit_skill_action"
 	| "visit_email_link_opened"
 
@@ -98,6 +99,7 @@ export type VisitAnalyticsEvent =
 
 	// distinguish topic navigation from widget actions and external links
 	| "visit_topic_section_selected"
+	| "visit_topic_transfer_viewed"
 	| "visit_topic_widget_copied"
 	| "visit_topic_widget_link_clicked"
 	| "visit_topic_widget_subscribe_clicked"

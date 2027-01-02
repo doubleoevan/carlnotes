@@ -1,6 +1,7 @@
 // the response that serves one file of a topic's, a podcast episode's, a Topic Post's, or a film's image, gated by the
 // topic's visibility, and the check that lets an unchecked image's files go to its uploader alone
 
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { attachmentStream, openStoredImage } from "@carlnotes/db/store"
 import { loadUncheckedImageForUploader, type UncheckedImageSubject } from "@carlnotes/db/uncheckedImages"
 import { toTopicImageCacheTag } from "@carlnotes/server/edgePurge"
@@ -74,7 +75,7 @@ export async function serveImageFile(
 	// view's, and never to the edge
 	const isPublic = checkedReadAccess ? checkedReadAccess === "public" : topic.visibility === "public"
 	// A signed path or upload check cannot outlive access to an inspection.
-	const requiresLiveAccess = topic.inspectionKind && !isPublic
+	const requiresLiveAccess = isInspectionTopic(topic) && !isPublic
 	if (
 		requiresLiveAccess
 			? !(await isAllowed(currentUser(context), "topic:view", topic))

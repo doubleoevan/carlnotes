@@ -2,11 +2,11 @@ import { fetchSeasonPodcastEpisodes } from "@carlnotes/client/podcastEpisodeClie
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useContext, useRef, useState } from "react"
 import { toTopicLoadedPodcastEpisode } from "../hooks/useShownPodcastEpisode"
 import { toSectionCountLabel } from "../lib/labels"
-import { toTopicPodcastName } from "../lib/podcastEpisodeCopy"
 import { toTabClassName } from "../lib/tabClasses"
 import { PodcastEpisodeRemovalContext } from "./PodcastEpisodeRemovalProvider"
 import type { PodcastEpisodeRowProps } from "./PodcastEpisodeRow"
@@ -101,7 +101,10 @@ export function PodcastEpisodesCard({
 		return null
 	}
 	return (
-		<Section title={`${toTopicPodcastName(topic)} episodes`} countLabel={toSectionCountLabel(episodeCount, "episode")}>
+		<Section
+			title={`${toTopicKindDefinition(topic).podcastName} episodes`}
+			countLabel={toSectionCountLabel(episodeCount, "episode")}
+		>
 			<Card>
 				<Tabs>
 					{seasons.map((season) => (

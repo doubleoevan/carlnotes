@@ -1,24 +1,5 @@
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { SCAN_RUNNING_LABEL, STOP_SCAN_LABEL } from "./labels"
-
-// Keep the action and its status together for each kind of Scan.
-const TOPIC_SCAN_ACTION = {
-	label: "Brew",
-	runningLabel: SCAN_RUNNING_LABEL,
-	stopLabel: STOP_SCAN_LABEL,
-	tooltip: "Scan this topic for new findings",
-} as const
-const SKILL_SCAN_ACTION = {
-	label: "Update",
-	runningLabel: "Carl is updating…",
-	stopLabel: "Stop this update",
-	tooltip: "Check this Skill for new discoveries",
-} as const
-
-/** Use the package assignment even before the first Skill entry is published. */
-export function toTopicScanAction(isSkillTopic: boolean): typeof TOPIC_SCAN_ACTION | typeof SKILL_SCAN_ACTION {
-	return isSkillTopic ? SKILL_SCAN_ACTION : TOPIC_SCAN_ACTION
-}
 
 // what the action bar's layout depends on
 export type TopicActionContext = {
@@ -96,6 +77,13 @@ export function isAddTopicToTeamShown(
 	isSignedIn: boolean,
 ): boolean {
 	return isSignedIn && !(topic.visibility === "private" && !topic.isTopicOwner)
+}
+
+/**
+ * Returns true if the topic page shows Transfer inspection, which only an admin who owns the Inspection sees.
+ */
+export function isTopicTransferShown({ topic, isAdminUser }: { topic: TopicResponse; isAdminUser: boolean }): boolean {
+	return isAdminUser && topic.isTopicOwner && toTopicKindDefinition(topic).isTopicTransferable
 }
 
 /**

@@ -10,6 +10,7 @@ import {
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { z } from "zod"
 import { type BuiltUpdates, buildUpdates } from "../topic/updates"
+import { type McpUpdatesFinding, toFindingSkillText, toMcpUpdatesFinding } from "./findingResults"
 import { loadUpdatesMcpViewData, toMcpViewMeta } from "./mcpViewData"
 import { CONNECT_ACCOUNT_TEXT, toToolTopicId } from "./results"
 import { toMcpAnalyticsProperties } from "./toolCaller"
@@ -71,21 +72,28 @@ export function registerUpdatesTool({ mcpServer, toolCaller, routeTopicId }: Reg
 	)
 }
 
+// the list as the model reads it
+type McpUpdates = Omit<Updates, "findings"> & { findings: McpUpdatesFinding[] }
+
 /**
  * Returns the list the model reads, with everything a page or a model wrote fenced as data. The rows' Topics and podcast
  * episodes go to the MCP view alone.
  */
-export function toFencedUpdates({ recap, findings, moreCount, morePath }: BuiltUpdates): Updates {
+export function toFencedUpdates({ recap, findings, moreCount, morePath }: BuiltUpdates): McpUpdates {
 	const toFencedText = toUntrustedFence()
 	return {
 		recap: recap && toFencedText(recap),
-		findings: findings.map((finding) => ({
-			...finding,
-			title: finding.title && toFencedText(finding.title),
-			url: toFencedText(finding.url),
-			source: finding.source && toFencedText(finding.source),
-			topicName: toFencedText(finding.topicName),
-			relevanceExplanation: toFencedText(finding.relevanceExplanation),
+		findings: findings.map(toMcpUpdatesFinding).map((mcpUpdatesFinding) => ({
+			...mcpUpdatesFinding,
+			title: mcpUpdatesFinding.title && toFencedText(mcpUpdatesFinding.title),
+			url: toFencedText(mcpUpdatesFinding.url),
+			source: mcpUpdatesFinding.source && toFencedText(mcpUpdatesFinding.source),
+			topicName: toFencedText(mcpUpdatesFinding.topicName),
+			relevanceExplanation: toFencedText(mcpUpdatesFinding.relevanceExplanation),
+			skill: mcpUpdatesFinding.skill && {
+				...mcpUpdatesFinding.skill,
+				title: toFencedText(mcpUpdatesFinding.skill.title),
+			},
 		})),
 		moreCount,
 		morePath,
@@ -93,24 +101,29 @@ export function toFencedUpdates({ recap, findings, moreCount, morePath }: BuiltU
 }
 
 /**
- * Returns the whole list as text: the recap, each finding's title, topic, link, and explanation, and the more link.
+ * Returns the whole list as text: the recap, each finding's title, topic, link, explanation, and Skill, and the more
+ * link.
  */
-export function toUpdatesText(updates: Updates): string {
-	if (updates.findings.length === 0) {
+export function toUpdatesText(mcpUpdates: McpUpdates): string {
+	if (mcpUpdates.findings.length === 0) {
 		return EMPTY_UPDATES_TEXT
 	}
 
 	// one block for each finding, in ranked order
-	const findingBlocks = updates.findings.map((finding, index) =>
+	const findingBlocks = mcpUpdates.findings.map((mcpUpdatesFinding, index) =>
 		[
-			`${index + 1}. ${finding.title ?? finding.url}`,
-			`Topic: ${finding.topicName}`,
-			`Link: ${finding.url}`,
-			finding.relevanceExplanation,
-		].join("\n"),
+			`${index + 1}. ${mcpUpdatesFinding.title ?? mcpUpdatesFinding.url}`,
+			`Topic: ${mcpUpdatesFinding.topicName}`,
+			`Link: ${mcpUpdatesFinding.url}`,
+			mcpUpdatesFinding.relevanceExplanation,
+			mcpUpdatesFinding.skill && toFindingSkillText(mcpUpdatesFinding.skill),
+		]
+			.filter(Boolean)
+			.join("\n"),
 	)
 
 	// the recap and the more link appear only if the list has them
-	const moreLine = updates.moreCount > 0 ? `And ${updates.moreCount} more: ${SITE_URL}${updates.morePath}` : null
-	return [updates.recap, ...findingBlocks, moreLine].filter(Boolean).join("\n\n")
+	const moreLine =
+		mcpUpdates.moreCount > 0 ? `And ${mcpUpdates.moreCount} more: ${SITE_URL}${mcpUpdates.morePath}` : null
+	return [mcpUpdates.recap, ...findingBlocks, moreLine].filter(Boolean).join("\n\n")
 }

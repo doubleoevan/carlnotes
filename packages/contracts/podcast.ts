@@ -2,11 +2,10 @@
 import { z } from "zod"
 import { ratings, visibilities } from "./enums"
 import { inspectionFindingStatuses } from "./inspectionFindings"
-import { inspectionKindDisplay } from "./inspections"
-import { packageSkill } from "./packageSkills"
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "./payloads"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
+import { topicKindFields } from "./topicKindFields"
 
 // the two music boundaries on the episode clock, each null when that theme was absent
 const podcastEpisodeMusicBounds = z.object({
@@ -50,8 +49,7 @@ export type TopicVideo = z.infer<typeof topicVideo>
 // a published podcast episode as a table row, its play button, and its tooltip show it: its page, title, and
 // description, its season, number, length, and publish time, and how many chapters it has
 export const podcastEpisodeSummary = z.object({
-	inspectionKind: inspectionKindDisplay.nullable().optional(),
-	packageSkill: packageSkill.nullable().optional(),
+	...topicKindFields,
 	// Released builds may omit the counted playback paths.
 	audioUrl: z.string().nullable().optional(),
 	video: topicVideo.nullable().optional(),

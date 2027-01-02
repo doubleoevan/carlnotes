@@ -1,8 +1,8 @@
 import { type FindingSearchRow, type SearchRow, toSearchResultKind } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
-import { toTopicKindLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import type { LucideIcon } from "lucide-react"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
 import { UserAvatar } from "@/components/branding/UserAvatar"
@@ -48,7 +48,7 @@ function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 					searchRow={searchRow}
 					image={searchRow.topic.image}
 					Icon={SEARCH_RESULT_KIND_ICON[toSearchResultKind(searchRow)]}
-					label={toTopicKindLabel(searchRow.topic.inspectionKind, searchRow.topic.packageSkill)}
+					label={toTopicKindDefinition(searchRow.topic).topicKindLabel}
 				/>
 			)
 		case "team":
@@ -79,7 +79,7 @@ function SearchRowImage({
 }) {
 	return image ? (
 		<TopicImageLink
-			packageSkill={searchRow.topic.packageSkill}
+			topic={searchRow.topic}
 			image={image}
 			size="thumbnail"
 			name={searchRow.name}
@@ -97,8 +97,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 		case "topic":
 			return (
 				<TopicSearchResultDetails
-					packageSkill={searchRow.topic.packageSkill}
-					inspectionKind={searchRow.topic.inspectionKind}
+					topic={searchRow.topic}
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}
 					latestPodcastEpisode={searchRow.topic.latestPodcastEpisode}

@@ -10,6 +10,8 @@ export type StubRepository = {
 	filesByTag?: Record<string, Record<string, string>>
 	// the commit of each release tag. a release can name a tag that the repository no longer has
 	commitByReleaseTag?: Record<string, string>
+	// the owner and name after a move, such as acme/teapot. GitHub still finds the repository by the old name
+	currentRepositoryName?: string
 }
 
 type StubPackageRegistry = {
@@ -18,6 +20,10 @@ type StubPackageRegistry = {
 	// what the registry returns for a path below its host
 	toRegistryResponse: (requestPath: string) => Response
 	repositories?: Record<string, StubRepository>
+	// what GitHub's GraphQL api returns for a query
+	toGraphqlQueryResponse?: (query: string, variables: Record<string, unknown>) => Response
+	// the responses of public web pages on other hosts, by url
+	publicPagesByUrl?: Record<string, () => Response | Promise<Response>>
 	// the response of a request that fails, by the request's url and how many times that url was requested
 	toFailureResponse?: (url: string, requestCount: number) => Response | undefined
 }
@@ -26,6 +32,8 @@ export type PackageRegistryStub = {
 	// each request's url, and the headers that the code set on it
 	requestedUrls: string[]
 	requestHeaders: Headers[]
+	// each query to GitHub's GraphQL api
+	sentGraphqlQueries: { query: string; variables: Record<string, unknown> }[]
 	restoreFetch: () => void
 }
 
@@ -36,6 +44,8 @@ export function stubPackageRegistry({
 	registryHost,
 	toRegistryResponse,
 	repositories = {},
+	toGraphqlQueryResponse,
+	publicPagesByUrl = {},
 	toFailureResponse,
 }: StubPackageRegistry): PackageRegistryStub {
 	// the GitHub reader sends nothing without a token
@@ -45,6 +55,7 @@ export function stubPackageRegistry({
 	// record every request before its response
 	const requestedUrls: string[] = []
 	const requestHeaders: Headers[] = []
+	const sentGraphqlQueries: PackageRegistryStub["sentGraphqlQueries"] = []
 	const fetchSpy = spyOn(publicFetch, "fetchPublicUrl").mockImplementation(async (url, requestInit) => {
 		const requestUrl = new URL(url)
 		requestedUrls.push(requestUrl.href)
@@ -57,6 +68,19 @@ export function stubPackageRegistry({
 			return failureResponse
 		}
 
+		// record a GraphQL query, and return what the test described
+		if (toGraphqlQueryResponse && requestUrl.href === "https://api.github.com/graphql") {
+			const { query, variables } = JSON.parse(String(requestInit?.body))
+			sentGraphqlQueries.push({ query, variables })
+			return toGraphqlQueryResponse(query, variables)
+		}
+
+		// return the public web page that the test described
+		const toPageResponse = publicPagesByUrl[requestUrl.href]
+		if (toPageResponse) {
+			return toPageResponse()
+		}
+
 		// each host returns what the test described
 		return [registryHost].flat().includes(requestUrl.host)
 			? toRegistryResponse(requestUrl.pathname.slice(1))
@@ -65,6 +89,7 @@ export function stubPackageRegistry({
 	return {
 		requestedUrls,
 		requestHeaders,
+		sentGraphqlQueries,
 		restoreFetch: () => {
 			fetchSpy.mockRestore()
 			restoreEnvSettings()
@@ -104,6 +129,12 @@ function toGitHubResponse(stubRepositories: Record<string, StubRepository>, requ
 			})),
 		)
 	}
+
+	// return a tag for each release
+	if (repositoryResource === "tags") {
+		const releaseTagNames = (stubRepository.releases ?? []).map(({ tagName }) => tagName)
+		return Response.json(releaseTagNames.map((name) => ({ name, commit: { sha: toTagCommitSha(name) } })))
+	}
 	return toRepositoryFileResponse(stubRepository, repositoryResource, requestUrl.searchParams.get("ref"))
 }
 
@@ -136,4 +167,27 @@ function toRepositoryFileResponse(
 
 function toTagCommitSha(tagName: string): string {
 	return new Bun.CryptoHasher("sha1").update(tagName).digest("hex")
+}
+
+/**
+ * Stubs npm with one package, named pages. The newer version of the package only corrects the readme.
+ */
+export function stubNpmPagesPackage({
+	toFailureResponse,
+}: Pick<StubPackageRegistry, "toFailureResponse"> = {}): PackageRegistryStub {
+	const publishedAt = "2026-12-01T00:00:00Z"
+	return stubPackageRegistry({
+		registryHost: "registry.npmjs.org",
+		toRegistryResponse: () =>
+			Response.json({
+				"dist-tags": { latest: "1.2.0" },
+				time: { "1.0.0": publishedAt, "1.2.0": publishedAt },
+				versions: { "1.0.0": {}, "1.2.0": {} },
+				repository: { url: "git+https://github.com/example/pages.git" },
+			}),
+		repositories: {
+			"example/pages": { releases: [{ tagName: "pages@1.2.0", publishedAt, body: "Correct the readme" }] },
+		},
+		toFailureResponse,
+	})
 }

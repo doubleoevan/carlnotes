@@ -12,6 +12,7 @@ import * as latestPodcastEpisodes from "../podcast/latestPodcastEpisodes"
 import * as accessibleFindings from "../topic/accessibleFindings"
 import * as findingPermissions from "../topic/findingPermissions"
 import * as permissions from "../topic/permissions"
+import * as findingResults from "./findingResults"
 import { toMcpViewPodcastEpisode } from "./mcpViewData"
 import * as results from "./results"
 import * as searchResults from "./searchResults"
@@ -77,7 +78,7 @@ function stubMcpViewReads(): void {
 			new Map(userId === SENDER_USER_ID ? findingIds.map((findingId) => [findingId, PRIVATE_CANARY]) : []),
 	)
 	spyOn(results, "loadVisibleTopic").mockResolvedValue(TOPIC as never)
-	spyOn(results, "readTopicFeed").mockResolvedValue({
+	spyOn(findingResults, "readTopicFeed").mockResolvedValue({
 		mcpPage: { items: [{ findingId: TOPIC_FINDING.findingId }], nextCursor: null },
 		topic: TOPIC,
 		topicFindings: [TOPIC_FINDING],

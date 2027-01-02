@@ -7,6 +7,7 @@ import { KEEP_ONE_SOURCE_MESSAGE } from "@carlnotes/contracts/sources"
 import { TERMS_OUTDATED_LINE } from "@carlnotes/contracts/terms"
 import type { AddTopicSourcePayload, ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { AnalyticsProperties } from "../currentUser"
+import { toChangedSettingNames } from "../topic/fixedTopicSettings"
 import { INSPECTION_VISIBILITY_REFUSALS, isInspectionVisibilityRejection } from "../topic/inspectionTopicEdits"
 import type { PromptVersionOrigin } from "../topic/promptVersions"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
@@ -29,7 +30,7 @@ import {
 	type RemoveTopicSourceResult,
 	removeTopicSource,
 } from "./topicSourceTools"
-import { type UpdateTopicFieldsResult, updateTopicFields, updateTopicPrompt } from "./topicTools"
+import { loadEditableTopic, type UpdateTopicFieldsResult, updateTopicFields, updateTopicPrompt } from "./topicTools"
 
 // the user and topic a save acts on, the adapter it saves from, the turn's tool calls the save is listed in, and the
 // request's analytics properties
@@ -46,13 +47,28 @@ export type TopicEditSaveBinding = {
 }
 
 /**
- * Applies a topic edit's saves in order and returns each as a call of its tool. An edit whose topic would fail the
- * editor's Terms or moderation check saves nothing and returns the rejection as its one call.
+ * Applies a topic edit's saves in order and returns each as a call of its tool. An edit saves nothing if it changes a
+ * fixed setting, or if its topic would fail the editor's Terms or moderation check. The rejection is then the one call.
  */
 export async function applyTopicEdit(
 	topicEditSaveBinding: TopicEditSaveBinding,
 	topicEdit: ProposeTopicEditPayload,
 ): Promise<ChatToolCall[]> {
+	// refuse the whole edit if it names a fixed setting. each save checks whether the user may edit the topic
+	const { userId, topicId } = topicEditSaveBinding
+	const editableTopic = await loadEditableTopic(userId, topicId, toChangedSettingNames(topicEdit))
+	if (editableTopic.status === "fixedSetting") {
+		return [
+			toUnsavedTopicEditCall({
+				topicEditSaveBinding,
+				topicEdit,
+				rejectedAction: "save the settings",
+				rejectionReason: editableTopic.refusalText,
+			}),
+		]
+	}
+
+	// run the editor's check, then the saves
 	const topicEditRejectionCall = await toTopicEditRejectionCall(topicEditSaveBinding, topicEdit)
 	return topicEditRejectionCall ? [topicEditRejectionCall] : applyTopicEditSaves(topicEditSaveBinding, topicEdit)
 }
@@ -80,9 +96,29 @@ export async function toTopicEditRejectionCall(
 		topicEditRejection.status === "objectionable"
 			? toModerationRejectionMessage(topicEditRejection.category)
 			: TERMS_OUTDATED_LINE
-	topicEditSaveBinding.toolCalls.topicSaveRejections.push(
-		toRejectionToast("save the name, prompt, and tags", rejectionReason),
-	)
+	return toUnsavedTopicEditCall({
+		topicEditSaveBinding,
+		topicEdit,
+		rejectedAction: "save the name, prompt, and tags",
+		rejectionReason,
+	})
+}
+
+type ToUnsavedTopicEditCallOptions = {
+	topicEditSaveBinding: TopicEditSaveBinding
+	topicEdit: ProposeTopicEditPayload
+	rejectedAction: string
+	rejectionReason: string
+}
+
+// list the rejection of an edit that saved nothing for the toast, and return the edit as a call with the reason
+function toUnsavedTopicEditCall({
+	topicEditSaveBinding,
+	topicEdit,
+	rejectedAction,
+	rejectionReason,
+}: ToUnsavedTopicEditCallOptions): ChatToolCall {
+	topicEditSaveBinding.toolCalls.topicSaveRejections.push(toRejectionToast(rejectedAction, rejectionReason))
 	return { toolName: "updateTopicFields", input: topicEdit, output: `${rejectionReason} Nothing was saved.` }
 }
 
@@ -164,10 +200,8 @@ async function saveTopicPromptEdit(
 		analyticsProperties,
 	})
 	if (updateTopicPromptResult.status !== "saved") {
-		toolCalls.topicSaveRejections.push(
-			toRejectionToast("save the prompt", toGateReason(updateTopicPromptResult.status)),
-		)
-		return toRejectionText(updateTopicPromptResult.status)
+		toolCalls.topicSaveRejections.push(toRejectionToast("save the prompt", toGateReason(updateTopicPromptResult)))
+		return toRejectionText(updateTopicPromptResult)
 	}
 	// list the save for the toast
 	toolCalls.topicSaves.push("Carl saved the new prompt.")
@@ -258,7 +292,7 @@ async function saveRemovedTopicSource(
 
 	// list the rejection, or the removal unless the row was already gone, for the toast
 	if (removeTopicSourceResult.status !== "saved") {
-		toolCalls.topicSaveRejections.push(toRemoveTopicSourceToast(removeTopicSourceResult.status))
+		toolCalls.topicSaveRejections.push(toRemoveTopicSourceToast(removeTopicSourceResult))
 	} else if (removeTopicSourceResult.topicSourceLabel) {
 		toolCalls.topicSaves.push(`Carl removed ${removeTopicSourceResult.topicSourceLabel}.`)
 	}
@@ -281,17 +315,19 @@ function toUpdateTopicFieldsReason(
 	// give the reason for the plan's daily limit or the gate's rejection
 	return updateTopicFieldsResult.status === "dailyFrequency"
 		? CREATE_REJECTION_LINES.dailyFrequency
-		: toGateReason(updateTopicFieldsResult.status)
+		: toGateReason(updateTopicFieldsResult)
 }
 
 // the toast for a removal that did not save: web search, the last source, or what stopped the removal
-function toRemoveTopicSourceToast(status: Exclude<RemoveTopicSourceResult["status"], "saved">): string {
-	if (status === "webSearch") {
+function toRemoveTopicSourceToast(
+	removeTopicSourceResult: Exclude<RemoveTopicSourceResult, { status: "saved" }>,
+): string {
+	if (removeTopicSourceResult.status === "webSearch") {
 		return "Carl couldn't remove web search."
 	}
 	return toRejectionToast(
 		"remove that source",
-		status === "lastSource" ? KEEP_ONE_SOURCE_MESSAGE : toGateReason(status),
+		removeTopicSourceResult.status === "lastSource" ? KEEP_ONE_SOURCE_MESSAGE : toGateReason(removeTopicSourceResult),
 	)
 }
 
@@ -312,6 +348,6 @@ function toAddTopicSourceToast(addTopicSourceResult: Exclude<AddTopicSourceResul
 		case "youtubeSourceUnresolved":
 			return toRejectionToast("add that source", toYoutubeSourceRejectionMessage(addTopicSourceResult))
 		default:
-			return toRejectionToast("add that source", toGateReason(addTopicSourceResult.status))
+			return toRejectionToast("add that source", toGateReason(addTopicSourceResult))
 	}
 }

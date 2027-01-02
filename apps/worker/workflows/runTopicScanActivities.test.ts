@@ -14,6 +14,8 @@ import * as meanVectors from "@carlnotes/pipeline/meanVectors"
 import * as review from "@carlnotes/pipeline/review/index"
 import { emptyReviewSummary } from "@carlnotes/pipeline/review/track"
 import { REVIEW_ATTEMPTS, REVIEW_MODEL_CALL_WAIT_DEADLINE_MS } from "@carlnotes/pipeline/stageTimeouts"
+import * as explainerTopicPost from "@carlnotes/pipeline/topicPosts/explainerTopicPost"
+import * as monitoring from "@carlnotes/server/monitoring"
 import { ApplicationFailure } from "@temporalio/activity"
 import { MockActivityEnvironment } from "@temporalio/testing"
 import { DefaultLogger } from "@temporalio/worker"
@@ -130,6 +132,22 @@ test("the ingest stage passes on each Source's outcome as only the four fields t
 	expect(ingestStageResult.resources).toEqual([
 		{ url: "https://a.test/page", isFromCustomSource: true, sourceId: "source-a" },
 	])
+})
+
+test("the ingest stage returns whether the explainer Topic Post is due, and false after a failed read", async () => {
+	const scanRow = toTableRow(scans, { id: "scan-1", ownerId: "owner-1", status: "running" })
+	stubConnectionPool(({ text }) => (text.includes('from "scans"') ? [scanRow] : []))
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-owner")
+	spyOn(ingest, "ingestFromTopicSources").mockResolvedValue({ sourceOutcomes: [], summary: ingest.toScanSummary([]) })
+	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
+
+	// expect what the read returns, and false if the read fails
+	const isExplainerTopicPostDueSpy = spyOn(explainerTopicPost, "isExplainerTopicPostDue").mockResolvedValue(true)
+	expect((await ingestForScan("scan-1", "topic-1")).isExplainerTopicPostDue).toBe(true)
+	isExplainerTopicPostDueSpy.mockRejectedValue(new Error("the database is down"))
+	expect((await ingestForScan("scan-1", "topic-1")).isExplainerTopicPostDue).toBe(false)
+	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
 })
 
 test("each review attempt gets a fresh model call wait deadline", () => {

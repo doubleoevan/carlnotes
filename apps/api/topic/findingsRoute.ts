@@ -6,11 +6,14 @@ import {
 	findingFeedbackPayload,
 	findingRatingPayload,
 } from "@carlnotes/contracts/payloads"
+import { makeSkillPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
 import { findings, resources } from "@carlnotes/db/schema/scans"
+import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
+import { toAllowedUserId } from "../authorization"
 import { loadOrFetchLinkPreview } from "../chat/linkPreviews"
 import {
 	countFindingDailyView,
@@ -20,7 +23,7 @@ import {
 	toRequestSender,
 } from "../counts/viewerCounts"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
-import { linkPreviewRateLimiter } from "../rateLimit"
+import { linkPreviewRateLimiter, toolCallerRateLimiter } from "../rateLimit"
 import { isSameOriginRequest } from "../sameOrigin"
 import {
 	countVisitorFindingView,
@@ -32,9 +35,11 @@ import {
 	setRating,
 } from "./findingFeedback"
 import { isTopicFindingVisible } from "./findingPermissions"
+import { makeSkill } from "./makeSkill"
+import { toCreateTopicResponse } from "./topicSaveResponses"
 
-// the per-finding routes. rating, consume, bookmark, and record a view need a signed-in user.
-// the link preview card the topic finding popup shows is for anyone who can see the finding
+// the per-finding routes. rating, consume, bookmark, and record a view need a signed-in user, and Make a Skill an
+// admin. the link preview card the topic finding popup shows is for anyone who can see the finding
 export const findingsRoute = new Hono<AppEnv>()
 	.get("/topic-findings/:id/link-preview", linkPreviewRateLimiter, async (context) => {
 		// a visitor sees the card wherever they can see a topic finding
@@ -118,6 +123,30 @@ export const findingsRoute = new Hono<AppEnv>()
 			toAnalyticsProperties(context),
 		)
 		return isBookmarkSet ? context.json({ ok: true }) : context.json({ error: "forbidden" }, 403)
+	})
+	.post("/topic-findings/:id/skill", toolCallerRateLimiter, zValidator("json", makeSkillPayload), async (context) => {
+		// only an admin may make a Skill
+		const adminUserId = await toAllowedUserId(context, "admin:console")
+		if (typeof adminUserId !== "string") {
+			return adminUserId
+		}
+		const makeSkillResult = await makeSkill({
+			userId: adminUserId,
+			findingId: context.req.param("id"),
+			scheduledTimeZone: context.req.valid("json").scheduledTimeZone,
+			analyticsProperties: toAnalyticsProperties(context),
+		})
+		if (makeSkillResult.status === "notFound") {
+			return context.json({ error: "not found" }, 404)
+		}
+
+		// return the draft for the Skill form. no Skill exists until the admin saves the form
+		if (makeSkillResult.status === "incomplete") {
+			const { skillDraft, missingField } = makeSkillResult
+			trackEvent("skill_save_rejected", adminUserId, { status: 422, missingField })
+			return context.json({ skillDraft, missingField })
+		}
+		return toCreateTopicResponse({ context, userId: adminUserId, createTopicResult: makeSkillResult })
 	})
 	.post("/topic-findings/:id/view", async (context) => {
 		// a visitor's open counts a view of a finding a visitor may see, sent by a person from the app's own origin

@@ -321,14 +321,14 @@ Pressing a Finding's chapter pill while the film is loaded SHALL seek the film t
 ### Requirement: The theme song's credits sit right after the film and podcast section titles
 
 On the topic page and the podcast episode page, web and mobile, a headphones button labeled "Theme song credits" SHALL
-sit right after the title of the film section and of the Coffee Break podcast section, centered on the title. A press
-SHALL open the credits and SHALL NOT open or close the section. The button SHALL sit outside the section's toggle and
-take keyboard focus by itself. A section's count SHALL stay at the far right. The credits SHALL show nowhere else.
+sit right after the title of the film section and of the podcast section, centered on the title. A press SHALL open the
+credits and SHALL NOT open or close the section. The button SHALL sit outside the section's toggle and take keyboard
+focus by itself. A section's count SHALL stay at the far right. The credits SHALL show nowhere else.
 
 #### Scenario: Both titles of a podcast episode page have the button
 
 - **WHEN** a user opens the page of a Podcast Episode that has a film
-- **THEN** a headphones button sits right after "Coffee Break Film" and right after "Coffee Break podcast", and none
+- **THEN** a headphones button sits right after "Coffee Break film" and right after "Coffee Break podcast", and none
   sits beside the page's title or the title in the audio player card
 
 #### Scenario: A Topic with no film has one button
@@ -338,7 +338,7 @@ take keyboard focus by itself. A section's count SHALL stay at the far right. Th
 
 #### Scenario: A press opens the credits and leaves the section alone
 
-- **GIVEN** an open Coffee Break Film section
+- **GIVEN** an open Coffee Break film section
 - **WHEN** a user presses the headphones button after its title
 - **THEN** the theme song's credits open, and the section stays open
 
@@ -487,17 +487,24 @@ picture-in-picture. Its audio SHALL keep playing with the phone locked or the ap
 
 ### Requirement: Film copy never says video in a heading
 
-Headings SHALL read "Coffee Break Cinema" on the topic page and "Coffee Break Film" on the podcast episode page, and
-a single video SHALL be called a film in copy. The buttons SHALL read "Video", "Mute", and "Unmute", a film card's play
-button SHALL be labeled "Play film", the action menu's option SHALL read "Edit film", and the MCP view's link SHALL
-read "Watch on CarlNotes". No heading SHALL contain the word video, and no film surface SHALL show a notice, a warning,
-or explanatory text.
+The film headings SHALL name the Topic's kind. An ordinary Topic's SHALL read "Coffee Break cinema" on the topic page
+and "Coffee Break film" on the podcast episode page. On both pages a Skill's SHALL read "Skill film", Open Source
+Releases' "Releases film" and an Inspection's "Health Code film". A single video SHALL be called a film in copy. The
+buttons SHALL read "Video", "Mute", and "Unmute", a film card's play button SHALL be labeled "Play film", the action
+menu's option SHALL read "Edit film", and the MCP view's link SHALL read "Watch on CarlNotes". No heading SHALL contain
+the word video, and no film surface SHALL show a notice, a warning, or explanatory text.
 
 #### Scenario: Headings use the film names
 
-- **WHEN** a Topic with films renders
-- **THEN** its page's film heading reads "Coffee Break Cinema", its podcast episode pages' read "Coffee Break Film",
+- **WHEN** an ordinary Topic with films renders
+- **THEN** its page's film heading reads "Coffee Break cinema", its podcast episode pages' read "Coffee Break film",
   and none contains "video"
+
+#### Scenario: A Skill's headings use its own names
+
+- **WHEN** a Skill, Open Source Releases and an Inspection with films render
+- **THEN** their pages and their podcast episode pages head the film "Skill film", "Releases film" and "Health Code
+  film"
 
 ### Requirement: The topic video section opens on every page load
 
@@ -519,16 +526,17 @@ read SHALL return the Topic's films with no open state. The first render SHALL s
 
 ### Requirement: The topic video section shows a Topic's films as cards
 
-On a Topic with a ready film that the user may watch, the topic page SHALL show a collapsible section headed "Coffee
-Break Cinema" at the anchor `#film`, directly under the topic header. It SHALL hold every ready film of the Topic as a
-film card, newest first, six to a page, in the home page's Featured films grid, with the film count at the far right.
-This spec calls it the topic video section. A Topic with no ready film and none rendering SHALL show no section.
+On a Topic with a ready film that the user may watch, the topic page SHALL show a collapsible section at the anchor
+`#film`, directly under the topic header, headed "Coffee Break cinema" on an ordinary Topic. It SHALL hold every ready
+film of the Topic as a film card, newest first, six to a page, in the home page's Featured films grid, with the film
+count at the far right. This spec calls it the topic video section. A Topic with no ready film and none rendering SHALL
+show no section.
 
 #### Scenario: The section shows every film
 
 - **GIVEN** a Topic with eight ready films across two seasons
 - **WHEN** a user opens the topic page
-- **THEN** "Coffee Break Cinema" reads "8 films" and shows the six newest as film cards, with pages 1 and 2
+- **THEN** "Coffee Break cinema" reads "8 films" and shows the six newest as film cards, with pages 1 and 2
 
 #### Scenario: A card's play button opens the dialog
 
@@ -576,14 +584,14 @@ that status leaves rendering. A failed film SHALL show nothing, and a failed sta
 
 - **GIVEN** a published Podcast Episode whose film is rendering
 - **WHEN** a user who may listen to it opens its page
-- **THEN** Coffee Break Film shows the Podcast Episode's cover and title with "🎬 Carl and Vienna are filming..." in
+- **THEN** Coffee Break film shows the Podcast Episode's cover and title with "🎬 Carl and Vienna are filming..." in
   the recording card's frame and shimmer, and no film player
 
 #### Scenario: A Topic's first film shows the card in the topic video section
 
 - **GIVEN** a Topic with no ready film, whose latest published Podcast Episode's film is rendering
 - **WHEN** a user opens the topic page
-- **THEN** an open section headed "Coffee Break Cinema" shows the filming line, and no filming card and no film cards
+- **THEN** an open section headed "Coffee Break cinema" shows the filming line, and no filming card and no film cards
 
 #### Scenario: The ready films show under the card
 
@@ -615,7 +623,7 @@ that status leaves rendering. A failed film SHALL show nothing, and a failed sta
 #### Scenario: A failed film shows nothing
 
 - **WHEN** a user opens the page of a Podcast Episode whose film failed or was skipped
-- **THEN** the page shows no Coffee Break Film, and its Topic's page shows no filming line and no card for it
+- **THEN** the page shows no Coffee Break film, and its Topic's page shows no filming line and no card for it
 
 #### Scenario: The card shows on web and mobile
 
@@ -648,7 +656,7 @@ their own frame and add no card.
 #### Scenario: The podcast episode page shows one card
 
 - **WHEN** a user opens the page of a Podcast Episode that has a film
-- **THEN** Coffee Break Film shows the film, the seek bar, and the control row inside one card, with the title at the
+- **THEN** Coffee Break film shows the film, the seek bar, and the control row inside one card, with the title at the
   top left and the date, length, and chapter count in small text at the top right
 
 #### Scenario: The card holds no image controls
@@ -667,21 +675,22 @@ their own frame and add no card.
 - **WHEN** a mobile user opens the podcast episode screen of a film
 - **THEN** the same card holds the film, the seek bar, and the control row, and nothing else
 
-### Requirement: The podcast episode page has a Coffee Break Film section above a Coffee Break podcast section
+### Requirement: The podcast episode page has a film section above its podcast section
 
-A podcast episode page SHALL show two collapsible sections, both open at first and neither saved: "Coffee Break Film"
-at the anchor `#film`, holding the film player, then "Coffee Break podcast", holding the audio player card. A Podcast
-Episode with no ready film and none rendering SHALL show no Coffee Break Film.
+A podcast episode page SHALL show two collapsible sections, both open at first and neither saved: the film's at
+the anchor `#film`, holding the film player, then the podcast's, holding the audio player card. An ordinary Topic's
+SHALL read "Coffee Break film" and "Coffee Break podcast". A Podcast Episode with no ready film and none rendering SHALL
+show no film section.
 
 #### Scenario: The page shows its film
 
 - **WHEN** a user opens the page of a Podcast Episode that has a film
-- **THEN** Coffee Break Film shows the film player, above Coffee Break podcast with the audio player card
+- **THEN** Coffee Break film shows the film player, above Coffee Break podcast with the audio player card
 
 #### Scenario: No film, no Coffee Break Film
 
 - **WHEN** a user opens the page of a Podcast Episode without a film
-- **THEN** the page shows Coffee Break podcast and no Coffee Break Film
+- **THEN** the page shows Coffee Break podcast and no Coffee Break film
 
 #### Scenario: A closed section's divider
 

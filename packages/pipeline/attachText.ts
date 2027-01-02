@@ -2,6 +2,7 @@ import { DOCX_TYPE, toBaseContentType, XLSX_TYPE } from "@carlnotes/contracts/at
 import { AttachmentValidationError, isImageAttachmentType } from "./attachContentType"
 import { toWorkbookText } from "./attachWorkbook"
 import { readZipEntries } from "./attachZip"
+import { htmlToMarkdown } from "./htmlToMarkdown"
 
 // a file's text. for a PDF whose read stopped before its last page, how many pages the PDF has, and for a workbook
 // whose text is held only in part, how many characters its whole text runs
@@ -120,28 +121,4 @@ function decodeTextBytes(bytes: Uint8Array, contentType: string): string {
 	} catch {
 		return new TextDecoder("windows-1252").decode(bytes)
 	}
-}
-
-// converts uploaded HTML to markdown-shaped text
-function htmlToMarkdown(html: string): string {
-	// drop what never renders, then mark headings and list items before the tags are deleted
-	const withoutScripts = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-	const withMarkers = withoutScripts
-		.replace(/<h([1-6])[^>]*>/gi, (_, level) => `\n${"#".repeat(Number(level))} `)
-		.replace(/<li[^>]*>/gi, "\n- ")
-		.replace(/<\/(p|div|h[1-6]|li|tr|table|ul|ol|blockquote)>/gi, "\n")
-		.replace(/<br[^>]*\/?>/gi, "\n")
-
-	// strip the remaining tags and put the common entities back
-	const withoutTags = withMarkers.replace(/<[^>]+>/g, "")
-	const decoded = withoutTags
-		.replace(/&nbsp;/gi, " ")
-		.replace(/&amp;/gi, "&")
-		.replace(/&lt;/gi, "<")
-		.replace(/&gt;/gi, ">")
-		.replace(/&quot;/gi, '"')
-		.replace(/&#39;/gi, "'")
-
-	// collapse runs of blank lines so the text reads as prose
-	return decoded.replace(/\n{3,}/g, "\n\n").trim()
 }

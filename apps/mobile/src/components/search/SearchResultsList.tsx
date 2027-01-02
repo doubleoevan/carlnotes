@@ -3,12 +3,13 @@ import type { FindingSearchRow, SearchResultsPage, SearchRow } from "@carlnotes/
 import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
 import { useSearchResult } from "@carlnotes/core/hooks/useSearchResult"
 import type { TopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { applySearchFindingChanges } from "@carlnotes/core/lib/topicFindingChanges"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { Coffee, CpuAi, type LucideIcon } from "lucide-react-native"
+import type { LucideIcon } from "lucide-react-native"
 import type { ReactNode } from "react"
 import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
@@ -18,6 +19,7 @@ import { Text } from "@/components/primitives/text"
 import { TopicFindingListCard } from "@/components/topic/TopicFindingList"
 import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
+import { TOPIC_KIND_ICONS } from "@/components/topic/topicKindIcons"
 import { TopicPostInfo } from "@/components/topicPost/TopicPostInfo"
 import { PublishedResultRow, ResultTitleLink } from "./PublishedResultRow"
 import { TitleAndDetailsRow } from "./TitleAndDetailsRow"
@@ -122,7 +124,7 @@ function toSearchRowTitleAside(
 			return (
 				<TopicNotePopover
 					topicId={searchRow.topic.id}
-					inspectionKind={searchRow.topic.inspectionKind}
+					rowTopic={searchRow.topic}
 					isOpen={popup.isOpen}
 					onOpenChange={popup.onOpenChange}
 				/>
@@ -184,7 +186,7 @@ function SearchRowIcon({ searchRow }: { searchRow: OtherSearchRow }) {
 		<SearchRowImage
 			searchRow={searchRow}
 			image={searchRow.topic.image}
-			KindIcon={searchRow.topic.packageSkill ? CpuAi : Coffee}
+			KindIcon={TOPIC_KIND_ICONS[toTopicKindDefinition(searchRow.topic).topicKindIcon]}
 		/>
 	)
 }
@@ -204,7 +206,7 @@ function SearchRowImage({
 	}
 	return (
 		<TopicImageLink
-			packageSkill={searchRow.topic.packageSkill}
+			topic={searchRow.topic}
 			image={image}
 			size="thumbnail"
 			name={searchRow.name}
@@ -219,8 +221,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 		case "topic":
 			return (
 				<TopicSearchResultDetails
-					packageSkill={searchRow.topic.packageSkill}
-					inspectionKind={searchRow.topic.inspectionKind}
+					topic={searchRow.topic}
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}
 					latestPodcastEpisode={searchRow.topic.latestPodcastEpisode}

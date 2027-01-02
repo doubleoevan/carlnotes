@@ -1,5 +1,7 @@
 // creating a topic with its default Sources and invites
 
+import type { TopicKind } from "@carlnotes/contracts/enums"
+import { toTopicKind, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { invites } from "@carlnotes/db/schema/invites"
@@ -24,6 +26,7 @@ import {
 	attachDraftTeam,
 	authorizeNewDailyTopic,
 	type DailyFrequencyRejection,
+	type PayloadTopicSource,
 	startFirstScan,
 	toNewSourceRow,
 	toResolvedPayloadSources,
@@ -45,7 +48,7 @@ export type TopicSaveRejection =
 	| YoutubeSourceRejection
 
 // the outcome of a topic creation request
-type CreateTopicResult =
+export type CreateTopicResult =
 	| { status: "created"; id: string; team?: Awaited<ReturnType<typeof attachDraftTeam>> | null }
 	| { status: "confirmationUsed" }
 	| { status: "quota" }
@@ -54,8 +57,11 @@ type CreateTopicResult =
 // a save stopped by its invitee list: a recipient who is not accepting invites, or the sender's invite limit
 type InviteeRejection = { status: "inviteeRejected"; email: string } | { status: "inviteLimit" }
 
-// the editor's topic fields, and whether the new topic's podcast is on. left out, the podcast starts on
-type CreateTopicPayload = UpdateTopicPayload & Pick<TopicDraft, "isPodcastEnabled"> & { draftTeamId?: string }
+// the editor's topic fields. without a value the podcast is on, and the kind of the Topic decides the max findings.
+// only code names a kind, and a package makes the Topic a Skill
+type CreateTopicPayload = Omit<UpdateTopicPayload, "sources" | "maxTopicFindings"> &
+	Partial<Pick<UpdateTopicPayload, "maxTopicFindings">> &
+	Pick<TopicDraft, "isPodcastEnabled"> & { sources: PayloadTopicSource[]; draftTeamId?: string; topicKind?: TopicKind }
 
 /**
  * Creates a topic for the user with its invites and sources, enforcing the topic limit.
@@ -87,7 +93,9 @@ export async function createTopic(
 	}
 
 	// a topic other people read is checked before anything is written
-	const { name, prompt, tags, frequency, scheduledTime, scheduledDayOfWeek, visibility, maxTopicFindings } = payload
+	const { name, prompt, tags, frequency, scheduledTime, scheduledDayOfWeek, visibility } = payload
+	// use the default max findings of the Topic's kind if the payload has none
+	const { maxTopicFindings = toTopicKindDefinition(payload).defaultMaxTopicFindings } = payload
 	const topicSaveRejection = await toTopicSaveRejection({
 		name,
 		prompt,
@@ -146,6 +154,7 @@ export async function createTopic(
 				visibility,
 				maxTopicFindings,
 				isPodcastEnabled: payload.isPodcastEnabled,
+				topicKind: payload.topicKind,
 			})
 			.returning()
 		if (!topic) {
@@ -226,7 +235,12 @@ export async function createTopic(
 	notifyIndexNowOfTopicChange({ savedTopic: { id: topicId, name, visibility }, previousTopic: null })
 
 	// track the topic creation event
-	trackEvent("topic_created", userId, { ...analyticsProperties, topicId, origin: promptVersionOrigin })
+	trackEvent("topic_created", userId, {
+		...analyticsProperties,
+		topicId,
+		origin: promptVersionOrigin,
+		topicKind: toTopicKind(payload),
+	})
 	return { status: "created", id: topicId, team: creationResult.team }
 }
 

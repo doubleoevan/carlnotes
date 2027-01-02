@@ -1,8 +1,6 @@
-// podcast episode copy tests: the topic video section's title is Coffee Break Cinema, the podcast episode page's is
-// Coffee Break Film, and no web or mobile source file says Topic Cinema, a rejected name for the section
+// checks that no web or mobile source file says Topic Cinema, a rejected name for the topic video section
 import { expect, test } from "bun:test"
 import { join } from "node:path"
-import { PODCAST_EPISODE_VIDEO_SECTION_TITLE, TOPIC_VIDEO_SECTION_TITLE } from "./podcastEpisodeCopy"
 
 // every TypeScript source file, from the repo root
 const SOURCE_FILE_GLOB = new Bun.Glob("**/*.{ts,tsx}")
@@ -35,14 +33,6 @@ async function toTopicCinemaFilePaths(sourceFolders: string[]): Promise<string[]
 	}
 	return topicCinemaFilePaths
 }
-
-test("the topic video section's title is Coffee Break Cinema", () => {
-	expect(TOPIC_VIDEO_SECTION_TITLE).toBe("Coffee Break Cinema")
-})
-
-test("the podcast episode page's film section title is Coffee Break Film", () => {
-	expect(PODCAST_EPISODE_VIDEO_SECTION_TITLE).toBe("Coffee Break Film")
-})
 
 test("no web source file says Topic Cinema", async () => {
 	expect(await toTopicCinemaFilePaths(WEB_SOURCE_FOLDERS)).toEqual([])

@@ -8,6 +8,7 @@ import {
 	SOCIAL_EDIT_MS,
 	toCommentEventTarget,
 } from "@carlnotes/contracts/social"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { podcastEpisodeChapters } from "@carlnotes/db/schema/podcast"
 import { comments } from "@carlnotes/db/schema/social"
@@ -342,7 +343,7 @@ export async function shareComment({
 	// the comment's Topic, which a user who may edit a Topic that runs Scans shares from
 	const { commentRow, resolvedSocialTarget } = commentWithTarget
 	const { topic } = resolvedSocialTarget
-	if (topic.inspectionKind || !(await isAllowed(userId, "topic:edit", topic))) {
+	if (isInspectionTopic(topic) || !(await isAllowed(userId, "topic:edit", topic))) {
 		return { status: "notFound" }
 	}
 

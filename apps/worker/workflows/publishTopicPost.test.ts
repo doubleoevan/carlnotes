@@ -1,5 +1,5 @@
 // Topic Post publish workflow tests: the steps in order with the wait before the discussion, each step best effort,
-// and an edit's summary after its quiet wait
+// an edit's summary after its quiet wait, and the explainer Topic Post with only its summary
 import { beforeEach, expect, mock, test } from "bun:test"
 import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPostDiscussions"
 import * as temporalWorkflow from "@temporalio/workflow"
@@ -8,6 +8,9 @@ import * as temporalWorkflow from "@temporalio/workflow"
 let steps: string[] = []
 let failingSteps: string[] = []
 let isPatched = true
+
+// the id of the explainer Topic Post if it still needs its summary, or null
+let explainerTopicPostId: string | null = null
 
 // one activity that records its call, and fails if a test says so
 const toActivity =
@@ -27,19 +30,26 @@ mock.module("@temporalio/workflow", () => ({
 		writeTopicPostSummary: toActivity("summary"),
 		startTopicPostImageRender: toActivity("image"),
 		startTopicPostPublishDiscussionActivity: toActivity("discussion"),
+		saveExplainerTopicPost: async (topicId: string): Promise<string | null> => {
+			await toActivity("explainer")(topicId)
+			return explainerTopicPostId
+		},
 	}),
 	sleep: async (milliseconds: number): Promise<void> => {
 		steps.push(`sleep:${milliseconds}`)
 	},
 	patched: () => isPatched,
 }))
-const { publishTopicPostWorkflow, summarizeTopicPostWorkflow } = await import("./publishTopicPost")
+const { publishExplainerTopicPostWorkflow, publishTopicPostWorkflow, summarizeTopicPostWorkflow } = await import(
+	"./publishTopicPost"
+)
 
 // start each test with no step taken, none failing, and the patched code
 beforeEach(() => {
 	steps = []
 	failingSteps = []
 	isPatched = true
+	explainerTopicPostId = null
 })
 
 test("a publish writes the summary at once, starts the image, then waits 15 minutes and starts the discussion", async () => {
@@ -73,4 +83,18 @@ test("an edit's summary rewrite waits thirty seconds, then is the summary alone,
 	isPatched = false
 	await summarizeTopicPostWorkflow({ topicPostId: "post-1" })
 	expect(steps).toEqual(["summary:post-1"])
+})
+
+test("the explainer Topic Post gets only its summary, and a failed summary doesn't fail the workflow", async () => {
+	explainerTopicPostId = "post-1"
+	await publishExplainerTopicPostWorkflow("topic-1")
+	failingSteps = ["summary"]
+	await publishExplainerTopicPostWorkflow("topic-2")
+	expect(steps).toEqual(["explainer:topic-1", "summary:post-1", "explainer:topic-2", "summary:post-1"])
+
+	// expect no summary if the Topic Post already has one or was not published
+	steps = []
+	explainerTopicPostId = null
+	await publishExplainerTopicPostWorkflow("topic-1")
+	expect(steps).toEqual(["explainer:topic-1"])
 })

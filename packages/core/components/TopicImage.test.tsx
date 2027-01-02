@@ -29,9 +29,9 @@ test("a topic with an image shows the size's files in a named box, with no place
 
 test("inspection images identify their type even when the pill shows only the icon", () => {
 	// The two compact placements keep the same accessible name as the full card.
-	const topic = { ...props, inspectionKind: "quality" as const, image: toTopicImageUrls("t1", "hash") }
-	const full = TopicImage(topic)
-	const compact = TopicImage({ ...topic, isBadgeIconOnly: true })
+	const inspectionImageProps = { ...props, topic: { inspectionKind: "quality" }, image: toTopicImageUrls("t1", "hash") }
+	const full = TopicImage(inspectionImageProps)
+	const compact = TopicImage({ ...inspectionImageProps, isBadgeIconOnly: true })
 	expect(full.props.children[1].props.label).toBe("Code Quality")
 	expect(compact.props.children[1].type).toBe(elements.TopicMediaBadge)
 	expect(compact.props.children[1].props.label).toBeUndefined()
@@ -39,32 +39,37 @@ test("inspection images identify their type even when the pill shows only the ic
 	expect(TopicImage({ ...props, image: null }).props.children[1]).toBeFalsy()
 })
 
-test("Skill images keep the accessible label and leave result thumbnails clear", () => {
-	// Cover an ordinary thumbnail, a list image, and the compact page-size files in rows and headers.
-	const packageSkill = { registry: "pypi" as const, name: "django" }
-	const image = toTopicImageUrls("t1", "hash")
-	for (const size of ["thumbnail", "list", "page"] as const) {
-		const box = TopicImage({ ...props, size, image, packageSkill, isBadgeIconOnly: size !== "thumbnail" })
-		expect(box.props.label).toBe("Image of Chens, Skill")
-		expect(box.props.children[0].props.alt).toBe(box.props.label)
-		if (size === "thumbnail") {
-			expect(box.props.children[1]).toBeFalsy()
-		} else {
-			expect(box.props.children[1].type).toBe(elements.TopicMediaBadge)
-			expect(box.props.children[1].props).toMatchObject({ kind: "skill", label: undefined })
+test.each([
+	{ topic: { packageSkill: { registry: "pypi", name: "django" } }, badgeIcon: "cpuAi", badgeLabel: "Skill" },
+	{ topic: { topicKind: "releases" }, badgeIcon: "rocket", badgeLabel: "Releases" },
+] as const)(
+	"$badgeLabel images keep the accessible label and leave result thumbnails clear",
+	({ topic, badgeIcon, badgeLabel }) => {
+		// Cover an ordinary thumbnail, a list image, and the compact page-size files in rows and headers.
+		const image = toTopicImageUrls("t1", "hash")
+		for (const size of ["thumbnail", "list", "page"] as const) {
+			const box = TopicImage({ ...props, size, image, topic, isBadgeIconOnly: size !== "thumbnail" })
+			expect(box.props.label).toBe(`Image of Chens, ${badgeLabel}`)
+			expect(box.props.children[0].props.alt).toBe(box.props.label)
+			if (size === "thumbnail") {
+				expect(box.props.children[1]).toBeFalsy()
+			} else {
+				expect(box.props.children[1].type).toBe(elements.TopicMediaBadge)
+				expect(box.props.children[1].props).toMatchObject({ icon: badgeIcon, label: undefined })
+			}
 		}
-	}
-})
+	},
+)
 
 test("large Skill images and video use the same labelled badge, including before the image loads", () => {
 	// Preserve ordinary and Inspection media and show only one badge if a record has both markers.
 	const packageSkill = { registry: "npm" as const, name: "hono" }
-	const full = TopicImage({ ...props, size: "page", image: null, packageSkill })
+	const full = TopicImage({ ...props, size: "page", image: null, topic: { packageSkill } })
 	expect(full.props.label).toBe("Image of Chens, Skill")
-	expect(full.props.children[1].props).toEqual({ kind: "skill", label: "Skill" })
+	expect(full.props.children[1].props).toEqual({ icon: "cpuAi", label: "Skill" })
 	expect(toTopicMediaBadge({ packageSkill })).toEqual(full.props.children[1].props)
 	expect(toTopicMediaBadge({ packageSkill, inspectionKind: "quality" })).toEqual({
-		kind: "inspection",
+		icon: "inspection",
 		label: "Code Quality",
 	})
 	expect(toTopicMediaBadge({ packageSkill: null })).toBeNull()
@@ -74,8 +79,8 @@ test("small result images stay clear with either Topic kind even if an icon is r
 	// Check both real artwork and the loading placeholder on the shared web and native path.
 	for (const image of [null, toTopicImageUrls("t1", "hash")]) {
 		const thumbnail = { ...props, size: "thumbnail" as const, isBadgeIconOnly: true, image }
-		const skill = TopicImage({ ...thumbnail, packageSkill: { registry: "npm", name: "zod" } })
-		const inspection = TopicImage({ ...thumbnail, inspectionKind: "upgrades" })
+		const skill = TopicImage({ ...thumbnail, topic: { packageSkill: { registry: "npm", name: "zod" } } })
+		const inspection = TopicImage({ ...thumbnail, topic: { inspectionKind: "upgrades" } })
 		expect(skill.props.children[1]).toBeFalsy()
 		expect(inspection.props.children[1]).toBeFalsy()
 		expect(skill.props.label).toBe("Image of Chens, Skill")

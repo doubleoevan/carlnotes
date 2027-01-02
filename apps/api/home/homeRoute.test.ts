@@ -177,7 +177,7 @@ test("a user's Your topics stays as it is with the featured-only switch on and t
 	expect(home.yourTopics?.topics.map(({ id }) => id)).toEqual(["topic-own"])
 })
 
-test("a Your topics page of one kind reads and counts only that kind", async () => {
+test("a Your topics page reads and counts only the kinds that its request names", async () => {
 	stubRedisClient()
 	const sentQueries = stubConnectionPool(({ text }) => {
 		// the user's access row
@@ -189,23 +189,23 @@ test("a Your topics page of one kind reads and counts only that kind", async () 
 	})
 
 	// the page and count reads of one request, each with how many times it names a condition
-	const readYourTopicsConditionCounts = async (query: string, condition: string): Promise<number[]> => {
+	const readYourTopicsConditionCounts = async (query: string, conditionPattern: RegExp): Promise<number[]> => {
 		sentQueries.length = 0
 		const response = await toSignedInApp(homeRoute, "user-1").request(`/home/your-topics?page=0${query}`)
 		expect(response.status).toBe(200)
 		return sentQueries
 			.filter(({ text }) => /"topics"\."owner_id" = \$\d+ or/.test(text))
-			.map(({ text }) => text.split(condition).length - 1)
+			.map(({ text }) => text.split(conditionPattern).length - 1)
 	}
 
-	// the page and its count each add the kind's condition to what a page of every kind reads
-	for (const [topicKind, condition] of [
-		["inspections", '"topics"."inspection_kind" is not null'],
-		["topics", '"topics"."inspection_kind" is null'],
+	// the page and its count each add the condition of the named kinds to what a page of every kind reads
+	for (const [topicFeedKindsQuery, conditionPattern] of [
+		["inspections", /"topics"\."topic_kind" in \(\$\d+\)/],
+		["topics,skills", /"topics"\."topic_kind" in \(\$\d+, \$\d+\)/],
 	] as const) {
-		const everyKindConditionCounts = await readYourTopicsConditionCounts("", condition)
+		const everyKindConditionCounts = await readYourTopicsConditionCounts("", conditionPattern)
 		expect(everyKindConditionCounts).toHaveLength(2)
-		expect(await readYourTopicsConditionCounts(`&topicKind=${topicKind}`, condition)).toEqual(
+		expect(await readYourTopicsConditionCounts(`&topicKind=${topicFeedKindsQuery}`, conditionPattern)).toEqual(
 			everyKindConditionCounts.map((conditionCount) => conditionCount + 1),
 		)
 	}

@@ -1,9 +1,8 @@
-import { rateRepositoryTakeaway } from "@carlnotes/pipeline/inspections/repositoryJournal"
-import { readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
-import { trackEvent } from "@carlnotes/server/analytics"
 // the Journal reads and its owner and team lead feedback write. an inspection Topic's Journal is its Binder of field
 // notes, which the same raters rate as they rate topic memories
 
+import type { TopicKind } from "@carlnotes/contracts/enums"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import {
 	repositoryJournalQuery,
 	type TopicMemoriesPage,
@@ -16,10 +15,13 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { loadMemberTopicMemoriesPage, loadTopicMemoriesPage } from "@carlnotes/db/topicMemories"
 import { saveTopicMemoryFeedback } from "@carlnotes/db/topicMemoryFeedback"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
+import { rateRepositoryTakeaway } from "@carlnotes/pipeline/inspections/repositoryJournal"
+import { readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
+import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
-import { isAllowed } from "../authorization"
+import { type GatedTopic, isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { loadInspectionFieldNotesPage } from "../inspection/inspectionFieldNotesPage"
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
@@ -66,8 +68,8 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
-		// the page alone, because the web and mobile apps know an inspection Topic from its page
-		const { isInspectionTopic: _, ...journalPage } = result
+		// the page alone, because the web and mobile apps know the Topic's kind from its page
+		const { topicKind: _, ...journalPage } = result
 		return context.json(journalPage)
 	})
 	.put(
@@ -87,18 +89,19 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 				return feedbackRequestContext.json({ error: "not found" }, 404)
 			}
 			// the storage write checks that the named topic memory or field note is still active on the Topic
+			const isFieldNote = isInspectionTopic(topic)
 			const feedback = feedbackRequestContext.req.valid("json")
-			const feedbackStatus = topic.inspectionKind
+			const feedbackStatus = isFieldNote
 				? await saveInspectionFieldNoteFeedback({ topicId, fieldNoteId: topicMemoryId, userId, feedback })
 				: await saveTopicMemoryFeedback({ topicId, topicMemoryId, userId, feedback })
 
 			// a rater who may not rate is refused by the item's name, and a missing item is not found
 			if (feedbackStatus === "forbidden") {
-				const itemName = topic.inspectionKind ? "field note" : "takeaway"
+				const itemName = isFieldNote ? "field note" : "takeaway"
 				return feedbackRequestContext.json({ error: `you can't rate this ${itemName}` }, 403)
 			}
 			if (feedbackStatus !== "missing") {
-				trackEvent(topic.inspectionKind ? "inspection_field_note_rated" : "topic_memory_rated", userId, {
+				trackEvent(isFieldNote ? "inspection_field_note_rated" : "topic_memory_rated", userId, {
 					entryPoint: "api",
 					rating: feedback.rating ?? "clear",
 				})
@@ -109,8 +112,8 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 		},
 	)
 
-// a Journal page, and whether it is an inspection Topic's Binder of field notes
-type TopicMemoriesRead = TopicMemoriesPage & { isInspectionTopic: boolean; isSkillTopic?: boolean }
+// a Journal page, and the kind of its Topic, which says whether the page is a Binder of field notes
+type TopicMemoriesRead = TopicMemoriesPage & { topicKind: TopicKind }
 
 /**
  * Applies Topic visibility. MCP also requires membership for private Topics. An inspection Topic's Journal is its
@@ -136,9 +139,10 @@ export async function readTopicMemories({
 		}
 
 		// an inspection Topic's Binder, or the page, with no rating controls
-		return result.topic.inspectionKind
-			? { ...(await loadInspectionFieldNotesPage({ topicId, userId, page })), canRate: false, isInspectionTopic: true }
-			: { ...result.page, canRate: false, isInspectionTopic: false, isSkillTopic: Boolean(result.topic.packageSkill) }
+		const { topicKind } = result.topic
+		return isInspectionTopic(result.topic)
+			? { ...(await loadInspectionFieldNotesPage({ topicId, userId, page })), canRate: false, topicKind }
+			: { ...result.page, canRate: false, topicKind }
 	}
 
 	// never load topic memories for a caller outside the Topic's visibility
@@ -148,24 +152,17 @@ export async function readTopicMemories({
 	}
 
 	// an inspection Topic's field notes or a Scan Topic's topic memories, with the reader's rating controls
-	const isInspectionTopic = Boolean(topic.inspectionKind)
 	const [result, canRate] = await Promise.all([
-		isInspectionTopic
+		isInspectionTopic(topic)
 			? loadInspectionFieldNotesPage({ topicId, userId, page })
 			: loadTopicMemoriesPage({ topicId, userId, page, visibility: topic.visibility }),
 		isAllowed(userId, "topicMemory:rate", topic),
 	])
-	return { ...result, canRate, isInspectionTopic }
+	return { ...result, canRate, topicKind: topic.topicKind }
 }
 
-// the app inherits its Topic entitlement. the inspection kind says whether the Journal is a Binder
-async function loadReadableTopic(
-	topicId: string,
-	userId: string | null,
-): Promise<Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns | "inspectionKind"> | null> {
-	const [topic] = await db
-		.select({ ...gatedTopicColumns, inspectionKind: topics.inspectionKind })
-		.from(topics)
-		.where(eq(topics.id, topicId))
+// the app inherits its Topic entitlement. the Topic's kind says whether the Journal is a Binder
+async function loadReadableTopic(topicId: string, userId: string | null): Promise<GatedTopic | null> {
+	const [topic] = await db.select(gatedTopicColumns).from(topics).where(eq(topics.id, topicId))
 	return topic && (await isAllowed(userId, "topic:view", topic)) ? topic : null
 }

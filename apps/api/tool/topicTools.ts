@@ -1,12 +1,13 @@
 // the topic prompt and settings tools, each asking the gate itself, and the gate the source and draft tools share
 
+import type { TopicSettingName } from "@carlnotes/contracts/topicKinds"
 import {
 	topicSettingsShape,
 	type UpdateTopicFieldsPayload,
 	updateTopicFieldsPayload,
 } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { assertPersonalSourcesConverted, lockTopicWithSameOwner } from "@carlnotes/db/personalSourcesLocks"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
@@ -24,31 +25,27 @@ import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import type { AnalyticsProperties } from "../currentUser"
 import { addTopicToDefaultTeamOnVisibilityChange } from "../team/defaultTeam"
+import { type FixedSettingRejection, toFixedSettingRejection } from "../topic/fixedTopicSettings"
 import {
-	checkInspectionTopicEdit,
-	type InspectionTopicRejection,
-	isInspectionTopicSettingsEdit,
+	checkInspectionVisibility,
+	type InspectionVisibilityRejection,
 	isVisibilityLockedByPause,
-	type RepositoryUnavailableRejection,
-	type SecurityVisibilityRejection,
 } from "../topic/inspectionTopicEdits"
 import { canSetSkillVisibility } from "../topic/packageSkill"
 import { type PromptVersionOrigin, savePromptVersion } from "../topic/promptVersions"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
 import { saveTopicSchedule } from "../topic/saveTopicSchedule"
 
-// a tool's result when the gate rejects. a topic the user cannot see is missing, one they may not edit is forbidden
-// a topic the user cannot see is missing, one they may not edit is forbidden, and a Scan edit of an inspection Topic
-// is refused as an inspection Topic
-export type TopicToolRejection = { status: "missing" } | { status: "forbidden" } | InspectionTopicRejection
+// a tool's result if the gate rejects the call. a topic that the user cannot see is missing, and a topic that the user
+// may not edit is forbidden. a change to a fixed setting is refused with its text
+export type TopicToolRejection = { status: "missing" } | { status: "forbidden" } | FixedSettingRejection
 
 // each tool's results
 export type UpdateTopicPromptResult = TopicToolRejection | { status: "saved"; topicName: string }
 // the settings tool's results for the gate's rejections, the plan's daily limit, or the save
 export type UpdateTopicFieldsResult =
 	| TopicToolRejection
-	| RepositoryUnavailableRejection
-	| SecurityVisibilityRejection
+	| InspectionVisibilityRejection
 	| DailyFrequencyRejection
 	| { status: "empty" }
 	| { status: "saved"; topicName: string; defaultTeamName: string | null }
@@ -69,8 +66,8 @@ export async function updateTopicPrompt({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<UpdateTopicPromptResult> {
-	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, whose prompt code writes
-	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
+	// ask the gate whether the user may edit the topic, and refuse a topic whose prompt is fixed
+	const editableTopic = await loadEditableTopic(userId, topicId, ["prompt"])
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -140,18 +137,14 @@ export async function updateTopicFields({
 	if (Object.keys(namedFields).length === 0) {
 		return { status: "empty" }
 	}
-	// ask the gate whether the user may edit the topic
-	const editableTopic = await loadEditableTopic(userId, topicId)
+	// ask the gate whether the user may edit the topic, and refuse a change to a fixed setting
+	const editableTopic = await loadEditableTopic(userId, topicId, Object.keys(namedFields) as TopicSettingName[])
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
-	const rejection = await checkInspectionTopicEdit(
-		editableTopic.topic,
-		topicFields.visibility,
-		isInspectionTopicSettingsEdit(editableTopic.topic, namedFields),
-	)
-	if (rejection) {
-		return rejection
+	const visibilityRejection = await checkInspectionVisibility(editableTopic.topic, topicFields.visibility)
+	if (visibilityRejection) {
+		return visibilityRejection
 	}
 
 	// only the owner turns the podcast's Comments on or off
@@ -174,8 +167,8 @@ export async function updateTopicFields({
 	// the subjects whose unchecked image the visibility change unpublished
 	let uncheckedImageSubjects: UncheckedImageHashSubject[] = []
 	const isSaved = await db.transaction(async (transaction) => {
-		// serialize publication and podcast activation against private confirmation
-		await lockPersonalSourcesTopic(transaction, topicId)
+		// lock the topic against a confirmation of Personal sources, and stop the save if a takeover changed the owner
+		await lockTopicWithSameOwner(transaction, editableTopic.topic)
 		// Keep package assignments public on a chat save.
 		if (!(await canSetSkillVisibility(transaction, topicId, topicFields.visibility))) {
 			return { status: "forbidden" } as const
@@ -277,16 +270,14 @@ export function toPodcastFieldDescription(): string {
 		: ""
 }
 
-// whether the edit changes what a Scan reads, the prompt or the Sources, which an inspection Topic refuses
-type LoadEditableTopicOptions = { isScanEdit?: boolean }
-
 /**
- * Returns the topic if the user may edit it, else the gate's rejection. A Scan edit of an inspection Topic is refused.
+ * Returns the topic if the user may edit it, else the gate's rejection. An edit is also refused if one of the changed
+ * settings is fixed on the topic.
  */
 export async function loadEditableTopic(
 	userId: string | null,
 	topicId: string,
-	{ isScanEdit = false }: LoadEditableTopicOptions = {},
+	changedSettingNames: readonly TopicSettingName[] = [],
 ): Promise<{ status: "ok"; topic: typeof topics.$inferSelect; userId: string } | TopicToolRejection> {
 	// load the topic, and return missing when the user cannot see it
 	const [storedTopic] = await db.select().from(topics).where(eq(topics.id, topicId))
@@ -310,9 +301,6 @@ export async function loadEditableTopic(
 		}
 	}
 
-	// an inspection Topic's prompt and Sources are set by code
-	if (isScanEdit && storedTopic.inspectionKind !== null) {
-		return { status: "inspectionTopic" }
-	}
-	return { status: "ok", topic: storedTopic, userId }
+	// refuse a change to a fixed setting
+	return toFixedSettingRejection(storedTopic, changedSettingNames) ?? { status: "ok", topic: storedTopic, userId }
 }

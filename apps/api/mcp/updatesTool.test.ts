@@ -8,6 +8,7 @@ import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connect
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import type { BuiltUpdates } from "../topic/updates"
 import * as updates from "../topic/updates"
+import { type McpUpdatesFinding, toMcpUpdatesFinding } from "./findingResults"
 import { CONNECT_ACCOUNT_TEXT } from "./results"
 import { type RegisteredToolHandler, toRegisteredTools, toResultText, USER, VISITOR } from "./toolTestFixtures"
 import { toUpdatesText } from "./updatesTool"
@@ -38,6 +39,9 @@ const UPDATES_RESULT: BuiltUpdates = {
 	],
 	podcastEpisodes: [],
 }
+
+// the same list in the shape that the model reads
+const MCP_UPDATES = { ...UPDATES_RESULT, findings: [toMcpUpdatesFinding(FINDING)] }
 
 // the read_updates handler a caller gets
 function toUpdatesHandler(...registeredToolOptions: Parameters<typeof toRegisteredTools>): RegisteredToolHandler {
@@ -84,6 +88,38 @@ test("the model reads a fenced list, and the plain list and the rows' Topics go 
 	expect(mcpViewData.podcastEpisodes).toEqual(podcastEpisodes)
 })
 
+test("the model reads the title, url and package of a Finding's Skill, and the MCP view reads the whole Skill", async () => {
+	stubConnectionPool()
+	const findingSkill = {
+		id: "skill-1",
+		name: "Vite: Releases & Upgrades",
+		topicKind: "skill" as const,
+		packageSkill: { registry: "npm" as const, name: "vite" },
+		image: null,
+		latestPodcastEpisode: null,
+		latestTopicVideoPodcastEpisode: null,
+	}
+	const findingWithSkill = { ...FINDING, skill: findingSkill, canMakeSkill: true }
+	spyOn(updates, "buildUpdates").mockResolvedValue({ ...UPDATES_RESULT, findings: [findingWithSkill, FINDING] })
+	const toolResult = await toUpdatesHandler(USER)({})
+
+	// the title was written by a person, so it sits inside a fence. only the site offers to make a Skill
+	const { findings } = toolResult.structuredContent as { findings: McpUpdatesFinding[] }
+	expect(findings[0]?.skill).toEqual({
+		title: expect.stringContaining("Vite: Releases & Upgrades"),
+		url: `${SITE_URL}/topics/skill-1/vite-releases-upgrades`,
+		package: { registry: "npm", name: "vite" },
+	})
+	expect(findings[0]?.skill?.title).toStartWith(`<${UNTRUSTED_DATA_TAG}-`)
+	expect(findings[0]).not.toHaveProperty("canMakeSkill")
+	expect(findings[1]?.skill).toBeUndefined()
+	expect(toResultText(toolResult).match(/CarlNotes Skill: /g)).toHaveLength(1)
+
+	// the MCP view shows the same Skill row as the site
+	const mcpViewData = toolResult._meta?.[MCP_VIEW_META_KEY] as McpViewData
+	expect(mcpViewData.updates?.findings).toEqual([findingWithSkill, FINDING])
+})
+
 test("a user's call passes its length and its Topic", async () => {
 	stubConnectionPool()
 	const buildSpy = spyOn(updates, "buildUpdates").mockResolvedValue(UPDATES_RESULT)
@@ -117,7 +153,7 @@ test("a Topic the user may not read reads as a missing one", async () => {
 })
 
 test("the text holds the recap, each Finding's title, Topic, link, and explanation, and the more link", () => {
-	const text = toUpdatesText(UPDATES_RESULT)
+	const text = toUpdatesText(MCP_UPDATES)
 	for (const expectedText of [
 		"Carl's line.",
 		"1. Dialing in",
@@ -131,23 +167,29 @@ test("the text holds the recap, each Finding's title, Topic, link, and explanati
 })
 
 test("a list with no recap and nothing more reads as its Findings alone", () => {
-	const text = toUpdatesText({ ...UPDATES_RESULT, recap: null, moreCount: 0 })
+	const text = toUpdatesText({ ...MCP_UPDATES, recap: null, moreCount: 0 })
 	expect(text.startsWith("1. Dialing in")).toBe(true)
 	expect(text).not.toContain("more:")
 })
 
 test("a Finding with no title reads as its link", () => {
-	expect(toUpdatesText({ ...UPDATES_RESULT, findings: [{ ...FINDING, title: null }] })).toContain(`1. ${FINDING.url}`)
+	const untitledFinding = toMcpUpdatesFinding({ ...FINDING, title: null })
+	expect(toUpdatesText({ ...MCP_UPDATES, findings: [untitledFinding] })).toContain(`1. ${FINDING.url}`)
 })
 
 test("an empty list reads as the empty line", () => {
-	expect(toUpdatesText({ ...UPDATES_RESULT, findings: [], moreCount: 0 })).toBe(EMPTY_UPDATES_TEXT)
+	expect(toUpdatesText({ ...MCP_UPDATES, findings: [], moreCount: 0 })).toBe(EMPTY_UPDATES_TEXT)
 })
 
 test("the text of a full list fits the page", () => {
 	// each Finding's json is longer than its text, so a list packed by json fits as text
-	const finding = { ...FINDING, resourceId: "resource-1", scanId: "scan-1", topicPath: "/topics/topic-1/espresso" }
-	expect(toUpdatesText({ ...UPDATES_RESULT, findings: [finding] }).length).toBeLessThan(
-		JSON.stringify(finding).length + 80,
+	const mcpUpdatesFinding = toMcpUpdatesFinding({
+		...FINDING,
+		resourceId: "resource-1",
+		scanId: "scan-1",
+		topicPath: "/topics/topic-1/espresso",
+	})
+	expect(toUpdatesText({ ...MCP_UPDATES, findings: [mcpUpdatesFinding] }).length).toBeLessThan(
+		JSON.stringify(mcpUpdatesFinding).length + 80,
 	)
 })

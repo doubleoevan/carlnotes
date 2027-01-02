@@ -6,6 +6,7 @@ import { toAppleAppSiteAssociation, toAssetLinks } from "@carlnotes/contracts/ap
 import { MOBILE_APP_BUNDLE_IDENTIFIER } from "@carlnotes/contracts/mobileApp"
 import type { PodcastEpisodeFormat } from "@carlnotes/contracts/podcast"
 import { MINUTE_MS } from "@carlnotes/contracts/time"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toBot } from "@carlnotes/contracts/userAgent"
 import { db } from "@carlnotes/db"
 import { cacheJson } from "@carlnotes/db/redis"
@@ -253,7 +254,7 @@ async function toPublicPodcastFeedResponse({
 
 	// only a public topic with a published podcast episode has a public feed
 	const renderedPodcastFeed =
-		topic?.visibility === "public" && (!topic.inspectionKind || (await isAllowed(null, "topic:view", topic)))
+		topic?.visibility === "public" && (!isInspectionTopic(topic) || (await isAllowed(null, "topic:view", topic)))
 			? await loadRenderedPodcastFeed({ topic, listener: null, format: feedFormat })
 			: null
 	if (!isPodcastEpisodeRecordingConfigured() || !renderedPodcastFeed?.xml.includes("<item>")) {
@@ -299,7 +300,7 @@ async function toListenerPodcastFeedResponse({
 	const [topic] = podcastFeedTokenListener
 		? await db.select().from(topics).where(eq(topics.id, podcastFeedTokenListener.topicId))
 		: []
-	if (!podcastFeedTokenListener || !topic || topic.inspectionKind) {
+	if (!podcastFeedTokenListener || !topic || isInspectionTopic(topic)) {
 		return feedRequestContext.text("not found", 404)
 	}
 	feedRequestContext.set("analyticsTopic", { topicId: topic.id, isPublic: topic.visibility === "public" })

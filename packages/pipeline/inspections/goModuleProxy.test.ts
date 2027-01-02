@@ -1,13 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
-import {
-	isUnknownGoModule,
-	parseGoModFile,
-	readGoModFile,
-	readGoModuleRelease,
-	readGoModuleVersions,
-} from "./goModuleProxy"
+import { parseGoModFile, readGoModFile, readGoModuleRelease, readGoModuleVersions } from "./goModuleProxy"
 import { runWithoutBackoff, stubGoModuleProxy } from "./goModuleTestFixtures"
-import { PackageRegistryError } from "./packageRegistryFetch"
+import { isUnknownPackageError, PackageRegistryError } from "./packageRegistryFetch"
 
 const MODULE_PATH = "github.com/BurntSushi/toml"
 const modules = {
@@ -62,7 +56,7 @@ test("a proxy that stays down fails after its retries", async () => {
 	restoreFetch = goModuleProxyStub.restoreFetch
 	const error = await runWithoutBackoff(() => readGoModuleVersions(MODULE_PATH)).catch((thrownError) => thrownError)
 	expect(error).toBeInstanceOf(Error)
-	expect(isUnknownGoModule(error)).toBe(false)
+	expect(isUnknownPackageError(error)).toBe(false)
 	expect(goModuleProxyStub.requestedUrls).toHaveLength(5)
 })
 
@@ -74,7 +68,7 @@ test("a module the proxy does not know is asked for once", async () => {
 
 		// the proxy's 404 or 410 ends the read after one request
 		expect(error).toBeInstanceOf(PackageRegistryError)
-		expect(isUnknownGoModule(error)).toBe(true)
+		expect(isUnknownPackageError(error)).toBe(true)
 		expect(goModuleProxyStub.requestedUrls).toHaveLength(1)
 	}
 })

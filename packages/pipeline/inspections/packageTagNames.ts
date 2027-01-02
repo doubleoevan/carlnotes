@@ -33,6 +33,38 @@ export function isRepositoryOfPackage({ githubOwner, githubName }: RepositoryNam
 }
 
 /**
+ * Checks whether a name is the last part of a package's name: next.js for next, core for @babel/core, and go-redis for
+ * github.com/redis/go-redis/v9.
+ */
+export function isLastNamePartOfPackage({
+	writtenName,
+	packageName,
+}: {
+	writtenName: string
+	packageName: string
+}): boolean {
+	return (
+		toPlainName(writtenName.replace(/\.js$/i, "")) === toPlainName(toLastNamePart(packageName).replace(/\.js$/i, ""))
+	)
+}
+
+/**
+ * Returns the last part of a package's name, without the scope, group or path: core for @babel/core and go-redis for
+ * github.com/redis/go-redis/v9.
+ */
+export function toLastNamePart(packageName: string): string {
+	return withoutModuleMajorVersion(packageName).split(/[/:]/).at(-1) ?? packageName
+}
+
+/**
+ * Returns a package's name without the major version of a Go module, which has a host in front of its path. The npm
+ * package @acme/v2 keeps its name.
+ */
+export function withoutModuleMajorVersion(packageName: string): string {
+	return packageName.replace(/^([\w-]+\.[^/]+\/.+)[/.]v\d+$/, "$1")
+}
+
+/**
  * Returns a name in lower case with nothing but its letters and digits.
  */
 export function toPlainName(writtenName: string): string {

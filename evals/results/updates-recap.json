@@ -1,26 +1,26 @@
 {
 	"name": "updates-recap",
-	"passedRunCount": 23,
+	"passedRunCount": 24,
 	"runCount": 24,
-	"ranOn": "2026-12-31",
-	"commit": "7aa8bcbb",
+	"ranOn": "2027-01-02",
+	"commit": "a8918f0b",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "7aa0bcc5520cced2b9030a144886eff463b3bf658a5697b65a5ef465d690bd38",
+	"writerFingerprint": "795648adf034b9b5593a61cb2ef4a1bef05f31cc6329e1ff8b00bb5fed2e611c",
 	"graderFingerprint": "89cdb7b9efb95bed4b96be4961df64ad00aaf1fda38ebf74faaaaffc32b3860f",
 	"suiteFingerprint": "5a17df596cbfee032d5685aee99db35401135b3a0313cdb103823e1238522b08",
-	"costDollars": 0.312942,
+	"costDollars": 0.324638,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
 		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
 		"eval-kimi-k3": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 325.398888,
+	"ledgerDollars": 98.95737,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 23,
+		"passed": 24,
 		"total": 24
 	},
 	"added": {

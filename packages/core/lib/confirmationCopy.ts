@@ -1,5 +1,6 @@
 import { CHAT_NAME } from "@carlnotes/contracts/chat"
 import { isLeaderRole } from "@carlnotes/contracts/enums"
+import { SKILL_GUIDE_BUDGET_DOLLARS } from "@carlnotes/contracts/packageSkills"
 import type { ConfirmElementProps } from "./confirmElement"
 
 const DELETE_CONFIRMATION_BODY = "This can't be undone."
@@ -137,5 +138,20 @@ export function toRemoveTopicConfirmation({
 		children: "The team's members stop following it. Adding it back later leaves their emails off.",
 		confirmLabel: "Remove",
 		cancelLabel: "Keep it",
+	}
+}
+
+/** The label of the button that makes the Skill of a Finding's package, and of the button that confirms it. */
+export const MAKE_SKILL_LABEL = "Make a Skill"
+
+/**
+ * Returns the confirmation of Make a Skill, which names the Finding by its title, such as "eslint 10.0.0".
+ */
+export function toMakeSkillConfirmation(findingTitle: string): ConfirmationCopy {
+	return {
+		title: `Make a Skill from ${findingTitle}?`,
+		children: `This creates a public Skill and starts its first update. Carl then reads the package's upgrade guide, for at most $${SKILL_GUIDE_BUDGET_DOLLARS}.`,
+		confirmLabel: MAKE_SKILL_LABEL,
+		cancelLabel: "Cancel",
 	}
 }

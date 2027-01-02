@@ -60,6 +60,13 @@ export function toHttpsRepositoryUrl(listedUrl: string): string {
 		.replace(/\.git$/, "")
 }
 
+/**
+ * Returns the url of a file's plain text for the url of the file's page on github.com. Returns any other url unchanged.
+ */
+export function toGitHubRawFileUrl(pageUrl: string): string {
+	return pageUrl.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\//, "https://raw.githubusercontent.com/$1/")
+}
+
 // the error for a url that names no repository on github.com
 function toNotGitHubRepositoryUrlError(url: string): RepositoryReadError {
 	return new RepositoryReadError("notGitHubRepositoryUrl", `not a GitHub repository url: ${url}`)

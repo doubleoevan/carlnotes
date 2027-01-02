@@ -2,6 +2,7 @@ import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { toFileName } from "@carlnotes/contracts/inspectionFindings"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
+import { isInspectionTopic, type TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { ComponentType, ReactNode } from "react"
 import { ChapterInspectionFindingsReadContext, useChapterInspectionFindingsRead } from "../hooks/useInspectionFinding"
@@ -155,18 +156,18 @@ export function toChapterInspectionFindingId(
 	chapter: Pick<PodcastEpisodeChapter, "inspectionFindingId">,
 	chapterTopicFeed: Pick<ChapterTopicFeed, "topic">,
 ): string | undefined {
-	return chapterTopicFeed.topic.inspectionKind ? (chapter.inspectionFindingId ?? undefined) : undefined
+	return isInspectionTopic(chapterTopicFeed.topic) ? (chapter.inspectionFindingId ?? undefined) : undefined
 }
 
 export type ChapterTopicFeed = {
 	topicFindings: TopicFinding[]
-	// the topic, with the team or owner and the image that a chapter's finding note shows where the caller has them, and
-	// an inspection Topic's kind and what the reader may do with its findings, which a finding chapter's popup reads
+	// the topic, with the team or owner and the image that a chapter's finding note shows if the caller has them
+	// a finding chapter's popup reads the Topic's kind and what the reader may do with an inspection Topic's findings
 	topic: Pick<TopicResponse, "id" | "name" | "prompt" | "visibility"> &
 		Partial<
 			Pick<
 				TopicResponse,
-				"owner" | "teamLink" | "image" | "inspectionKind" | "canReadFixPrompts" | "canUpdateInspectionFindings"
+				"owner" | "teamLink" | "image" | "canReadFixPrompts" | "canUpdateInspectionFindings" | keyof TopicKindFields
 			>
 		>
 	isRatable: boolean

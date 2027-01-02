@@ -568,7 +568,9 @@ Set `GITHUB_PUBLIC_TOKEN` in Doppler, in both the dev and the prd config, before
 inspection Topics. Health Code Inspections require it. It is a new fine-grained GitHub token with public repository read
 only and no permission granted, so it reads what an anonymous request reads and a private repository reads as not
 found. The app and the worker send it to `api.github.com` alone. It is apart from the release sync's `GITHUB_TOKEN`.
-Without it, every repository read fails and sends GitHub no request.
+Without it, every repository read fails and sends GitHub no request, and Open Source Releases keeps its last list. An
+organization can refuse a fine-grained token that lives longer than 366 days. The app then reads none of that
+organization's repositories, so give the token a year at most.
 
 ## Edge cache
 

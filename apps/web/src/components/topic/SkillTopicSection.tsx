@@ -4,17 +4,12 @@ import {
 	type SkillTopicSectionProps,
 } from "@carlnotes/core/components/SkillTopicSection"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { CpuAi, ExternalLink } from "lucide-react"
-import { AnchorLink } from "@/components/common/AnchorLink"
+import { CpuAi } from "lucide-react"
+import { LaunchLink } from "@/components/common/LaunchLink"
 import { ReadingCard } from "@/components/common/ReadingCard"
 import { Button } from "@/components/primitives/button"
-import {
-	HIGHLIGHTED_PAGE_BUTTON_CLASS,
-	SCRIPTED_HIDDEN_CLASS,
-	SCRIPTED_ONLY_CLASS,
-	STANDALONE_LINE_LINK_CLASS,
-} from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
+import { HIGHLIGHTED_PAGE_BUTTON_CLASS, SCRIPTED_HIDDEN_CLASS, SCRIPTED_ONLY_CLASS } from "@/lib/styleClasses"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { SafeNoteText } from "./TopicScanRecap"
 
@@ -26,6 +21,7 @@ export function SkillTopicSection({ topic }: SkillTopicSectionProps) {
 }
 
 const SKILL_ELEMENTS: SkillTopicElements = {
+	GuideDescription: ({ children }) => <p className="mb-2 text-sm">{children}</p>,
 	Card: ReadingCard,
 	Section: ({ title, action, children }) => (
 		<CollapsibleSection
@@ -58,14 +54,7 @@ const SKILL_ELEMENTS: SkillTopicElements = {
 	PackageHeading: ({ packageName, href, children, onPress }) => (
 		<div className="flex items-center justify-between gap-3">
 			<h3 className="min-w-0 text-lg font-bold wrap-anywhere">{packageName}</h3>
-			<AnchorLink
-				onClick={onPress}
-				className={cn(STANDALONE_LINE_LINK_CLASS, "inline-flex shrink-0 items-center gap-1")}
-				href={href}
-			>
-				{children}
-				<ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-			</AnchorLink>
+			<LaunchLink label={children} href={href} onClick={onPress} className="shrink-0" />
 		</div>
 	),
 	Markdown: (props) => (

@@ -4,6 +4,7 @@
 import { type Frequency, isAdminRole } from "@carlnotes/contracts/enums"
 import { type InspectionScheduleOptions, toInspectionScanSchedule } from "@carlnotes/contracts/inspectionSchedule"
 import { type ScanSchedule, type ScheduledSlotChange, toScanSchedule } from "@carlnotes/contracts/scanSchedule"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
@@ -76,7 +77,7 @@ export async function loadTopicScheduledSlotSchedules(
 		const { topic } = row
 		const isSchedulePaused = topic.schedulePausedAt !== null
 		const scheduleChanges = scheduleChangesByTopicId.get(topic.id) ?? []
-		if (!topic.inspectionKind) {
+		if (!isInspectionTopic(topic)) {
 			const scanSchedule = isSchedulePaused ? null : toScanSchedule(topic)
 			return {
 				topic,

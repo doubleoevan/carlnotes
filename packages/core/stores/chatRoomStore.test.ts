@@ -1,6 +1,6 @@
 // the badge store's one rule: a chat room opened this session clears the count everywhere at once
 
-import { expect, test } from "bun:test"
+import { afterAll, expect, test } from "bun:test"
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
 import {
 	addChatRooms,
@@ -10,6 +10,9 @@ import {
 	toFirstChatMention,
 	toNextChatRoomsCursor,
 } from "./chatRoomStore"
+
+// clear the store for the next test file
+afterAll(() => setChatRooms([]))
 
 // one waiting chat mention, which is what a badge counts
 const CHAT_MENTION: ChatMention = {

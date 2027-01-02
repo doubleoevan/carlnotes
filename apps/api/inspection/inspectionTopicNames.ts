@@ -1,4 +1,5 @@
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { toTopicRoleFilter } from "@carlnotes/db/contentFilters"
@@ -7,13 +8,16 @@ import { githubRepositoryGrants, inspectionRepositories } from "@carlnotes/db/sc
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 
-type InspectionTopicIdentity = Pick<typeof topics.$inferSelect, "id" | "name" | "visibility" | "inspectionKind">
+type InspectionTopicIdentity = Pick<
+	typeof topics.$inferSelect,
+	"id" | "name" | "visibility" | "topicKind" | "inspectionKind"
+>
 // Older private inspections used both forms as automatic titles. Never replace an owner's custom title.
 function hasDefaultInspectionName(topic: InspectionTopicIdentity): boolean {
 	return (
 		// require a nonpublic inspection topic
 		topic.visibility !== "public" &&
-		topic.inspectionKind !== null &&
+		isInspectionTopic(topic) &&
 		// recognize the supported default names
 		((topic.inspectionKind === "quality" && topic.name === "Quality inspection") ||
 			(topic.inspectionKind === "performance" && topic.name === "Private performance inspection") ||
@@ -72,7 +76,13 @@ export async function loadAdminPrivateInspectionNames(
 	return new Map(
 		rows.map((row) => [
 			row.id,
-			hasDefaultInspectionName({ id: row.id, visibility: "private", name: row.name, inspectionKind: row.kind })
+			hasDefaultInspectionName({
+				id: row.id,
+				visibility: "private",
+				name: row.name,
+				topicKind: "inspection",
+				inspectionKind: row.kind,
+			})
 				? toInspectionTopicName(row, row.kind)
 				: row.name,
 		]),

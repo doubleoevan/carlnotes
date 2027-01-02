@@ -10,6 +10,7 @@ import {
 	type ScheduledSlotChange,
 	toScheduledSlots,
 } from "@carlnotes/contracts/scanSchedule"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { scans } from "@carlnotes/db/schema/scans"
@@ -67,7 +68,7 @@ export async function loadChangeableScheduledSlot(
 	}
 
 	// a slot that has started is running if its Topic has a Scan or Inspection going, and past if not
-	const runningTable = topic.inspectionKind ? inspections : scans
+	const runningTable = isInspectionTopic(topic) ? inspections : scans
 	const [runningRun] = await db
 		.select({ id: runningTable.id })
 		.from(runningTable)

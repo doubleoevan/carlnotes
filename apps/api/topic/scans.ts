@@ -9,6 +9,7 @@ import {
 	storedScanSourceResults,
 } from "@carlnotes/contracts/scanSourceResults"
 import { toSourceResultLabel, toUrlHost } from "@carlnotes/contracts/sources"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { isManualScanWaiting, isTopicFirstScanWaiting } from "@carlnotes/db/dailySpendCutoffs"
 import { scans } from "@carlnotes/db/schema/scans"
@@ -64,7 +65,7 @@ export async function runManualScan(
 	if (authorization.status === "forbidden") {
 		return authorization
 	}
-	if (topic.inspectionKind !== null) {
+	if (isInspectionTopic(topic)) {
 		return { status: "inspectionTopic" }
 	}
 	if (authorization.status !== "allowed") {

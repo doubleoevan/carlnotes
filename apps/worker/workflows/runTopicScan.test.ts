@@ -1,6 +1,7 @@
-// tests for the queues that a Scan runs on: a manual Scan has slots that no scheduled Scan takes, and a Scan runs its
-// stages on the queue that its workflow started on
+// checks the queues that a Scan runs on, and that Scans start the explainer Topic Post of their Topic once.
+// a manual Scan has slots that no scheduled Scan takes, and a Scan runs its stages on the queue of its workflow
 import { afterAll, beforeAll, expect, test } from "bun:test"
+import { TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE, toScanTaskQueue } from "@carlnotes/pipeline/scanWorkflowClient"
 import type { TestWorkflowEnvironment } from "@temporalio/testing"
 import { SCAN_CLOSING_TASK_QUEUE } from "./runTopicScan"
@@ -25,16 +26,18 @@ type ScanRun = Awaited<ReturnType<TestWorkflowEnvironment["client"]["workflow"][
 // the Scan workflows file that both scan Workers load
 const SCAN_WORKFLOWS_PATH = new URL("./runTopicScan.ts", import.meta.url).pathname
 
-// a scan Worker on one queue, whose stages record the queue they ran on. its ingest ends as failed, so the Scan starts
-// no podcast episode, push, or topic memory child, and it waits for the given release first
+// a scan Worker on one queue, whose stages record the queue they ran on.
+// its ingest waits for the given release and then fails, so the Scan starts no podcast episode or topic memory child
 function toScanWorker(
 	taskQueue: string,
 	events: string[],
 	{
 		whenIngestReleased = Promise.resolve(),
+		isExplainerTopicPostDue,
 		...workerOptions
 	}: Partial<WorkflowTestWorker> & {
 		whenIngestReleased?: Promise<void>
+		isExplainerTopicPostDue?: boolean
 	} = {},
 ): WorkflowTestWorker {
 	return {
@@ -45,7 +48,7 @@ function toScanWorker(
 			ingestForScan: async (scanId: string) => {
 				events.push(`${taskQueue} ingest ${scanId}`)
 				await whenIngestReleased
-				return { status: "failed", budget: {} }
+				return { status: "failed", budget: {}, isExplainerTopicPostDue }
 			},
 			reviewForScan: async (scanId: string) => {
 				events.push(`${taskQueue} review ${scanId}`)
@@ -145,6 +148,81 @@ test("a scheduled Scan that started on the Scan queue runs its stages there", as
 		`${SCAN_TASK_QUEUE} review scheduled-before`,
 		"closed scheduled-before",
 	])
+}, 30_000)
+
+test("two Scans of one Topic start its explainer Topic Post once, and neither Scan waits for it", async () => {
+	// keep the save of the explainer Topic Post open until both Scans have ended
+	const workerEvents: string[] = []
+	const { promise: whenTopicPostReleased, resolve: releaseTopicPost } = Promise.withResolvers<void>()
+	const topicPostWorker: WorkflowTestWorker = {
+		taskQueue: TOPIC_POST_TASK_QUEUE,
+		workflowsPath: new URL("./publishTopicPost.ts", import.meta.url).pathname,
+		activities: {
+			saveExplainerTopicPost: async (topicId: string) => {
+				workerEvents.push(`saved for ${topicId}`)
+				await whenTopicPostReleased
+				return "post-1"
+			},
+			writeTopicPostSummary: async (topicPostId: string) => {
+				workerEvents.push(`summary of ${topicPostId}`)
+			},
+		},
+	}
+
+	// run both Scans to their end, and then let the explainer Topic Post's workflow end too
+	const { workflow } = testEnvironment.client
+	const testWorkers = [
+		toScanWorker(SCAN_TASK_QUEUE, workerEvents, { isExplainerTopicPostDue: true }),
+		toClosingWorker(workerEvents),
+		topicPostWorker,
+	]
+	await runWithTestWorkers(testEnvironment, testWorkers, async () => {
+		for (const scanId of ["first", "second"]) {
+			await workflow.execute("runTopicScanWorkflow", {
+				taskQueue: SCAN_TASK_QUEUE,
+				workflowId: `scan-${scanId}-${crypto.randomUUID()}`,
+				args: [scanId, "topic-skill", "owner-1", "manual"],
+			})
+		}
+
+		// expect both Scans to have closed before the explainer Topic Post gets its summary
+		expect(workerEvents).toContain("closed second")
+		expect(workerEvents).not.toContain("summary of post-1")
+		releaseTopicPost()
+		await workflow.getHandle("explainer-topic-post-topic-skill").result()
+	})
+
+	// expect one save for both Scans, and the summary after it
+	expect(workerEvents.filter((workerEvent) => workerEvent.startsWith("saved for"))).toEqual(["saved for topic-skill"])
+	expect(workerEvents.at(-1)).toBe("summary of post-1")
+}, 30_000)
+
+test("a Scan ends as usual if the workflow of its explainer Topic Post can't start", async () => {
+	const workerEvents: string[] = []
+	const interceptorPath = new URL("./failingChildStartTestFixtures.ts", import.meta.url).pathname
+	const runTestWorkflowResult = await runTestWorkflow({
+		testEnvironment,
+		workflowName: "runTopicScanWorkflow",
+		workflowArgs: ["unstarted", "topic-unstarted", "owner-1", "manual"],
+		taskQueue: SCAN_TASK_QUEUE,
+		workers: [
+			toScanWorker(SCAN_TASK_QUEUE, workerEvents, {
+				isExplainerTopicPostDue: true,
+				interceptors: { workflowModules: [interceptorPath] },
+			}),
+			toClosingWorker(workerEvents),
+		],
+	})
+	expect(runTestWorkflowResult).toBeUndefined()
+	expect(workerEvents).toEqual([
+		`${SCAN_TASK_QUEUE} ingest unstarted`,
+		`${SCAN_TASK_QUEUE} review unstarted`,
+		"closed unstarted",
+	])
+
+	// expect no workflow of the explainer Topic Post, so that the Topic's next Scan can start one
+	const unstartedWorkflowHandle = testEnvironment.client.workflow.getHandle("explainer-topic-post-topic-unstarted")
+	await expect(unstartedWorkflowHandle.describe()).rejects.toThrow("not found")
 }, 30_000)
 
 test("the trigger picks the queue that a Scan's workflow starts on", () => {

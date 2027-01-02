@@ -3,6 +3,7 @@
 import type { RoomTopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { PODCAST_EPISODE_SPEAKER_NAMES } from "@carlnotes/contracts/podcastEpisodes"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatRoomAttachments, chatRoomMessages } from "@carlnotes/db/schema/chat"
@@ -12,13 +13,12 @@ import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { MODEL_CHAT_TURN_FAILED_REJECTION } from "@carlnotes/models/models"
 import { type ChatReplyPart, type ChatReplyStream, streamChatReply } from "@carlnotes/pipeline/chat/index"
 import { reportError } from "@carlnotes/server/monitoring"
-import { decryptChatText } from "@carlnotes/server/privateText"
+import { decryptChatText, encryptChatText } from "@carlnotes/server/privateText"
 import { and, eq, ne, sql } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { type ChatTurnToolCalls, toEmptyChatTurnToolCalls, toTopicEditPreviewTools } from "../tool/chatTools"
 import type { ChatProposalResult } from "./chatProposals"
 import { recordChatRoomTurn } from "./chatSpendRows"
-import { encryptChatText } from "./encryption"
 import { saveLinkPreviews } from "./linkPreviews"
 import { answerChatRoomProposal, recordChatRoomProposal } from "./roomProposals"
 import { buildModelRoomQuestion } from "./roomQuestion"
@@ -200,7 +200,7 @@ async function answerChatRoomTopicEdit({
 	deviceTimeZone,
 }: AnswerChatRoomTopicEditOptions): Promise<{ isTopicEditor: boolean; chatProposalResult?: ChatProposalResult }> {
 	// Only editors of scan Topics can preview changes in a room.
-	if (!topic || topic.inspectionKind || !(await isAllowed(postingUserId, "topic:edit", topic))) {
+	if (!topic || isInspectionTopic(topic) || !(await isAllowed(postingUserId, "topic:edit", topic))) {
 		return { isTopicEditor: false }
 	}
 

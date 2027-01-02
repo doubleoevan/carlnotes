@@ -25,6 +25,7 @@ const eventsByWorkflow: Record<string, BotAnalyticsEvent[]> = {
 	backfillTopicImagesWorkflow: ["topic_image_backfill_finished"],
 	publishTopicPostWorkflow: ["topic_post_publication_finished"],
 	summarizeTopicPostWorkflow: ["topic_post_summary_finished"],
+	publishExplainerTopicPostWorkflow: ["topic_post_publication_finished"],
 	recordTopicPostDiscussionWorkflow: ["topic_post_discussion_recorded", "topic_post_discussion_failed"],
 	receivePersonalSourcesEmail: ["personal_sources_email_finished"],
 	summarizePersonalSourcesContext: ["personal_sources_summary_finished"],

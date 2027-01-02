@@ -12,7 +12,7 @@ import {
 } from "@carlnotes/contracts/home"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db, isPublicAndShown } from "@carlnotes/db"
-import { toNotAdminBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
+import { isNotExplainerTopicPost, toNotAdminBlockedAuthorFilter } from "@carlnotes/db/contentFilters"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { cacheJson } from "@carlnotes/db/redis"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
@@ -197,8 +197,13 @@ export const isReadyTopicVideoOfPodcastEpisode = and(
 	eq(topicVideos.status, "ready"),
 )
 
-// a Topic Post the home may list. its topic is one the home may list, and its author is under no admin block
-const isTopicPostListedOnHome = and(isTopicListedOnHome, toNotAdminBlockedAuthorFilter(topicPosts.authorUserId))
+// a Topic Post the home may list. its topic is one the home may list, its author is under no admin block, and it is not
+// an explainer Topic Post
+const isTopicPostListedOnHome = and(
+	isTopicListedOnHome,
+	toNotAdminBlockedAuthorFilter(topicPosts.authorUserId),
+	isNotExplainerTopicPost,
+)
 
 // the featured published Topic Posts the home may list in their order, then the newest, one per topic
 async function loadHomeTopicPostIds({ isFeaturedOnly }: HomeReadOptions): Promise<string[]> {

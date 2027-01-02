@@ -5,10 +5,12 @@ import type { ActivityResponse, MonthlySpend } from "./activity"
 import type { ChatRoomMessagePage } from "./chat"
 import type { UnseenCommentMention } from "./commentMentions"
 import type { DashboardKind, DashboardResponse } from "./dashboards"
+import type { TopicKind } from "./enums"
 import type { TopicFinding } from "./findings"
 import type { TopicCard } from "./home"
 import type { McpScanStatus } from "./mcpScanStatus"
 import type { NoteResponse, NotesResponse } from "./notes"
+import type { PackageSkill } from "./packageSkills"
 import type { PersonalSourcesSendResult } from "./personalSources"
 import type { PodcastEpisode, PodcastEpisodeSummary } from "./podcast"
 import type { ProfileResponse } from "./profilePage"
@@ -136,13 +138,14 @@ export type McpViewData = {
 	topicMemories?: McpViewTopicMemories
 }
 
-// the Journal view shows public-facing text and pages through the same read-only tool. an inspection Topic's Binder is
-// its Journal of field notes, which the view titles as such. absent from an api older than the field
+// the Journal view shows public-facing text and pages through the same read-only tool. topicKind picks its title
+// an MCP view that was stored before topicKind existed reads the two flags
 export type McpViewTopicMemories = {
 	topicId: string
 	pageNumber: number
 	pageCount: number
 	items: Pick<TopicMemory, "id" | "text">[]
+	topicKind?: TopicKind
 	isInspectionTopic?: boolean
 	isSkillTopic?: boolean
 }
@@ -192,7 +195,10 @@ export type McpViewTopics =
 
 // the search tool's structured result: the search's page with every row's absolute url, the search that found it, and
 // the search page's absolute url
-type McpSearchRow = SearchRow & { url: string }
+type McpSearchRow = SearchRow & { url: string; skill?: McpFindingSkill }
+
+// the public Skill of a finding's package as every tool returns it
+export type McpFindingSkill = { title: string; url: string; package: PackageSkill }
 
 export type McpSearchPage = Omit<SearchResultsPage, "rows"> & {
 	rows: McpSearchRow[]

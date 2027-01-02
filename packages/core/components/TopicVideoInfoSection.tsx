@@ -1,7 +1,6 @@
 // the film's section of a topic's info: the latest podcast episode's film as one row, with the film's poster under
 // a play button that opens the Video dialog, the podcast episode's title, and its details
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { TOPIC_VIDEO_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import type { ComponentType, ReactNode } from "react"
 import { toPodcastEpisodePosterUrl } from "../lib/podcastEpisodePlayback"
 import type { PodcastEpisodeRowProps } from "./PodcastEpisodeRow"
@@ -15,10 +14,11 @@ export type TopicVideoInfoSectionElements = {
 	VideoButton: ComponentType<PodcastEpisodeVideoButtonProps>
 }
 
-// the topic's latest podcast episode, whether the section leads the info, the section's class, the film's Subscribe
-// button, and the app's elements
+// podcastEpisode is the topic's latest podcast episode, and label is what the Topic's kind calls its film
+// isFirst is true if the section leads the info
 type TopicVideoInfoSectionProps = {
 	podcastEpisode: PodcastEpisode | null
+	label: string
 	isFirst?: boolean
 	className?: string
 	filmSubscribeButton?: ReactNode
@@ -30,6 +30,7 @@ type TopicVideoInfoSectionProps = {
  */
 export function TopicVideoInfoSection({
 	podcastEpisode,
+	label,
 	isFirst,
 	className,
 	filmSubscribeButton,
@@ -39,7 +40,7 @@ export function TopicVideoInfoSection({
 		return null
 	}
 	return (
-		<Section label={TOPIC_VIDEO_NAME} isFirst={isFirst} className={className}>
+		<Section label={label} isFirst={isFirst} className={className}>
 			{/* the poster's play button in the play button's place, then the row's own title and details */}
 			<Row
 				podcastEpisode={podcastEpisode}

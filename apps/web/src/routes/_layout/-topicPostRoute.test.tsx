@@ -18,11 +18,14 @@ const TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d5e"
 const DRAFT_ID = "00000000-0000-4000-8000-000000000001"
 const TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${TOPIC_POST_ID}/what-agents-shipped`
 
-// a public Topic's link Topic Post, and a private Topic's Topic Post, which a visitor may not read
+// a public Topic's link Topic Post, a private Topic's Topic Post, which a visitor may not read, and the app's own link
+// Topic Post
 const LINK_TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d6f"
 const LINK_TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${LINK_TOPIC_POST_ID}/flat-burrs`
 const PRIVATE_TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d70"
+const EXPLAINER_TOPIC_POST_ID = "9b1c2d3e-4f5a-4b6c-8d7e-0f1a2b3c4d71"
 const PRIVATE_TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${PRIVATE_TOPIC_POST_ID}/kept-private`
+const EXPLAINER_TOPIC_POST_PATH = `/topics/${TOPIC_ID}/agents/posts/${EXPLAINER_TOPIC_POST_ID}/flat-burrs`
 
 // the post's page head, as the api returns it
 const TOPIC_POST_HEAD = {
@@ -126,6 +129,16 @@ const PRIVATE_TOPIC_POST_HEAD = {
 	jsonLd: null,
 } satisfies PageHead
 
+// the explainer Topic Post's head, which leaves the page out of search results and lets a crawler follow its link
+const EXPLAINER_TOPIC_POST_HEAD = {
+	...LINK_TOPIC_POST_HEAD,
+	canonicalUrl: null,
+	cardUrl: `https://carlnotes.com${EXPLAINER_TOPIC_POST_PATH}`,
+	isIndexed: false,
+	areLinksFollowed: true,
+	jsonLd: null,
+} satisfies PageHead
+
 // the paths the fake fetch was asked for, oldest first
 const requestedPaths: string[] = []
 
@@ -143,6 +156,10 @@ beforeAll(() => {
 		}
 		if (pathname.endsWith(`${PRIVATE_TOPIC_POST_ID}/page`)) {
 			return Promise.resolve(Response.json({ head: PRIVATE_TOPIC_POST_HEAD, topicPost: null, userState: null }))
+		}
+		if (pathname.endsWith(`${EXPLAINER_TOPIC_POST_ID}/page`)) {
+			const topicPost = { ...LINK_TOPIC_POST, id: EXPLAINER_TOPIC_POST_ID, path: EXPLAINER_TOPIC_POST_PATH }
+			return Promise.resolve(Response.json({ head: EXPLAINER_TOPIC_POST_HEAD, topicPost, userState: null }))
 		}
 		return Promise.resolve(Response.json({ error: "not found" }, { status: 404 }))
 	}) as typeof fetch
@@ -205,6 +222,24 @@ test("a public topic's link Topic Post renders its article card and its takes on
 	expect(html).toContain("grinder test that matters for this Topic")
 	expect(html).toContain("settled a long argument")
 	expect(html).not.toContain("Loading post")
+})
+
+// many Topics share one article, so the article's own page is the one that search results show
+test("the explainer Topic Post declares noindex, follow and links the article without nofollow", async () => {
+	const { router } = await loadRouter(EXPLAINER_TOPIC_POST_PATH)
+	const html = renderToString(<RouterProvider router={router} />)
+	expect(html).toContain('<meta name="robots" content="noindex, follow"')
+	expect(html).not.toContain('rel="canonical"')
+	expect(html).not.toContain("application/ld+json")
+
+	// the article's link has no nofollow, and another link Topic Post stays indexed
+	const articleLinks = html.match(
+		new RegExp(`<a [^>]*href="${RegExp.escape(TOPIC_POST_LINK_PREVIEW_STORY.url)}"[^>]*>`, "g"),
+	)
+	expect(articleLinks).not.toBeNull()
+	expect(articleLinks?.join("")).not.toContain("nofollow")
+	const { router: linkTopicPostRouter } = await loadRouter(LINK_TOPIC_POST_PATH)
+	expect(renderToString(<RouterProvider router={linkTopicPostRouter} />)).not.toContain('name="robots"')
 })
 
 // a visitor who may not read the Topic Post gets its line at once, never a loading state the browser would have to end

@@ -268,12 +268,6 @@ export function toReadingTimeLabel({
 	return `${Math.max(1, Math.round(readingMinutes))} min ${resourceKind === "unknown" ? "read" : resourceKind}`
 }
 
-// the label of the control that stops a running Scan
-export const STOP_SCAN_LABEL = "Stop this Brew"
-
-// the label of a running Scan
-export const SCAN_RUNNING_LABEL = "Carl is Brewing…"
-
 /**
  * A section's count with its noun, for the far right of the section's title. Nothing for a count of zero, and nothing
  * for a count that is not known yet.

@@ -1,12 +1,11 @@
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { PodcastEpisodeSearchRow, SearchRow } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytics"
 import type { ComponentType, ReactNode } from "react"
 import { toTimeAgoLabel } from "../lib/chatMessages"
-import { toPodcastEpisodeKindLabel } from "../lib/inspectionTopicPage"
 import { toPodcastEpisodeVideoPill } from "../lib/topicVideoDisplay"
 import type { PodcastEpisodeVideoButtonProps } from "./PodcastEpisodeVideoButton"
 import type { TitleAndDetailsRowProps } from "./TitleAndDetailsRow"
@@ -17,13 +16,8 @@ export type PublishedResultDetailsProps = {
 	path: string
 	title: string
 	image: TopicImageUrls | null
-	// the Topic, whose inspection kind labels a podcast episode Inspection in place of Podcast
-	topic: {
-		id: string
-		name: string
-		inspectionKind?: InspectionKind | null
-		packageSkill?: TopicImageLinkProps["packageSkill"]
-	}
+	// the Topic, whose kind labels a podcast episode
+	topic: { id: string; name: string } & TopicKindFields
 	occurredAt: string | null
 	listenerCount?: number | null
 	podcastEpisode?: PodcastEpisodeSummary | null
@@ -56,16 +50,12 @@ export function PublishedResultDetails({
 	const age = occurredAt ? toTimeAgoLabel(Date.parse(occurredAt), Date.now()) : ""
 	const texts =
 		kind === "podcastEpisode"
-			? [
-					toPodcastEpisodeKindLabel(topic.inspectionKind, topic.packageSkill),
-					age,
-					toCountLabel(listenerCount ?? 0, "listener"),
-				]
+			? [toTopicKindDefinition(topic).podcastEpisodeLabel, age, toCountLabel(listenerCount ?? 0, "listener")]
 			: ["Post", age]
 	return (
 		<>
 			{image ? (
-				<TopicImageLink packageSkill={topic.packageSkill} size="thumbnail" name={title} image={image} path={path} />
+				<TopicImageLink topic={topic} size="thumbnail" name={title} image={image} path={path} />
 			) : (
 				<KindIcon kind={kind} />
 			)}

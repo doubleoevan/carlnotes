@@ -61,7 +61,7 @@ afterEach(() => {
 
 // a matched row in the column order the match reads select, with a distance on a meaning match: the episode's id, its
 // topic, scan, status, kind, title, description, season, number, audio key and size, duration, listeners, and publish
-// time, then its topic's name and visibility
+// time, then its topic's name, kind, and visibility
 function toMatchRow(podcastEpisodeId: string, distance?: number): unknown[] {
 	const matchFields = [
 		...toPublishedPodcastEpisodeRow({
@@ -77,6 +77,7 @@ function toMatchRow(podcastEpisodeId: string, distance?: number): unknown[] {
 			publishedAt: "2026-01-01T00:00:00Z",
 		}),
 		"Agents",
+		"topic",
 		null,
 		null,
 		"public",
@@ -173,7 +174,7 @@ test("a full list of text matches embeds nothing and reads no meaning match", as
 			path: "/topics/topic-1/agents/episodes/2026/1",
 			date: "2026-01-01T00:00:00.000Z",
 			count: 4,
-			topic: { id: "topic-1", name: "Agents", inspectionKind: null, packageSkill: null },
+			topic: { id: "topic-1", name: "Agents", topicKind: "topic", inspectionKind: null, packageSkill: null },
 		}),
 	)
 	expect(embedRetrievalQuerySpy).not.toHaveBeenCalled()

@@ -166,8 +166,9 @@ release the order and close the gap. A change SHALL purge the author's profile p
 
 The profile page SHALL show a collapsible "Signature posts" section directly below Signature podcasts, on the web and in
 the mobile app: the person's featured Topic Posts in order, then every other published Topic Post of theirs, newest
-first, six cards a page, counted whole in its title. The person SHALL see every post, and anyone else the posts of
-public Topics alone. A section with no card SHALL be absent, and the page SHALL show no other Topic Post section.
+first, six cards a page, counted whole in its title. The person SHALL see every post but those on an Inspection that
+they can't open, and anyone else the posts of public Topics alone. A section with no card SHALL be absent, and the page
+SHALL show no other Topic Post section.
 
 #### Scenario: Nothing featured lists every post newest first
 
@@ -190,6 +191,11 @@ public Topics alone. A section with no card SHALL be absent, and the page SHALL 
 
 - **WHEN** a person has published no Topic Post that the reader may read
 - **THEN** the profile page shows no Signature posts section
+
+#### Scenario: A post on a closed Inspection
+
+- **WHEN** a person wrote a Topic Post on an Inspection that isn't public, and can't open that Inspection any more
+- **THEN** their own view of the section leaves the post out and doesn't count it
 
 ### Requirement: The owner features posts from the profile page's action menu
 

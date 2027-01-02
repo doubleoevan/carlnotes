@@ -70,6 +70,7 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
   ffmpeg, and the prompts under `prompts/`.
 - `packages/pipeline/` — the scan pipeline: ingesters, review, chat replies and retrieval, attachments, link previews,
 	  private Personal sources confirmation and Topic matching under `personalSources/`,
+  the new major versions of packages under `majorReleases/`,
   the podcast episode, its film render, offline video scenes and fixed-input benchmark under `topicVideo/`, the images of a Resource's page that its
   films show under `resourceImages/`, what follows a Topic Post's publish under
   `topicPosts/`, an Inspection's repository reader, snapshot, finder, rechecks, and comparison under `inspections/`,

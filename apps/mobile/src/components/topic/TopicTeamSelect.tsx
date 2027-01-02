@@ -1,18 +1,23 @@
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
+import { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
 import { NEW_TEAM_OPTION, toTeamChoices } from "@carlnotes/core/lib/topicTeamChoices"
+import { useContext } from "react"
 import { View } from "react-native"
 import { MultiCombobox } from "@/components/common/MultiCombobox"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { TeamInviteFields } from "@/components/invite/TeamInviteFields"
+import { SectionTargetContext } from "@/components/layout/SectionAnchor"
 import { Text } from "@/components/primitives/text"
 import { SessionTextInput } from "@/components/session/SessionTextInput"
 
 /**
  * Presents the shared Topic team's selection and new-team fields with native controls.
+ * The form's sheet opens at these fields if the Topic needs a team.
  */
 export function TopicTeamSelect({ teamField }: { teamField: TopicTeamField }) {
+	const sectionTargetRef = useContext(SectionTargetContext)
 	return (
-		<View className="gap-3">
+		<View ref={teamField.isTeamMissing ? sectionTargetRef : undefined} collapsable={false} className="gap-3">
 			<MultiCombobox
 				label="Teams"
 				options={[...toTeamChoices(teamField.offeredTeams), NEW_TEAM_OPTION]}
@@ -20,7 +25,13 @@ export function TopicTeamSelect({ teamField }: { teamField: TopicTeamField }) {
 				onUpdateValues={teamField.setSelectedTeamIds}
 				placeholder="Pick teams…"
 				emptyLabel={teamField.isLoading ? "Loading…" : "No teams to pick."}
+				isChoiceMissing={teamField.isTeamMissing}
 			/>
+			{teamField.isTeamMissing && (
+				<Text accessibilityRole="alert" className="text-sm text-destructive">
+					{MISSING_FIELD_NOTES.team}
+				</Text>
+			)}
 			{teamField.loadError && <Text className="text-destructive">{teamField.loadError}</Text>}
 			{teamField.isNewTeamSelected && (
 				<>

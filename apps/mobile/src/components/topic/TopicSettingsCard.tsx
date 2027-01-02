@@ -1,11 +1,11 @@
 import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { INSPECTION_CLIPBOARD_COPY, toClipboardWorkspaces } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { toTopicInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
-import { isInspectionTopic, toTopicSettingsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toAgeLabel, toDollarLabel, toDurationLabel } from "@carlnotes/core/lib/labels"
 import { toDeviceScheduleLabel } from "@carlnotes/core/lib/topicSchedule"
+import { toTopicSourcesHeading } from "@carlnotes/core/lib/topicSources"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import type { ReactNode } from "react"
 import { View } from "react-native"
@@ -31,7 +31,7 @@ export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResp
 	const hasFooter = topic.monthCostDollars !== null || Boolean(topic.podcast)
 	const personalSourcesClassName = hasFooter ? undefined : "border-b border-dashed border-separator-strong"
 	return (
-		<CollapsibleSection title={toTopicSettingsTitle(topic)} hasClosedDivider>
+		<CollapsibleSection title={toTopicKindDefinition(topic).settingsTitle} hasClosedDivider>
 			<View className={INFO_CARD_CLASS}>
 				<InfoSection label="Frequency" isFirst>
 					<Text className="text-sm">{toDeviceScheduleLabel(topic)}</Text>
@@ -58,8 +58,8 @@ export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResp
 					</InfoSection>
 				</View>
 				<View className="border-t border-dashed border-separator-strong">
-					<InfoSection label={`Sources · ${topic.sources.length} of ${MAX_TOPIC_SOURCES}`}>
-						<TopicSources sources={topic.sources} />
+					<InfoSection label={toTopicSourcesHeading(topic)}>
+						<TopicSources topic={topic} />
 					</InfoSection>
 				</View>
 				{personalSources ?? <TopicPersonalSourcesSection topic={topic} className={personalSourcesClassName} />}

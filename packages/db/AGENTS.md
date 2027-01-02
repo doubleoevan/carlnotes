@@ -424,9 +424,17 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `toVisibleAuthorFilter` joins the two filters for `commentRows`, `reactionRows`, `sharedComments`, and
   `reactionSignals`. Each takes its ids or columns, so the api's reads and the pipeline's topic scan email and push
   recipients import the one copy.
-- `inviteFilters.ts` — `loadUserEmail`, `toInviteAddressedToUserFilter` (the invitations addressed to a user by
-  account or verified address), and `toPendingTopicInviteFilter` (the topic invitations still waiting for an answer).
-  Both take one loaded user, or `JOINED_USER_INVITE_ADDRESS`, the joined `users` row's own columns, for a read of
+  `isNotExplainerTopicPost` leaves the explainer Topic Post out of a list that spans Topics, in a query that joins the
+  Topic.
+- `topicKindFilters.ts` — the kinds of Topic as SQL filters, built from the definitions in
+  `@carlnotes/contracts/topicKinds`: `scanTopicFilter`, `inspectionTopicFilter`, and `editableSourcesFilter`, the kinds
+  whose Sources a person edits. A trigger fills `topics.topic_kind` for a row that the previous release writes, and two
+  check constraints tie the kind to `inspection_kind` and `package_skill`. `topicKinds.integration.test.ts` checks both,
+  and that a second Open Source Releases can't be inserted.
+- `inviteFilters.ts` — `loadUserEmail`, `toRecipientFilter` (the rows that name a user by account or verified address,
+  in two columns of any table), `toInviteAddressedToUserFilter` (the invitations among them), and
+  `toPendingTopicInviteFilter` (the topic invitations still waiting for an answer). Each takes one loaded user, or
+  `JOINED_USER_INVITE_ADDRESS`, the joined `users` row's own columns, for a read of
   many users at once.
 - `noteBadges.ts` — `loadNoteBadges`, the unread edit and comment counts on each note a user may see, `loadNoteCounts`,
   the same counts summed for many users in one grouped read, and `saveNoteRead`, the read time that clears them.
@@ -625,6 +633,16 @@ in digest order, so two Inspections of one repository never block each other.
 Replay the shared Inspection reads migration only against an isolated database before release.
 
 `schema/packageSkills.ts` keeps package assignments, immutable Skill entry revisions, extraction holds, coverage lines with separate disproved, refused and untestable outcomes and one scheduled publication per package. Use skillPackageKey for the name columns and keep the pair in JSON. Existing npm keys remain unchanged. The guarded release job calls `prepareSkillIndex.ts` before its transaction to build and verify the assignment index concurrently for existing installations. The assignment index on `skill_extractions` keeps each coverage read scoped to the package, Topic and generation. The newest outcome for a guide URL, version and change line replaces earlier attempts. A coverage line records the two repair attempts independently. Keep the verified public excerpt and mark incomplete calls separately. The guide job key includes the registry, package and writer revision. Removing a Topic detaches its receipts so reassignment preserves the budget and completed work. The Topic stores a read projection and version for optimistic edits. During a branch move the publication head records the old and proposed SHAs separated by a colon. After reconciliation it holds only the observed head.
+
+`findingSkills.ts` ties a Finding to a Skill through `findings.package_key`: `loadSkillTopicsOfFindings` returns the
+Skill Topic of each Finding whose package has one, and `hasPublicSkill` is the same rule as an SQL filter. Two keys name
+one package across Go's major suffixes. On Open Source Releases `findingPermissions.ts` lets only an admin rate.
+`adminSkills.ts` loads the admin console's rows: the changes that each Skill still lacks, the waiting publications and
+the entries that an admin can retire.
+
+No code reads `resources.engagement`, `findings.viewer_count`, or `package_skills.next_release_check` with its index
+`skill_release_due` any more. The release after the one that adds `topics.topic_kind` drops them, together with the
+trigger and its function `fill_topic_kind`.
 
 ## Inspection Skills
 

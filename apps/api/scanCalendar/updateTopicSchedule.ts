@@ -6,15 +6,17 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
+import { type FixedSettingRejection, toFixedSettingRejection } from "../topic/fixedTopicSettings"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
 import { saveEditedTopicScheduleAndPause } from "../topic/saveTopicSchedule"
 import { authorizeScheduleEdit, type ScheduleEditRefusal, type ScheduleVersionConflict } from "./scheduleVersions"
 
-// what the card's save did: saved at a version, a Topic the user may not see or edit, a daily frequency past the
-// owner's limit, or a write from a stale read with the version stored now
+// what the card's save did: saved at a version, a Topic the user may not see or edit, a fixed frequency, a daily
+// frequency past the owner's limit, or a write from a stale read with the version stored now
 export type UpdateTopicScheduleResult =
 	| { status: "saved"; scheduleVersion: number }
 	| ScheduleEditRefusal
+	| FixedSettingRejection
 	| ScheduleVersionConflict
 	| DailyFrequencyRejection
 
@@ -36,6 +38,15 @@ export async function updateTopicSchedule({
 	const scheduleEditRefusal = await authorizeScheduleEdit(userId, topic)
 	if (!topic || scheduleEditRefusal) {
 		return scheduleEditRefusal ?? { status: "missing" }
+	}
+
+	// refuse a new frequency on a Topic with a fixed frequency
+	const fixedSettingRejection = toFixedSettingRejection(
+		topic,
+		payload.frequency === topic.frequency ? [] : ["frequency"],
+	)
+	if (fixedSettingRejection) {
+		return fixedSettingRejection
 	}
 
 	// a move onto a daily frequency takes a daily Topic from the owner who funds its scans

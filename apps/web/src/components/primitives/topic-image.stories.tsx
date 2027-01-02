@@ -38,10 +38,19 @@ export const Priority: Story = { ...Page, args: { ...Page.args, priority: true }
 
 // Compact images keep the inspection type in the accessible name.
 export const InspectionIconOnly: Story = {
-	args: { size: "page", inspectionKind: "upgrades", isBadgeIconOnly: true, className: "w-36" },
+	args: {
+		size: "page",
+		topic: { topicKind: "inspection", inspectionKind: "upgrades" },
+		isBadgeIconOnly: true,
+		className: "w-36",
+	},
 }
 
 // Compare a full Skill card, a compact header and a plain search thumbnail.
-export const Skill: Story = { args: { packageSkill: { registry: "npm", name: "hono" } } }
+export const Skill: Story = { args: { topic: { topicKind: "skill" } } }
 export const SkillHeader: Story = { args: { ...Skill.args, isBadgeIconOnly: true, className: "w-36" } }
 export const SkillThumbnail: Story = { args: { ...Skill.args, size: "thumbnail" } }
+
+// The Releases Topic has its own badge.
+export const ReleasesTopic: Story = { args: { topic: { topicKind: "releases" } } }
+export const ReleasesTopicHeader: Story = { args: { ...ReleasesTopic.args, isBadgeIconOnly: true, className: "w-36" } }

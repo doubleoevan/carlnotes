@@ -32,7 +32,7 @@ function TitleAndDetailsRowStory({ rank, selected }: { rank?: number; selected?:
 			details={
 				<>
 					{!selected && <Coffee className="size-[18px] shrink-0" />}
-					<TopicSearchResultDetails viewerCount={11} subscriberCount={8} />
+					<TopicSearchResultDetails topic={{ topicKind: "topic" }} viewerCount={11} subscriberCount={8} />
 				</>
 			}
 			action={

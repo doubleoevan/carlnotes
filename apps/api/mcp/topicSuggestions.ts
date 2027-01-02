@@ -1,5 +1,6 @@
 // read-only routing uses the list_topics cursor and result budgets
 
+import type { TopicKind } from "@carlnotes/contracts/enums"
 import type { SuggestTopicsPayload } from "@carlnotes/contracts/personalSourcesPayloads"
 import {
 	START_TOPIC_DRAFT_LABEL,
@@ -61,6 +62,7 @@ export async function suggestTopics(userId: string, payload: SuggestTopicsPayloa
 	const displayTopicsById = new Map(displayTopics.map((topic) => [topic.id, topic]))
 	const countedTopics = matches.topics.map((topic) => ({
 		...topic,
+		topicKind: displayTopicsById.get(topic.id)?.topicKind,
 		viewerCount: displayTopicsById.get(topic.id)?.viewerCount,
 		latestPodcastEpisode: latestEpisodes.get(topic.id) ?? null,
 		weeklyFindingCount: weeklyFindingCounts.get(topic.id) ?? 0,
@@ -123,6 +125,7 @@ async function loadSuggestionDisplayTopics(topicIds: string[]): Promise<
 	{
 		id: string
 		name: string
+		topicKind: TopicKind
 		ownerId: string
 		visibility: "public" | "invite" | "private"
 		// the topic's image hash
@@ -139,6 +142,7 @@ async function loadSuggestionDisplayTopics(topicIds: string[]): Promise<
 		.select({
 			id: topics.id,
 			name: topics.name,
+			topicKind: topics.topicKind,
 			ownerId: topics.ownerId,
 			visibility: topics.visibility,
 			imageHash: topics.imageHash,

@@ -9,7 +9,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/primitives/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
-import { HIGHLIGHTED_PAGE_BUTTON_CLASS, MENU_OPTION_CLASS } from "@/lib/styleClasses"
+import { HIGHLIGHTED_PAGE_BUTTON_CLASS, MENU_OPTION_CLASS, MENU_SEARCH_FIELD_CLASS } from "@/lib/styleClasses"
 
 /**
  * Add a topic to the team: attach one the user already has, or open the modal that makes a new one.
@@ -75,7 +75,7 @@ export function AddTopicButton({
 					onChange={(event) => setTopicFilter(event.target.value)}
 					placeholder={ADD_TOPIC_LABELS.placeholder}
 					aria-label={ADD_TOPIC_LABELS.filter}
-					className="placeholder:text-muted-foreground mb-1 w-full bg-transparent px-2 py-1.5 text-sm outline-none"
+					className={MENU_SEARCH_FIELD_CLASS}
 				/>
 				<div className="max-h-56 overflow-y-auto">
 					{filteredTopics.map((topic) => (

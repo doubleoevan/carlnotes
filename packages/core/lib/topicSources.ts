@@ -1,6 +1,10 @@
 import { DEFAULT_SOURCES, toCustomSourceOption, toDefaultSource, toSourceSummary } from "@carlnotes/contracts/sources"
-import type { TopicDetails } from "@carlnotes/contracts/topics"
+import { isFixedTopicSetting, type TopicKindFields } from "@carlnotes/contracts/topicKinds"
+import { MAX_TOPIC_SOURCES, type TopicDetails } from "@carlnotes/contracts/topics"
 import type { AddedSource } from "../hooks/useTopicFields"
+
+// a Topic's Sources with its kind
+export type TopicWithSources = TopicKindFields & Pick<TopicDetails, "sources">
 
 // both renderers use the same source identity, order, and status
 export type TopicSourceRow = {
@@ -12,9 +16,28 @@ export type TopicSourceRow = {
 }
 
 /**
- * Lists the default Sources, including those switched off, followed by custom Sources.
+ * Returns the heading over a Topic's Sources, with their count and limit unless code chooses the Sources.
  */
-export function toTopicSourceRows(sources: TopicDetails["sources"]): TopicSourceRow[] {
+export function toTopicSourcesHeading(topic: TopicWithSources): string {
+	return isFixedTopicSetting(topic, "sources") ? "Sources" : `Sources · ${topic.sources.length} of ${MAX_TOPIC_SOURCES}`
+}
+
+/**
+ * Returns every default Source, switched on or off, and then the custom Sources.
+ * If code chooses a Topic's Sources, returns only these Sources, each by its name.
+ */
+export function toTopicSourceRows(topic: TopicWithSources): TopicSourceRow[] {
+	const { sources } = topic
+	if (isFixedTopicSetting(topic, "sources")) {
+		return sources.map((topicSource) => ({
+			id: topicSource.id,
+			sourceKind: topicSource.summary,
+			summary: "",
+			isMuted: false,
+			screeningMessage: null,
+		}))
+	}
+
 	// retain each default's position regardless of whether this Topic enables it
 	const defaultKeys = new Set(sources.flatMap((source) => toDefaultSource(source.sourceKind)?.key ?? []))
 	const defaults = DEFAULT_SOURCES.map((source) => ({

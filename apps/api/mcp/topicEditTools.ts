@@ -213,7 +213,7 @@ export function toTopicWriteCall({
 // shape an edit's result: a rejection's text, a preview's question and confirmation, or each save's line
 function toEditTopicToolResult(editTopicResult: EditTopicResult): CallToolResult {
 	if (editTopicResult.status === "missing" || editTopicResult.status === "forbidden") {
-		return toTextResult(toRejectionText(editTopicResult.status), true)
+		return toTextResult(toRejectionText(editTopicResult), true)
 	}
 
 	// a preview saves nothing, and says what the user must agree to and how to confirm it

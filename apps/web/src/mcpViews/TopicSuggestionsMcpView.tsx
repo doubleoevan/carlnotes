@@ -239,6 +239,7 @@ function EditableTopicRow({
 			}
 			details={
 				<TopicSearchResultDetails
+					topic={topic}
 					viewerCount={topic.viewerCount}
 					subscriberCount={topic.subscriberCount}
 					latestPodcastEpisode={topic.latestPodcastEpisode}

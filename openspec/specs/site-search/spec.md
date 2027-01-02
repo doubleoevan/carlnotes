@@ -9,14 +9,14 @@ Define one permission-aware search over Topics, Findings, and Podcast Episodes f
 
 The api SHALL hold one search function that takes the caller, a query, the result kinds, a sort, a page, and a page
 size, and returns that page of rows with the row count, the page, the page count, and the page size. The kinds SHALL be
-the Filters menu's `topics`, `inspections`, `skills`, `podcastEpisodes`, `topicPosts`, `findings`, `teams`, and `users`, all of them if none are named, and a
-`users` row SHALL be a profile. The sort SHALL be one of the sort menu's `relevant`, `newest`, and `trending`,
-`relevant` if none is named. The page SHALL count from 1, and the page size SHALL be one of the table's page sizes, 10
-if none is named. The view `unread` or `bookmarked` SHALL search Findings alone, the one kind with either mark, and tags
-a result must have SHALL leave out teams and profiles, which have none. A query shorter than `SEARCH_MIN_CHARS` SHALL
-return no rows, and one shorter than three characters SHALL find no Finding, since the title index narrows nothing
-shorter. `GET /api/search` SHALL serve it, and the search bar, the `/search` page, and the MCP `search` tool SHALL each
-call it, with no other search route for these kinds.
+the Filters menu's `topics`, `inspections`, `skills`, `releases`, `podcastEpisodes`, `topicPosts`, `findings`, `teams`,
+and `users`, all of them if none are named, and a `users` row SHALL be a profile. The sort SHALL be one of the sort
+menu's `relevant`, `newest`, and `trending`, `relevant` if none is named. The page SHALL count from 1, and the page size
+SHALL be one of the table's page sizes, 10 if none is named. The view `unread` or `bookmarked` SHALL search Findings
+alone, the one kind with either mark, and tags a result must have SHALL leave out teams and profiles, which have none. A
+query shorter than `SEARCH_MIN_CHARS` SHALL return no rows, and one shorter than three characters SHALL find no Finding,
+since the title index narrows nothing shorter. `GET /api/search` SHALL serve it, and the search bar, the `/search` page,
+and the MCP `search` tool SHALL each call it, with no other search route for these kinds.
 
 #### Scenario: Every kind is searched by default
 
@@ -47,13 +47,21 @@ call it, with no other search route for these kinds.
   page size for the same caller
 - **THEN** all three receive the same rows in the same order
 
+#### Scenario: The Releases kind finds the Releases Topic
+
+- **WHEN** a visitor searches "open source" with the kind `releases`
+- **THEN** the page holds the Open Source Releases Topic alone, and the kind `topics` does not return it
+
 ### Requirement: The search reads every kind under that kind's view rules
 
 Each kind SHALL be read under the rule its pages apply: a Topic through the topic view filter, a Podcast Episode
-through the podcast episode view rules, a Finding only on a Topic the caller may view and, on an invite Topic, only
-from the caller's subscription's activation on, a team if it is public or the caller is an active member, and a profile
-by its public username. An admin SHALL find every Topic, Podcast Episode, and Finding. A visitor SHALL find only public
-results. `GET /api/search` SHALL sit behind `searchRateLimiter`.
+through the podcast episode view rules, a Topic Post on a Topic the caller may view, a Finding only on a Topic the
+caller may view and, on an invite Topic, only from the caller's subscription's activation on, a team if it is public or
+the caller is an active member, and a profile by its public username. An admin SHALL find every Topic that runs Scans
+with its Podcast Episodes, Topic Posts, and Findings. The admin role SHALL find nothing of an Inspection that the same
+person couldn't view without it. An Inspection of a repository that isn't public SHALL be found by nobody, and neither
+SHALL its Podcast Episodes and Topic Posts. A visitor SHALL find only public results. `GET /api/search` SHALL sit behind
+`searchRateLimiter`.
 
 #### Scenario: A visitor finds only public results
 
@@ -79,6 +87,13 @@ results. `GET /api/search` SHALL sit behind `searchRateLimiter`.
 - **WHEN** one caller sends more searches in a minute than `searchRateLimiter` allows
 - **THEN** the requests past it are rejected with 429 and read nothing
 
+#### Scenario: A former owner finds nothing of an Inspection that they handed over
+
+- **GIVEN** an admin who handed a Security Inspection over to another account
+- **WHEN** they search for its name, the title of its podcast episode or the title of its Topic Post, on the site or
+  through the MCP `search` tool
+- **THEN** the search returns none of the three
+
 ### Requirement: Findings are searched on the server by title
 
 A Finding SHALL match if its Resource's title, or its url if it has no title, contains the query, case-insensitively,
@@ -102,7 +117,8 @@ Each row SHALL take a match tier from its name and the query, both lowercased: 1
 starts with the query, 3 if a word in it starts with the query, 4 if it contains the query, and 5 for a row matched
 another way, a Podcast Episode by its description or meaning or a Finding by its url. A name SHALL be a Topic's or a
 team's name, a Podcast Episode's title, a Finding's title, and a username. Rows SHALL order by tier, then by kind in the
-order topics, inspections, skills, podcasts, posts, findings, teams, users, then by the shorter name, then by id.
+order topics, inspections, skills, releases, podcasts, posts, findings, teams, users, then by the shorter name, then by
+id.
 
 #### Scenario: An exact team name beats a topic that contains it
 

@@ -1,22 +1,17 @@
-// the Scan Calendar's Filters menu: the Scans and Inspections kinds and the followed Topics, which reads the followed
-// Topics' entries too, each with its icon, then the Daily, Weekly and Monthly frequencies and the Topics in name order,
-// each under a divider
+// the Scan Calendar's Filters menu: the kinds of Topic, the followed Topics, the frequencies, and the Topics by name
+// the followed Topics choice also loads the entries of these Topics
+import { topicKinds } from "@carlnotes/contracts/enums"
 import type { ScanCalendarResponse } from "@carlnotes/contracts/scanCalendar"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import { SCAN_CALENDAR_FILTER_LABELS } from "../lib/scanCalendarCopy"
 import { SCAN_CALENDAR_FILTER_FREQUENCIES, type ScanCalendarFilters } from "../lib/scanCalendarView"
 import { visitAction } from "../lib/visitActions"
 import type { FilterChoiceIcon } from "./InspectionFilter"
 import type { ScanCalendarElements } from "./ScanCalendar"
 
-// the kinds of entry a choice shows or hides
-const ENTRY_KINDS_BY_FILTER_CHOICE = ["scan", "inspection", "skill"] as const
-
-// each kind's, the followed Topics', and each frequency's icon
+// the icons of the followed Topics choice and of each frequency
 const FILTER_ICONS = {
-	scan: "brews",
-	inspection: "inspection",
-	skill: "skill",
 	followed: "followed",
 	daily: "clock",
 	weekly: "calendarDays",
@@ -45,16 +40,19 @@ export function ScanCalendarFilterMenu({
 }) {
 	// the kinds and the followed Topics, the frequencies, then each Topic in name order, with whether it shows
 	const choices = [
-		...ENTRY_KINDS_BY_FILTER_CHOICE.map((kind) => ({
-			key: kind,
-			icon: FILTER_ICONS[kind],
-			label: SCAN_CALENDAR_FILTER_LABELS[kind],
-			isSelected: filters.kinds[kind] ?? true,
+		...topicKinds.map((topicKind) => ({
+			key: topicKind,
+			icon: TOPIC_KIND_DEFINITIONS[topicKind].topicKindIcon,
+			label: TOPIC_KIND_DEFINITIONS[topicKind].calendarFilterLabel,
+			isSelected: filters.shownTopicKinds[topicKind],
 			onSelect: () => {
-				if (kind === "skill") {
+				if (topicKind === "skill") {
 					visitAction("visit_skill_action", { action: "filter" })
 				}
-				onFiltersChange({ ...filters, kinds: { ...filters.kinds, [kind]: !(filters.kinds[kind] ?? true) } })
+				onFiltersChange({
+					...filters,
+					shownTopicKinds: { ...filters.shownTopicKinds, [topicKind]: !filters.shownTopicKinds[topicKind] },
+				})
 			},
 		})),
 		{

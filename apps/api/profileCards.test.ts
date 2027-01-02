@@ -43,9 +43,9 @@ test("a visitor's tiles take public topics of the person and of public teams tha
 	expect(sentQueries[0]?.text).toContain('"teams"."is_public" =')
 	expect(sentQueries[0]?.text).toContain('"team_members"."is_member_visible" =')
 	expect(sentQueries[0]?.text).toContain('"topics"."visibility" =')
-	expect(sentQueries[0]?.text).toContain('(case when "topics"."inspection_kind" is null then')
+	expect(sentQueries[0]?.text).toMatch(/\(case when "topics"\."topic_kind" in \([$\d, ]+\) then/)
 	expect(sentQueries[0]?.text).not.toContain('"topic_personal_source_contexts"')
-	expect(sentQueries[1]?.text).not.toContain('"topics"."inspection_kind"')
+	expect(sentQueries[1]?.text).not.toContain('"topics"."topic_kind"')
 
 	// the person's read keeps every team, and leaves out another member's unconverted private topic
 	expect(sentQueries[1]?.text).not.toContain('"teams"."is_public"')
@@ -73,6 +73,18 @@ test("an admin's tiles take the person's own private topic only once its Persona
 	expect(sentQueries[0]?.text).not.toContain('"teams"."is_public"')
 })
 
+test("an admin finds no inspection that isn't public on somebody else's profile, and the person finds them all", async () => {
+	const INSPECTION_FILTER_PATTERN =
+		/ and \("topics"\."topic_kind" in \([^)]*\) or "topics"\."visibility" = \$\d+\)\) order by /
+
+	// read the profile as an admin, and then as the person
+	const sentQueries = stubConnectionPool(() => [])
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "admin" })
+	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "person" })
+	expect(sentQueries[0]?.text).toMatch(INSPECTION_FILTER_PATTERN)
+	expect(sentQueries[1]?.text).not.toMatch(INSPECTION_FILTER_PATTERN)
+})
+
 test("the person's own table takes every topic of every team they are an active member of", async () => {
 	const sentQueries = stubConnectionPool(() => [])
 	await loadProfileTopicTableRowPage(toProfileTableTopicFilter("user-1"), 0)
@@ -98,9 +110,9 @@ test("topics read the person's own featured items first in their order, then mos
 	await loadProfileTopicRows({ profileUserId: "user-1", profileReadAccess: "public" })
 
 	// a featured position counts only on a topic the person owns, so a team topic its owner features does not lead
-	const ownFeaturePosition = 'case when "topics"."owner_id" = $17 then "topics"."profile_order" end'
+	const ownFeaturePosition = 'case when "topics"."owner_id" = $18 then "topics"."profile_order" end'
 	expect(sentQueries[0]?.text).toContain(`order by ${ownFeaturePosition} is null`)
-	expect(sentQueries[0]?.values.slice(16, 20)).toEqual(["user-1", "user-1", "user-1", "user-1"])
+	expect(sentQueries[0]?.values.slice(17, 21)).toEqual(["user-1", "user-1", "user-1", "user-1"])
 })
 
 // a topic row in the table's column order, with its id and its visibility, and the whole list's counts after it. every

@@ -1,16 +1,9 @@
-import {
-	canonicalSkillPackage,
-	enabledSkillRegistries,
-	packageSkill,
-	type SkillRegistry,
-} from "@carlnotes/contracts/packageSkills"
 // the editable topic fields for the edit modal, and the payload they save as
 
 import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import {
 	type DayOfWeek,
 	type Frequency,
-	maxTopicFindingsOptions,
 	type ScheduledInspectionFrequency,
 	toKnownDayOfWeek,
 	toKnownFrequency,
@@ -19,28 +12,23 @@ import {
 	type WeekOfMonth,
 } from "@carlnotes/contracts/enums"
 import { DEFAULT_SOURCES, toCustomSourceOption, toDefaultSource } from "@carlnotes/contracts/sources"
-import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
+import { isFixedTopicSetting, isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
+import type { SkillDraft, UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { MAX_ATTACHMENT_CONTEXT_CHARS, type TopicResponse } from "@carlnotes/contracts/topics"
 import { type Dispatch, type SetStateAction, useState } from "react"
 import { toPossibleSourceUrls } from "../lib/topicPromptUrls"
 import { toDeviceTimeZoneTopicSchedule, toInspectionScheduledSlotFrequency } from "../lib/topicSchedule"
+import {
+	type SkillFormOptions,
+	type SkillPackageFieldState,
+	toCanonicalPackageName,
+	usePackageField,
+} from "./usePackageField"
 
 export type AddedSource = { optionKey: string; value: string; name?: string }
 
 // every editable field with its setter, plus what the modal derives from them
-export type TopicFields<Attachment> = {
-	packageField?: {
-		registry: SkillRegistry
-		previousRegistry: SkillRegistry
-		setRegistry: (value: string) => void
-		name: string
-		setName: (value: string) => void
-		required: boolean
-		previous: string
-		version: number
-		markSaved: () => void
-	}
-	isSkillPublic?: boolean
+export type TopicFields<Attachment> = SkillPackageFieldState & {
 	// receiving Sources use dedicated actions and still occupy the shared ten-Source limit
 	name: string
 	setName: (name: string) => void
@@ -104,26 +92,26 @@ export type TopicFields<Attachment> = {
 	attachmentContext: string
 }
 
-// Start only a new Skill at the highest available Findings option.
-function initialFindingsLimit(topic?: TopicResponse, skill?: { isAdmin: boolean; isNewSkill: boolean }) {
-	return (
-		topic?.maxTopicFindings ??
-		(!topic && skill?.isNewSkill && skill.isAdmin ? Math.max(...maxTopicFindingsOptions) : 10)
-	)
+// start a new Topic at the default number of Findings of its kind
+function initialFindingsLimit(topic?: TopicResponse, skillFormOptions?: SkillFormOptions): number {
+	const newTopicKind = skillFormOptions?.isNewSkill && skillFormOptions.isAdmin ? "skill" : "topic"
+	return topic?.maxTopicFindings ?? toTopicKindDefinition({ topicKind: newTopicKind }).defaultMaxTopicFindings
 }
 
 /**
- * Seeds the Topic editor's fields from an existing Topic or new-Topic defaults.
+ * Seeds the Topic editor's fields from an existing Topic, an incomplete Skill or new-Topic defaults.
  */
 export function useTopicFields<Attachment>(
 	topic: TopicResponse | undefined,
 	isMakingTopicPublic?: boolean,
-	skill?: { isAdmin: boolean; isNewSkill: boolean },
+	skillFormOptions?: SkillFormOptions,
 ): TopicFields<Attachment> {
 	// seed the editable identity, prompt, and schedule
-	const [name, setName] = useState(topic?.name ?? "")
-	const [prompt, setPrompt] = useState(topic?.prompt ?? "")
-	const [tags, setTags] = useState(topic?.tags ?? [])
+	const skillDraft = skillFormOptions?.incompleteSkill?.skillDraft
+	const startingFields = topic ?? skillDraft
+	const [name, setName] = useState(startingFields?.name ?? "")
+	const [prompt, setPrompt] = useState(startingFields?.prompt ?? "")
+	const [tags, setTags] = useState(startingFields?.tags ?? [])
 	const [frequency, setFrequency] = useState<Frequency>(toKnownFrequency(topic?.frequency ?? "weekly"))
 	// a Topic still in UTC reads in the device's time zone, so a save stores that time zone
 	const [deviceSchedule] = useState(() => toDeviceTimeZoneTopicFieldsSchedule(topic))
@@ -152,7 +140,7 @@ export function useTopicFields<Attachment>(
 	}
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
 	const [visibility, setVisibility] = useState<Visibility>(toStartingVisibility(topic, isMakingTopicPublic))
-	const [maxTopicFindings, setMaxTopicFindings] = useState(initialFindingsLimit(topic, skill))
+	const [maxTopicFindings, setMaxTopicFindings] = useState(initialFindingsLimit(topic, skillFormOptions))
 	// a new topic's podcast starts on
 	const [isPodcastEnabled, setIsPodcastEnabled] = useState(topic?.podcast?.isEnabled ?? true)
 	const [isPodcastCommentsEnabled, setIsPodcastCommentsEnabled] = useState(topic?.podcast?.isCommentsEnabled ?? true)
@@ -163,10 +151,10 @@ export function useTopicFields<Attachment>(
 	// the username invite pills to edit
 	const [usernameInvites, setUsernameInvites] = useState<string[]>([])
 	// the list of default sources that are on by key. a new topic starts with all of them on
-	const [defaultSourceKeys, setDefaultSourceKeys] = useState(() => toDefaultSourceKeys(topic))
+	const [defaultSourceKeys, setDefaultSourceKeys] = useState(() => toDefaultSourceKeys(topic, skillDraft))
 	// the kept and added source and attachment lists. a stored default source is included by the array above
 	const [keptSources, setKeptSources] = useState(toCustomSources(topic?.sources ?? []))
-	const [addedSources, setAddedSources] = useState<AddedSource[]>([])
+	const [addedSources, setAddedSources] = useState<AddedSource[]>(() => toDraftedCustomSources(skillDraft))
 	const [keptAttachments, setKeptAttachments] = useState(topic?.attachments ?? [])
 	const [pendingFiles, setPendingFiles] = useState<Attachment[]>([])
 
@@ -175,10 +163,10 @@ export function useTopicFields<Attachment>(
 		toPossibleSourceUrls(topic?.prompt ?? "", topic?.sources ?? [], []),
 	)
 
-	// a url written in the prompt becomes a Source on save unless it is dismissed here first
-	const promptSourceUrls = toPossibleSourceUrls(prompt, keptSources, addedSources).filter(
-		(url) => !dismissedSourceUrls.includes(url),
-	)
+	// a url written in the prompt becomes a Source on save unless it is dismissed here first, or the Sources are fixed
+	const promptSourceUrls = isFixedTopicSetting(topic, "sources")
+		? []
+		: toPossibleSourceUrls(prompt, keptSources, addedSources).filter((url) => !dismissedSourceUrls.includes(url))
 
 	// only attachments that have finished processing have a context to read
 	const attachmentContext = keptAttachments
@@ -187,7 +175,7 @@ export function useTopicFields<Attachment>(
 		.join("\n\n")
 		.slice(0, MAX_ATTACHMENT_CONTEXT_CHARS)
 
-	const packageFields = usePackageField(topic, visibility, skill)
+	const packageFields = usePackageField(topic, visibility, skillFormOptions)
 	return {
 		...packageFields,
 		name,
@@ -216,7 +204,7 @@ export function useTopicFields<Attachment>(
 		isSchedulePaused,
 		setIsSchedulePaused,
 		loadedIsSchedulePaused: topic?.isSchedulePaused,
-		visibility: editorVisibility(topic, visibility, packageFields.isSkillPublic),
+		visibility: editorVisibility(topic, visibility, packageFields.isAlwaysPublic),
 		setVisibility,
 		maxTopicFindings,
 		setMaxTopicFindings,
@@ -273,19 +261,19 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 
 	// Send only deliberate assignment changes from the manual form.
 	const packageField = fields.packageField
-	const packageName = packageField ? toPackageFieldName(packageField.registry, packageField.name) : ""
+	const packageName = packageField ? toCanonicalPackageName(packageField.registry, packageField.packageName) : ""
 	const hasPackageChange =
 		packageField &&
-		(packageName !== packageField.previous ||
-			(!!packageName && packageField.registry !== packageField.previousRegistry) ||
-			(packageField.required && !packageName))
+		(packageName !== packageField.savedPackageName ||
+			(!!packageName && packageField.registry !== packageField.savedRegistry) ||
+			(packageField.isRequired && !packageName))
 	// Reserve null for an explicit removal from an existing Topic.
 	return {
 		...(hasPackageChange
 			? {
 					packageSkill:
-						packageName || packageField.required ? { registry: packageField.registry, name: packageName } : null,
-					expectedSkillVersion: packageField.version,
+						packageName || packageField.isRequired ? { registry: packageField.registry, name: packageName } : null,
+					expectedSkillVersion: packageField.skillVersion,
 				}
 			: {}),
 		name: fields.name,
@@ -320,7 +308,7 @@ function toDeviceTimeZoneTopicFieldsSchedule(topic: TopicResponse | undefined) {
 		return undefined
 	}
 	const inspectionFrequency = toInspectionScheduledSlotFrequency(topic.inspectionRepository?.frequency)
-	return toDeviceTimeZoneTopicSchedule(topic, topic.inspectionKind ? inspectionFrequency : topic.frequency)
+	return toDeviceTimeZoneTopicSchedule(topic, isInspectionTopic(topic) ? inspectionFrequency : topic.frequency)
 }
 
 // the visibility the modal opens on. the Share menu asks for public, and everything else opens on the topic's own
@@ -331,14 +319,27 @@ function toStartingVisibility(topic: TopicResponse | undefined, isMakingTopicPub
 	return topic?.visibility ?? "invite"
 }
 
-// which default sources a topic has on. a new topic starts with each one of them
-function toDefaultSourceKeys(topic?: TopicResponse): string[] {
+// returns the keys of the default Sources that a topic or a Skill draft has on. any other new topic has all of them on
+function toDefaultSourceKeys(topic?: TopicResponse, skillDraft?: SkillDraft): string[] {
+	const allDefaultSourceKeys = DEFAULT_SOURCES.map((defaultSource) => defaultSource.key)
+	if (skillDraft) {
+		return allDefaultSourceKeys.filter((defaultSourceKey) =>
+			skillDraft.sources.some((draftSource) => draftSource.sourceOption === defaultSourceKey),
+		)
+	}
 	if (!topic) {
-		return DEFAULT_SOURCES.map((defaultSource) => defaultSource.key)
+		return allDefaultSourceKeys
 	}
 
 	// a stored source is a default one when it matches an entry, two stored sources can match the same entry
 	return [...new Set(topic.sources.flatMap((source) => toDefaultSource(source.sourceKind)?.key ?? []))]
+}
+
+// returns the custom Sources of a Skill draft, in the form's shape of an added Source
+function toDraftedCustomSources(skillDraft?: SkillDraft): AddedSource[] {
+	return (skillDraft?.sources ?? [])
+		.filter((draftSource) => toCustomSourceOption(draftSource.sourceOption))
+		.map((draftSource) => ({ optionKey: draftSource.sourceOption, value: draftSource.value }))
 }
 
 // the topic's sources that are not default ones
@@ -346,62 +347,9 @@ function toCustomSources(sources: TopicResponse["sources"]): TopicResponse["sour
 	return sources.filter((source) => !toDefaultSource(source.sourceKind))
 }
 
-function usePackageField(
-	topic: TopicResponse | undefined,
-	visibility: Visibility,
-	skill?: { isAdmin: boolean; isNewSkill: boolean },
-): Pick<TopicFields<unknown>, "packageField" | "isSkillPublic"> {
-	// Keep explicit clears distinct from saves by editors who cannot manage the mark.
-	const [registry, setRegistry] = useState<SkillRegistry>(topic?.packageSkill?.registry ?? "npm")
-	const [packageName, setPackageName] = useState(topic?.packageSkill?.name ?? "")
-	const [savedPackage, setSavedPackage] = useState({
-		registry: topic?.packageSkill?.registry ?? "npm",
-		name: topic?.packageSkill?.name ?? "",
-		version: topic?.skillVersion ?? 0,
-	})
-	const isNewSkill = !!skill?.isNewSkill && !topic
-	const isPackageEditable =
-		skill?.isAdmin &&
-		(isNewSkill ||
-			(topic?.canEdit && !topic.inspectionKind && topic.visibility === "public" && visibility === "public"))
-	const isSkillPublic = isNewSkill || !!savedPackage.name || !!(isPackageEditable && packageName.trim())
-	return {
-		isSkillPublic,
-		packageField: isPackageEditable
-			? {
-					registry,
-					previousRegistry: savedPackage.registry,
-					setRegistry(value) {
-						const nextRegistry = enabledSkillRegistries.find((enabledRegistry) => enabledRegistry === value)
-						if (nextRegistry) {
-							setRegistry(nextRegistry)
-						}
-					},
-					name: packageName,
-					setName: setPackageName,
-					previous: savedPackage.name,
-					version: savedPackage.version,
-					required: isNewSkill,
-					markSaved: () =>
-						setSavedPackage({
-							registry,
-							name: toPackageFieldName(registry, packageName),
-							version: savedPackage.version + 1,
-						}),
-				}
-			: undefined,
-	}
-}
-
 function editorVisibility(topic: TopicResponse | undefined, visibility: Visibility, locked?: boolean): Visibility {
 	if (topic?.inspectionRepository?.isVisibilityLocked) {
 		return "private"
 	}
 	return locked ? "public" : visibility
-}
-
-// Keep invalid edits for field validation and compare valid aliases by registry identity.
-function toPackageFieldName(registry: SkillRegistry, name: string) {
-	const parsedPackage = packageSkill.safeParse({ registry, name })
-	return parsedPackage.success ? canonicalSkillPackage(parsedPackage.data).name : name.trim()
 }

@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_LOG_TITLE, inspectionGapLabels } from "@carlnotes/contracts/inspections"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
+import { toInspectionBinderCopy, toScanHistoryCounts, toTopicMemoriesTitle } from "../components/TopicMemoriesDialog"
 import {
-	toInspectionBinderCopy,
-	toScanHistoryCopy,
-	toScanHistoryCounts,
-	toTopicMemoriesTitle,
-} from "../components/TopicMemoriesDialog"
-import {
+	inspectionReadReason,
 	toClipboardWorkspaces,
 	toInspectionReadLabel,
 	toRepositoryLineParts,
@@ -15,7 +12,6 @@ import {
 } from "./inspectionRepositoryLine"
 import {
 	DEFAULT_FINDING_STATUS_FILTERS,
-	isInspectionTopic,
 	isInspectionTopicSlug,
 	OPEN_FINDING_STATUS_FILTERS,
 	toEmptyFilterLine,
@@ -26,18 +22,10 @@ import {
 	toInspectionFindingLocation,
 	toInspectionFindingMetadataTexts,
 	toInspectionFindingStatusFiltersLabel,
-	toInspectionIssueHeading,
 	toInspectionPopupMetadata,
-	toPodcastEpisodeKindLabel,
 	toToggledInspectionFindingStatusFilters,
-	toTopicInfoTitle,
-	toTopicKindLabel,
-	toTopicNotesTitle,
-	toTopicOwnerLabel,
-	toTopicPostsTitle,
-	toTopicSettingsTitle,
+	toTopicNotesEmptyText,
 } from "./inspectionTopicPage"
-import { toTopicFindingLabels } from "./topicFindingCopy"
 
 test("the Inspection log omits the first-inspection explanation and keeps other read reasons", () => {
 	// The first entry needs only the mode. A later change of scope still needs context.
@@ -46,20 +34,24 @@ test("the Inspection log omits the first-inspection explanation and keeps other 
 	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["selection"] })).toBe(
 		"Full read · The selected workspaces changed.",
 	)
+	expect(toInspectionReadLabel({ readMode: "full", readReasons: ["rules", "age"] })).toBe(
+		"Full read · The rules for this inspection changed.",
+	)
+})
+
+test("each reason for a full read that can follow a takeover has its own text", () => {
+	expect(["rules", "age", "change", "baseline"].map((readReason) => inspectionReadReason([readReason]))).toEqual([
+		"The rules for this inspection changed.",
+		"The last full read was at least 90 days ago.",
+		"More than 30% of the selection changed.",
+		"Carl couldn’t verify the last inspection against this commit.",
+	])
 })
 
 // a finding's location fields, the rest left out because the location reads none of them
 const FINDING_LOCATION = { filePath: "src/orders.ts", startLine: 12, endLine: 30 } as InspectionFinding
 
 describe("inspection topic page", () => {
-	test("a Topic is an inspection Topic for any kind, an unknown one too", () => {
-		expect(isInspectionTopic({ inspectionKind: "performance" })).toBe(true)
-		expect(isInspectionTopic({ inspectionKind: "unknown" })).toBe(true)
-		expect(isInspectionTopic({ inspectionKind: null })).toBe(false)
-		expect(isInspectionTopic({})).toBe(false)
-		expect(isInspectionTopic(null)).toBe(false)
-	})
-
 	test("a slug that ends with an inspection kind, then inspection or not, reads as an inspection Topic's", () => {
 		expect(isInspectionTopicSlug("doubleoevan-inifinichat-performance")).toBe(true)
 		expect(isInspectionTopicSlug("doubleoevan-inifinichat-performance-inspection")).toBe(true)
@@ -67,26 +59,9 @@ describe("inspection topic page", () => {
 		expect(isInspectionTopicSlug(undefined)).toBe(false)
 	})
 
-	test("a finding's popup heading names its inspection kind's issue, and an unknown kind's an inspection issue", () => {
-		expect(toInspectionIssueHeading("performance")).toBe("Performance issue")
-		expect(toInspectionIssueHeading("unknown")).toBe("Inspection issue")
-		expect(toInspectionIssueHeading(null)).toBe("Inspection issue")
-	})
-
-	test("an inspection Topic's Topic Posts read as its Changelog, and any other Topic's as its Open Mic", () => {
-		expect(toTopicPostsTitle({ inspectionKind: "performance" })).toBe("Changelog 🚀")
-		expect(toTopicPostsTitle({ inspectionKind: null })).toBe("Open Mic 🎤")
-	})
-
-	test("the owner's label says who inspected an inspection Topic and who brews any other", () => {
-		expect(toTopicOwnerLabel({ inspectionKind: "performance" })).toBe("Inspection by")
-		expect(toTopicOwnerLabel({ inspectionKind: null })).toBe("Carl's Barista")
-	})
-
-	test("an inspection Topic's info popup reads as its kind's inspection, and any other Topic's as its Topic roast", () => {
-		expect(toTopicInfoTitle({ inspectionKind: "performance" })).toBe("Performance inspection")
-		expect(toTopicInfoTitle({ inspectionKind: "unknown" })).toBe("Inspection")
-		expect(toTopicInfoTitle({ inspectionKind: null })).toBe("Topic roast")
+	test("an empty notes section calls an inspection Topic an inspection, and every other Topic a topic", () => {
+		expect(toTopicNotesEmptyText({ inspectionKind: "performance" })).toBe("No notes on this inspection yet.")
+		expect(toTopicNotesEmptyText({ topicKind: "releases" })).toBe("No notes on this topic yet.")
 	})
 
 	test("the Clipboard counts the picked workspaces of the repository's, and the whole repository picks them all", () => {
@@ -192,13 +167,6 @@ describe("inspection topic page", () => {
 		expect(toInspectionFindingLocation({ ...FINDING_LOCATION, endLine: 12 })).toBe("src/orders.ts, line 12")
 	})
 
-	test("an inspection Topic and its podcast episode read Inspection, and any other Topic and podcast episode not", () => {
-		expect(toTopicKindLabel("performance")).toBe("Inspection")
-		expect(toTopicKindLabel(null)).toBe("Topic")
-		expect(toPodcastEpisodeKindLabel("performance")).toBe("Inspection")
-		expect(toPodcastEpisodeKindLabel(undefined)).toBe("Podcast")
-	})
-
 	test("the code link reads the symbol, or the file and its lines for top-level code", () => {
 		expect(
 			toInspectionFindingCodeLabel({ ...FINDING_LOCATION, symbolName: "OrderService.listOrders", focusLine: 20 }),
@@ -253,8 +221,8 @@ test("the Inspection log title, incomplete checks and Binder entries have distin
 	expect(inspectionGapLabels.subject).toBe("Areas Carl didn't finish")
 	expect(inspectionGapLabels.static).toBe("Static checks did not finish")
 	// Keep Binder entries distinct from the customer-facing log title.
-	expect(toInspectionBinderCopy(false).itemName).toBe("inspection note")
-	expect(toInspectionBinderCopy(true).itemsName).toBe("inspection notes")
+	expect(toInspectionBinderCopy(false).topicMemoryName).toBe("inspection note")
+	expect(toInspectionBinderCopy(true).topicMemoriesName).toBe("inspection notes")
 })
 
 test("shared row and popup mark only fixed issues with full credit", () => {
@@ -274,27 +242,17 @@ test("shared row and popup mark only fixed issues with full credit", () => {
 	}
 })
 
-test("use Skill labels from the assignment before a guide is published", () => {
-	// Name the sections independently of the public guide.
-	const skill = { packageSkill: { registry: "npm", name: "zod" } } as const
-	expect(toTopicFindingLabels(skill).section).toBe("Skill discoveries")
-	expect(toTopicFindingLabels(skill).heading).toBe("Skill discovery")
-	expect(toTopicInfoTitle(skill)).toBe("Specs")
-	expect(toTopicSettingsTitle(skill)).toBe("Configuration")
-	expect(toTopicNotesTitle(skill)).toBe("Skill notes")
-
+test("a Skill counts its Notebook in updates and notes", () => {
 	// Keep singular, plural and empty Notebook copy in sync with the visible counts.
-	const { title, journalCopy } = toScanHistoryCopy(Boolean(skill.packageSkill))
-	expect(title).toBe("Checkpoints")
-	expect(journalCopy.buttonLabel).toBe("Notebook")
+	const { journalCopy } = TOPIC_KIND_DEFINITIONS.skill
 	expect(journalCopy.pagesLabel).toBe("Release notes pages")
 	expect(journalCopy.titleIcon).toBe("💻")
 	expect(toTopicMemoriesTitle(1, journalCopy)).toBe("1 Release note")
 	expect(toTopicMemoriesTitle(2, journalCopy)).toBe("2 Release notes")
-	expect(journalCopy.emptyLine).toContain("No release notes yet")
+	expect(journalCopy.emptyJournalText).toContain("No release notes yet")
 
 	// Shorten the Checkpoints count and keep the full wording in the Notebook.
-	expect(journalCopy.ratingItemName).toBe("release note")
+	expect(journalCopy.ratedTopicMemoryName).toBe("release note")
 	expect(toScanHistoryCounts(0, 2, journalCopy)).toBe("0 updates · 2 notes")
 	expect(toScanHistoryCounts(0, 0, journalCopy)).toBe("0 updates · 0 notes")
 	expect(toScanHistoryCounts(1, 1, journalCopy)).toBe("1 update · 1 note")
@@ -302,23 +260,10 @@ test("use Skill labels from the assignment before a guide is published", () => {
 	expect(toScanHistoryCounts(1, 2, journalCopy)).toBe("1 update · 2 notes")
 })
 
-test("keep ordinary Topic labels and use lowercase notes after the display name of each Inspection kind", () => {
-	// Preserve the usual Scan Topic controls.
-	const { title, journalCopy } = toScanHistoryCopy(false)
-	expect(toTopicFindingLabels({}).section).toBe("Topic findings")
-	expect(title).toBe("Brew diary")
+test("an ordinary Topic counts its Journal in entries and takeaways", () => {
 	// Keep the ordinary Journal count, wording and emoji intact.
-	expect(journalCopy.buttonLabel).toBe("Journal")
+	const { journalCopy } = TOPIC_KIND_DEFINITIONS.topic
 	expect(journalCopy.titleIcon).toBeUndefined()
 	expect(toScanHistoryCounts(0, 0, journalCopy)).toBe("0 entries · 0 takeaways")
 	expect(toTopicMemoriesTitle(2, journalCopy)).toBe("2 Topic Takeaways 🧠")
-	expect(toTopicSettingsTitle({})).toBe("Artisanal Blend")
-	expect(toTopicNotesTitle(null)).toBe("Tasting notes")
-
-	// Keep multiword names capitalized and handle a newer kind safely.
-	expect(toTopicNotesTitle({ inspectionKind: "performance" })).toBe("Performance notes")
-	expect(toTopicNotesTitle({ inspectionKind: "quality" })).toBe("Code Quality notes")
-	expect(toTopicNotesTitle({ inspectionKind: "upgrades" })).toBe("Tech Stack notes")
-	expect(toTopicNotesTitle({ inspectionKind: "security" })).toBe("Security notes")
-	expect(toTopicNotesTitle({ inspectionKind: "unknown" })).toBe("Inspection notes")
 })

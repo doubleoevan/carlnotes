@@ -1,10 +1,13 @@
 import { nonPublicVisibilities, type Visibility, visibilities } from "@carlnotes/contracts/enums"
 import { toInspectionVisibilityMessage } from "@carlnotes/core/lib/newInspection"
 import { cn } from "@carlnotes/nightshift/classNames"
+import { Globe, Lock, Mail } from "lucide-react-native"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Text } from "@/components/primitives/text"
-import { VISIBILITY_ICONS } from "./TopicInfo"
+
+// the icon of each visibility
+export const VISIBILITY_ICONS = { private: Lock, public: Globe, invite: Mail }
 
 /**
  * A Topic's visibility field, as the web's: its label over a native choice of each allowed visibility with its icon.

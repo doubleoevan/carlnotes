@@ -1,4 +1,5 @@
 // a topic finding's details: Carl's notes, the sender's private annotation, and the stats
+import { VITE_STORY_SKILL } from "@carlnotes/core/lib/releasesTopicStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { LinkOpenerContext } from "@/components/common/AnchorLink"
 import { LLM_TOOLING_TOPIC_FIXTURE } from "../../../.storybook/fixtures"
@@ -38,6 +39,11 @@ export const Notes: Story = {}
 // the sender's private annotation under Carl's notes
 export const PrivateAnnotation: Story = {
 	args: { personalAnnotation: "Compare this with the stack we picked in March." },
+}
+
+// the Skill of the finding's package, with no play button and no film button because an embedded host plays neither
+export const PackageWithSkill: Story = {
+	args: { resource: { ...STORY_TOPIC_FINDING, skill: VITE_STORY_SKILL } },
 }
 
 // a finding Carl has not written notes for

@@ -25,7 +25,7 @@ function stubInspectionReadmeBadgeRead(
 ): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
-			return [[inspectionKind, hasPublishedInspection]]
+			return [[inspectionKind ? "inspection" : "topic", inspectionKind, hasPublishedInspection]]
 		}
 		return scores.map((score) => [
 			{
@@ -45,6 +45,13 @@ test("a published report with no finished areas shows the issue count and no num
 	const svg = await (await documentsRoute.request("/badge/topic-1.svg")).text()
 	expect(svg).toContain(">20 issues</text>")
 	expect(svg).not.toMatch(/pending|partial|[0-9]+%/)
+})
+
+test("a Security report with no finished areas shows pending and no issue count", async () => {
+	stubInspectionReadmeBadgeRead("security", [null])
+	const readmeBadgeSvg = await (await documentsRoute.request("/badge/topic-1.svg")).text()
+	expect(readmeBadgeSvg).toContain(">pending</text>")
+	expect(readmeBadgeSvg).not.toContain("issue")
 })
 
 test("a partial report with a score shows the score alone", async () => {
@@ -97,7 +104,7 @@ test("private and invite badges stay public while their pages stay gated and a r
 	// execute the badge and visitor queries against the same private repository
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
-		create table topics (id text, inspection_kind text, visibility text);
+		create table topics (id text, topic_kind text, inspection_kind text, visibility text);
 		create table inspections (id text, topic_id text, status text,report_card text);
 		create table topic_personal_source_contexts (topic_id text, public_outputs_version int);
 		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text, pause_reason text, access_change text);
@@ -106,7 +113,7 @@ test("private and invite badges stay public while their pages stay gated and a r
 
 	// the private topic, its repository, and the repository's grant
 	fixtures.exec(`
-		insert into topics values ('topic', 'performance', 'private');
+		insert into topics values ('topic', 'inspection', 'performance', 'private');
 		insert into topic_repositories values ('topic', 'owner', 1, 'grant', 'private', null, null);
 		insert into github_repository_grants values ('grant', 'owner', 1, null);
 	`)

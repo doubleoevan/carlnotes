@@ -1,7 +1,9 @@
 // measured result bounds and complete cursor traversal against controlled, live MCP fixtures
+
+import type { McpFinding } from "./findingResults"
 import { expectedFindings, largeTopicId, searchQuery } from "./mcpDirectorySmokeFixtures"
 import { check, toClient, toResultJson } from "./mcpSmokeFixtures"
-import { BOUND_SERVER_TEXT, MCP_PAGE_MAX_CHARS, MCP_PAGE_SIZE, type McpFinding, type McpPage } from "./results"
+import { BOUND_SERVER_TEXT, MCP_PAGE_MAX_CHARS, MCP_PAGE_SIZE, type McpPage } from "./results"
 import { toResultText } from "./toolTestFixtures"
 
 // the serialized page envelope may use this many characters beyond its packed item budget

@@ -1,4 +1,5 @@
 import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
+import type { TopicKindIcon } from "@carlnotes/contracts/topicKinds"
 import type { ComponentType, ReactNode } from "react"
 import type { DashboardChoice, DashboardSelectProps } from "../lib/dashboardCharts"
 import { visitAction } from "../lib/visitActions"
@@ -22,15 +23,7 @@ export type InspectionFilterProps = {
 // the menu, whose button is the standard field or, on a page's row of buttons, the plain page button, a group under a
 // divider, and a choice with its check
 // a choice's icon by name, which each app draws, or an emoji in its place
-export type FilterChoiceIcon =
-	| "clock"
-	| "calendarDays"
-	| "calendarClock"
-	| "brews"
-	| "inspection"
-	| "skill"
-	| "followed"
-	| "🚀"
+export type FilterChoiceIcon = "clock" | "calendarDays" | "calendarClock" | "followed" | "🚀" | TopicKindIcon
 
 export type InspectionFilterElements = {
 	Menu: ComponentType<

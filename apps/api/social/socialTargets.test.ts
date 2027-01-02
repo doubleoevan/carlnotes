@@ -8,9 +8,9 @@ import { toAfterSocialCursorFilter, toCommentPermissions, toSocialCursor } from 
 import { toRowCommentTarget, toRowSocialTarget, toSocialTargetValues } from "./socialTargetColumns"
 import { loadSocialTarget, resolveSocialTarget } from "./socialTargets"
 
-// a public and a private Topic's gate columns, inspection kind, and name, as a social target read selects them
-const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, null, "Coffee Roasting"]
-const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, null, "Private Notes"]
+// a public and a private Topic's gate columns and name, as a social target read selects them
+const PUBLIC_TOPIC_ROW = ["topic-1", "owner-1", "public", null, "topic", "Coffee Roasting"]
+const PRIVATE_TOPIC_ROW = ["topic-2", "owner-1", "private", null, "topic", "Private Notes"]
 
 // put the connection pool back after each test
 afterEach(() => {
@@ -26,8 +26,8 @@ test("a Topic resolves to its own page and name", async () => {
 			ownerId: "owner-1",
 			visibility: "public",
 			teamId: null,
+			topicKind: "topic",
 			name: "Coffee Roasting",
-			inspectionKind: null,
 		},
 		path: "/topics/topic-1/coffee-roasting",
 		label: "Coffee Roasting",
@@ -85,8 +85,8 @@ test("a published Topic Post resolves to its own page, and a draft and a missing
 			ownerId: "owner-1",
 			visibility: "public",
 			teamId: null,
+			topicKind: "topic",
 			name: "Coffee Roasting",
-			inspectionKind: null,
 		},
 		path: "/topics/topic-1/coffee-roasting/posts/post-1/light-roasts-ranked",
 		label: "Light Roasts, Ranked",

@@ -121,13 +121,18 @@ the draft card SHALL show it, and `createTopicFromDraft` SHALL create the Topic 
 
 ### Requirement: The New Topic button offers the chat
 The New Topic button on the home, activity, profile, and Podcast Episode pages, on a Topic page for a signed-in user who
-may not scan the Topic, and the actions menu's New topic option SHALL open a dialog whose first two choices are making
-the Topic in the form and making it with Carl, and the second SHALL open the panel on the new-topic chat. The team
-page's Add Topic SHALL keep opening its picker, whose New topic option opens the same dialog.
+may not scan the Topic, and the actions menu's New topic option SHALL open a dialog that offers making the Topic in the
+form and making it with Carl, in that order, after the Inspection choice. Carl's choice SHALL open the panel on the
+new-topic chat. The team page's Add Topic SHALL keep opening its picker, whose New topic option opens the same dialog.
 
-On web and mobile, the outlined Inspection control SHALL keep its position, dimensions and responsive labels. For an admin only, it SHALL gain a chevron and open the existing options menu with Inspection and Skill, each with its own icon. Inspection SHALL open the usual Inspection dialog. Skill SHALL open the same manual form as "Do it myself" in New skill mode. Keep the other choices in place. Show no additional button.
+On web and mobile, the outlined Inspection control SHALL keep its position, dimensions and responsive labels. For an
+admin only, it SHALL gain a chevron and open the existing options menu with Inspection, Skill and, while no Releases
+Topic exists, Releases, each with its own icon. Inspection SHALL open the usual Inspection dialog. Skill SHALL open the
+same manual form as "Do it myself" in New skill mode. Releases SHALL create and open the Open Source Releases Topic at
+once. Keep the other choices in place. Show no additional button.
 
-The scenario names about plan redirects or hiding the choice identify legacy cases. Their assertions below cover current behavior on both clients.
+The scenario names about plan redirects or hiding the choice identify legacy cases. Their assertions below cover current
+behavior on both clients.
 
 #### Scenario: A user chooses Carl
 - **WHEN** a signed-in user presses New Topic on the home page and picks making it with Carl
@@ -172,7 +177,8 @@ The scenario names about plan redirects or hiding the choice identify legacy cas
 #### Scenario: An admin sees the third choice in the app
 - **GIVEN** an admin on the free plan
 - **WHEN** the admin presses New Topic and opens the outlined Inspection control
-- **THEN** the two options are Inspection and Skill, and picking Inspection opens the new inspection dialog
+- **THEN** the options are Inspection, Skill and, while no Releases Topic exists, Releases, and picking Inspection opens
+  the new inspection dialog
 
 #### Scenario: An admin chooses Skill on either client
 - **WHEN** an admin opens the menu in New topic on web, iOS or Android
@@ -185,11 +191,17 @@ The scenario names about plan redirects or hiding the choice identify legacy cas
 
 #### Scenario: Ordinary creation paths stay ordinary
 - **WHEN** an admin chooses Do it myself or Build with Carl, opens a suggested Topic or uses an MCP creation tool
-- **THEN** no path offers Skill or sends a package assignment, and reopening the manual form has no prior Skill state
+- **THEN** no path offers Skill or Releases or sends a package assignment, and reopening the manual form has no prior
+  Skill state
 
 #### Scenario: No admin role is available
 - **WHEN** an account lacks a confirmed admin role on either client
-- **THEN** the ordinary Inspection button has no menu, no chevron and no Skill action
+- **THEN** the ordinary Inspection button has no menu, no chevron and neither a Skill nor a Releases action
+
+#### Scenario: An admin chooses Releases on either client
+- **WHEN** an admin picks Releases in the menu on web, iOS or Android
+- **THEN** the menu and the chooser close and the Open Source Releases Topic opens, with no form
+- **AND** a failure shows its reason in a toast and keeps the chooser open
 
 ### Requirement: The team page's New topic option offers the chat
 The New topic option at the end of the team page's Add Topic picker SHALL open the chooser, its form choice SHALL open the create form with the team preset as today, and its Build with Carl choice SHALL open the new-topic chat with that team already on the draft, so Carl keeps it without asking.

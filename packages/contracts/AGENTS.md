@@ -50,7 +50,8 @@ and history limits, the reply stream line, the tool calls a turn leaves, and the
 with a team's identity apart in `teamIdentity.ts` so the card contracts in `home.ts` and the team page both load it,
 `invites.ts`, `activity.ts`, `profiles.ts`, `profilePage.ts`, `admin.ts`, `search.ts`, `findings.ts`, `podcast.ts`,
 `podcastEpisodePage.ts`, `topics.ts`, with a scan's source results and scan note apart in `scanSourceResults.ts`,
-`notes.ts`, `pageHead.ts`, `pageReads.ts` (one read per page with its head, and
+`notes.ts`, `pageHead.ts` (`areLinksFollowed` marks a page that a search engine leaves out and whose links it still
+follows), `pageReads.ts` (one read per page with its head, and
 its routes in `pageReadRouteContracts.ts`),
 `pageUserStates.ts` (the user state that a shared page read sends), `pageReadRequests.ts` (each page's one page read
 request, which the web's route tests and the api's query budgets read), `signupCta.ts`, `viewerCounts.ts`, a topic's
@@ -108,6 +109,7 @@ share, `podcastEpisodeTestFixtures.ts` the podcast episode, summary, and chapter
 mobile tests and the component stories share, `scanCalendarTestFixtures.ts` the schedule, the calendar Topic, and the
 Los Angeles local time that the scan calendar's contracts, core, api, and worker tests and stories build on, and
 `textOrderTestFixtures.ts` holds `hasSubstringsInOrder`, the text order check that the api and web tests share.
+`adminTestFixtures.ts` holds the users that an admin's search finds in the core and web tests.
 
 - Universal: the root rule. It imports no `@carlnotes` package.
 - A shape both sides need lives here once. A shape only one module reads stays in that module.
@@ -164,7 +166,7 @@ the query and param schemas the api validates with, `okResponse`, the chat reply
 recording's multipart post.
 `apiRouteContracts.ts` is the route contracts the contract freeze serializes: every capability the app reaches, keyed as
 the client parity check names it, with its method, path, and schemas, and `API_ROUTE_HELPERS` for a client export that
-calls no route or only wraps another export. It holds the `ApiRouteContract` type and spreads twelve part files, one per
+calls no route or only wraps another export. It holds the `ApiRouteContract` type and spreads 13 part files, one per
 area, that import the type back, among them `topicRouteContracts.ts` (topics, topic findings, viewer counts, notes, and
 the site search), `chatRouteContracts.ts` (the private chat, the chat rooms, and the four voice routes),
 `teamRouteContracts.ts` (teams, blocks, and reports), `accountRouteContracts.ts` (activity, the app sign-up gate,
@@ -335,5 +337,28 @@ manifests through `sourceReaderManifests.ts`. The syntax list changes independen
 ## Skill Topics
 
 packageSkills.ts defines registry and package identity, eligibility and folder names, native examples and removed names, fixed compiler options, stored value and module format checks and the published projection. Editor assignments belong to the manual save payload only.
+
+`inspectionsExplainer.ts` names the docs page that every Inspection, every Skill and Open Source Releases link under
+their name. `EXPLAINER_ARTICLE` is the Topic Post about Inspections. Once it has a path, each Skill and Open Source
+Releases get it as a link Topic Post of their own, and `inspectionsExplainer.test.ts` fails until the docs page links
+it.
+`topicPostWork.ts` holds the task queue of the Topic Post workflows and the name of the workflow that publishes it.
+
+## Kinds of Topic
+
+`topicKinds.ts` holds one definition for each kind of Topic: an ordinary Topic, an Inspection, a Skill, and Open Source
+Releases. It holds the kind's name, icon, badge, title prefix, headings, button and status texts, the settings that code
+fixes, and what the kind can do. Web, mobile, the api, the worker, and MCP read a kind through `toTopicKindDefinition`,
+`isInspectionTopic`, and `isFixedTopicSetting`, so a fifth kind is one new definition. A response that names a Topic's
+package names its `topicKind` too, through the fields of `topicKindFields.ts`. `inspectionKind` and `packageSkill` stay
+in the responses for installed apps, and they say which Inspection and which package. `scripts/topicKindChecks.test.ts`
+fails on code that guesses a kind from them. `journalCopy.ts` holds the words of a Topic's Journal, of an Inspection's
+Binder, and of a Notebook.
+
+## Transfer of an Inspection
+
+`topicTransfers.ts` holds the contracts of a Transfer Offer: what its owner sends and reads, the page that each reader
+of its link gets, the estimates of the next Inspections, every refusal, and the notice in Activity. It also holds the
+limits: an offer stays open for 30 days at most, and one person sends at most 20 offers a day.
 
 In `sourceReader.ts`, `scriptUses` carries script helpers and top-level receivers outside the discovery map. `swiftImports` carries Swift module names for the same live review. Use `inspectionSkills.ts` for the historical Skill references on a report, issue or migration. Keep the recovery data private. `inspectionEstimates.ts` computes optional display bounds. Confirmation, holds and Budget use the single amount.

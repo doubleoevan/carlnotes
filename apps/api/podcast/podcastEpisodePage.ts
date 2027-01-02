@@ -141,6 +141,7 @@ async function loadPodcastEpisodePageFields({
 			roomTeams,
 			image: toTopicImageUrlsOrNull(id, topic.imageHash),
 			isTopicOwner: topic.ownerId === userId,
+			topicKind: topic.topicKind,
 			inspectionKind: topic.inspectionKind,
 			packageSkill: topic.packageSkill,
 			...(inspectionRepository === undefined ? {} : { inspectionRepository }),

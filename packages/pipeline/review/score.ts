@@ -3,6 +3,7 @@
 import type { scans } from "@carlnotes/db/schema/scans"
 import { FIRECRAWL_COST_PER_FETCH, premiumModelCost, toEstimatedTokens } from "@carlnotes/models/budget"
 import { isBudgetRejection, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
+import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import {
 	type Budget,
 	canScoreResource,
@@ -158,6 +159,7 @@ async function fetchAndScoreResource(
 			litellmApiKey,
 			topicContext.personalSources,
 			topicMemoryPrompts?.get(resourceToScore.id, resourceContent),
+			resourceToScore.packageRelease && (await loadPromptFragment("scan-review-major-release")),
 		)
 		if (!topicContext.personalSourcesVersions) {
 			await markResourceSafety(resourceToScore.id, scoredResource.isUnsafe)
@@ -173,7 +175,8 @@ async function fetchAndScoreResource(
 			scan: topicScan,
 			topicId,
 			resource: resourceToScore,
-			score: scoredResource.score,
+			// code gave a page about a major version its score
+			score: resourceToScore.packageRelease?.relevanceScore ?? scoredResource.score,
 			relevanceExplanation: scoredResource.relevanceExplanation,
 			topicContextHash: toReviewedContextHash(topicContext, isPageReadAgain),
 			isFromCustomSource: customSourceUrls.has(resourceToScore.url),

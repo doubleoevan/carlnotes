@@ -1,10 +1,10 @@
-import type { JournalCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
+import type { JournalCopy } from "@carlnotes/contracts/journalCopy"
 
 /** Scale the primary card glow down to the Notebook icon and leave the text sharp. */
-export function TopicMemoriesTitle({ title, titleIcon }: Pick<JournalCopy, "title" | "titleIcon">) {
+export function TopicMemoriesTitle({ journalTitle, titleIcon }: Pick<JournalCopy, "journalTitle" | "titleIcon">) {
 	return (
 		<>
-			{title}
+			{journalTitle}
 			{titleIcon && (
 				<>
 					{" "}

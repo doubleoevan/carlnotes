@@ -1,5 +1,6 @@
 import type { PushNotificationKind } from "@carlnotes/contracts/pushDevices"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter, toTeamHoldsTopicFilter, toUnreportedFilter } from "@carlnotes/db/contentFilters"
 import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
@@ -76,7 +77,7 @@ export async function sendChatMentionPush(
 			replyToMessageId: chatRoomMessages.replyToMessageId,
 			topicName: topics.name,
 			teamName: teams.name,
-			inspectionKind: topics.inspectionKind,
+			topicKind: topics.topicKind,
 			repositoryVisibility: inspectionRepositories.repositoryVisibility,
 		})
 		.from(chatRoomMessages)
@@ -100,7 +101,7 @@ export async function sendChatMentionPush(
 
 	// each push names the room and says who mentioned or replied, never the message, and opens the room
 	const mentionPushTitle =
-		chatMessage.inspectionKind && chatMessage.repositoryVisibility !== "public"
+		isInspectionTopic(chatMessage) && chatMessage.repositoryVisibility !== "public"
 			? "Health Code inspection"
 			: (chatMessage.topicName ?? chatMessage.teamName)
 	const mentionRoomUrl = chatMessage.topicId

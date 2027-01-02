@@ -5,13 +5,14 @@ import {
 	MANUAL_SCAN_PAUSED_LABEL,
 	SCAN_SPENT_BUDGET_LABEL,
 } from "@carlnotes/contracts/scanFailure"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useManualScanProgress } from "@carlnotes/core/hooks/useManualScanProgress"
 import { useTopicScanStatusPoll } from "@carlnotes/core/hooks/useTopicScanStatusPoll"
-import { isManualScanShown, toTopicScanAction } from "@carlnotes/core/lib/topicActions"
+import { isManualScanShown } from "@carlnotes/core/lib/topicActions"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import { router } from "expo-router"
-import { CirclePause, Coffee, CpuAi } from "lucide-react-native"
+import { CirclePause } from "lucide-react-native"
 import { Alert, View } from "react-native"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
@@ -19,6 +20,7 @@ import { Text } from "@/components/primitives/text"
 import { usePageMutation } from "@/hooks/usePageMutation"
 import { usePollWhileScanning } from "@/hooks/useTopicScan"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/pageButtonClasses"
+import { TOPIC_KIND_ICONS } from "./topicKindIcons"
 
 /**
  * Starts and stops manual scans with shared progress tracking.
@@ -48,11 +50,11 @@ export function TopicScanButton({
 	if (!isManualScanShown(topic)) {
 		return null
 	}
-	const scanAction = toTopicScanAction(Boolean(topic.packageSkill))
+	const { topicKindIcon, startButton } = toTopicKindDefinition(topic)
 	// alert why a scan is blocked, with the button to the screen that explains it: See account for a budget stop, and See
 	// plans for the daily quota where the store sells the user a plan
 	function handleBlocked(message: string, blockedPath: "/account" | typeof PLANS_PATH | null): void {
-		Alert.alert(scanAction.label, message, [
+		Alert.alert(startButton.startLabel, message, [
 			{ text: "Close", style: "cancel" },
 			...(blockedPath
 				? [
@@ -96,12 +98,12 @@ export function TopicScanButton({
 		<View className="gap-2">
 			{isRunning ? (
 				<View className="flex-row items-center gap-2">
-					<Text className="font-display text-link">{scanAction.runningLabel}</Text>
+					<Text className="font-display text-link">{startButton.runningLabel}</Text>
 					{progress.isScanning && (
 						<Button
 							variant="ghost"
 							size="icon"
-							accessibilityLabel={scanAction.stopLabel}
+							accessibilityLabel={startButton.stopLabel}
 							disabled={mutation.isPending || progress.isCancellingScan}
 							onPress={() =>
 								void mutation.run(async () => {
@@ -123,12 +125,12 @@ export function TopicScanButton({
 			) : (
 				<Button
 					className={HIGHLIGHTED_PAGE_BUTTON_CLASS}
-					accessibilityLabel={scanAction.label}
+					accessibilityLabel={startButton.startLabel}
 					disabled={mutation.isPending}
 					onPress={() => void mutation.run(handleScan)}
 				>
-					<Icon as={topic.packageSkill ? CpuAi : Coffee} className="size-4" accessible={false} />
-					<Text>{scanAction.label}</Text>
+					<Icon as={TOPIC_KIND_ICONS[topicKindIcon]} className="size-4" accessible={false} />
+					<Text>{startButton.startLabel}</Text>
 				</Button>
 			)}
 			{mutation.error && <Text className="text-sm text-destructive">{mutation.error}</Text>}

@@ -9,7 +9,8 @@ const npmMetadataSchema = z.object({
 		z
 			.object({
 				gitHead: z.string().optional().catch(undefined),
-				engines: z.object({ node: z.string().optional(), bun: z.string().optional() }).optional(),
+				// The first versions of lodash and jsdom list the names of their engines without a range.
+				engines: z.object({ node: z.string().optional(), bun: z.string().optional() }).optional().catch(undefined),
 				// Older registry entries also use a boolean deprecation flag.
 				deprecated: z
 					.union([z.string(), z.boolean()])
@@ -26,6 +27,9 @@ const npmMetadataSchema = z.object({
 })
 export type NpmPackageMetadata = z.infer<typeof npmMetadataSchema>
 
+// npm lists every version that a package ever published, so the document of drizzle-orm is 65 MB.
+export const MAX_NPM_DOCUMENT_BYTES = 100_000_000
+
 // Keep a bounded set of public metadata only. Every lookup revalidates the registry's entity tag.
 const npmMetadataCache: RegistryDocumentCache<NpmPackageMetadata> = new Map()
 
@@ -37,19 +41,22 @@ export function isKnownPublicPackageVersion(packageName: string, packageVersion:
 	return !!publishedVersions && Object.hasOwn(publishedVersions, packageVersion)
 }
 
-function toNpmPackageUrl(packageName: string): string {
+/**
+ * Returns the address of the document that lists every version of a package.
+ */
+export function toNpmPackageUrl(packageName: string): string {
 	return "https://registry.npmjs.org/".concat(encodeURIComponent(packageName))
 }
 
 /**
  * Reads the public package history from npm at most once per entity tag.
  */
-export function readNpmMetadata(packageName: string): Promise<NpmPackageMetadata> {
+export function readNpmMetadata(packageName: string, signal?: AbortSignal): Promise<NpmPackageMetadata> {
 	return readRegistryDocument({
 		documentUrl: toNpmPackageUrl(packageName),
 		parseDocument: (metadataText) => npmMetadataSchema.parse(JSON.parse(metadataText)),
-		// Large packages publish thousands of versions in a single npm registry document.
-		maxBytes: 32_000_000,
+		maxBytes: MAX_NPM_DOCUMENT_BYTES,
 		documentCache: npmMetadataCache,
+		signal,
 	})
 }

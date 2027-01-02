@@ -1,4 +1,4 @@
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { isInspectionTopic, type TopicKindFields } from "@carlnotes/contracts/topicKinds"
 import type { ChatTurnInput } from "./chatMessages"
 
 export type ChatWritingTask = "topicChat" | "teamChat" | "topicPostChat" | "newTopicChat"
@@ -6,8 +6,8 @@ export type ChatWritingTask = "topicChat" | "teamChat" | "topicPostChat" | "newT
 type ChatPage = Pick<ChatTurnInput, "teamId" | "newTopic" | "topicPost" | "podcastEpisodeChapter">
 
 /** Reserve and bill the same writer for each kind of turn. */
-export function chatWritingTask(page: ChatPage, inspectionKind?: InspectionKind | null): ChatWritingTask {
-	if (inspectionKind || page.podcastEpisodeChapter) {
+export function chatWritingTask(page: ChatPage, chatTopic?: TopicKindFields | null): ChatWritingTask {
+	if (isInspectionTopic(chatTopic) || page.podcastEpisodeChapter) {
 		return "topicChat"
 	}
 	// Follow the same order as reply context selection.

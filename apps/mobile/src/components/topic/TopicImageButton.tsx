@@ -59,7 +59,7 @@ export function TopicImageButton({
 
 // the image, whether it is still to be drawn, and for an editor, the button's label and the press that opens the
 // image sheet
-type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name" | "inspectionKind" | "packageSkill"> & {
+type TopicHeaderImageProps = Pick<TopicImageProps, "topic" | "image" | "name"> & {
 	isPending?: boolean
 	editLabel: string
 	onEdit?: () => void
@@ -69,22 +69,13 @@ type TopicHeaderImageProps = Pick<TopicImageProps, "image" | "name" | "inspectio
  * Renders a topic screen's, a podcast episode screen's, or a Topic Post screen's header image, as the image button if
  * the user may edit it, pulsing while it is still to be drawn.
  */
-export function TopicHeaderImage({
-	image,
-	name,
-	inspectionKind,
-	packageSkill,
-	isPending,
-	editLabel,
-	onEdit,
-}: TopicHeaderImageProps) {
+export function TopicHeaderImage({ topic, image, name, isPending, editLabel, onEdit }: TopicHeaderImageProps) {
 	if (!onEdit) {
 		const topicImage = (
 			<TopicImage
 				priority
 				isBadgeIconOnly
-				inspectionKind={inspectionKind}
-				packageSkill={packageSkill}
+				topic={topic}
 				image={image}
 				size="page"
 				name={name}
@@ -96,8 +87,7 @@ export function TopicHeaderImage({
 	return (
 		<TopicImageButton
 			isBadgeIconOnly
-			inspectionKind={inspectionKind}
-			packageSkill={packageSkill}
+			topic={topic}
 			priority
 			image={image}
 			size="page"

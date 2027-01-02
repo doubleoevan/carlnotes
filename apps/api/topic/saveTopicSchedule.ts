@@ -3,9 +3,10 @@
 
 import type { StoredScheduledSlotChange } from "@carlnotes/contracts/scanCalendar"
 import { toSavedWeekStart } from "@carlnotes/contracts/scheduleSaves"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import type { DbTransaction } from "@carlnotes/db"
-import { resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
+import { resolveScheduledInspectionFrequency } from "@carlnotes/db/inspectionPlan"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { scheduleChanges } from "@carlnotes/db/schema/scanCalendar"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -51,9 +52,7 @@ export async function saveTopicSchedule(
 		deviceTimeZone,
 		now = new Date(),
 	}: {
-		topic: Pick<typeof topics.$inferSelect, "id" | (typeof SCHEDULE_FIELD_NAMES)[number]> & {
-			inspectionKind?: string | null
-		}
+		topic: Pick<typeof topics.$inferSelect, "id" | "topicKind" | (typeof SCHEDULE_FIELD_NAMES)[number]>
 		scheduleFields: TopicScheduleFields
 		scheduleVersion?: number
 		deviceTimeZone?: string
@@ -61,7 +60,7 @@ export async function saveTopicSchedule(
 	},
 ): Promise<SaveTopicScheduleResult> {
 	// an inspection Topic's frequency and week are read from its repository
-	const [inspectionRepository] = topic.inspectionKind
+	const [inspectionRepository] = isInspectionTopic(topic)
 		? await transaction
 				.select({
 					scheduledFrequency: inspectionRepositories.scheduledFrequency,
@@ -165,7 +164,7 @@ export async function saveEditedTopicSchedule(
 ): Promise<SaveTopicScheduleResult> {
 	// the frequency the plan allows for an inspection Topic. a field left out keeps its stored value
 	const scheduledFrequency =
-		topic.inspectionKind && payload.scheduledFrequency
+		isInspectionTopic(topic) && payload.scheduledFrequency
 			? await resolveScheduledInspectionFrequency(
 					topic.ownerId,
 					topic.inspectionKind,

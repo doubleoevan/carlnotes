@@ -1,10 +1,10 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchTopicPage } from "@carlnotes/client/topicClient"
 import type { Topic } from "@carlnotes/contracts/profiles"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { TopicsTable as SharedTopicsTable, type TopicsTableElements } from "@carlnotes/core/components/TopicsTable"
 import type { ServerCardPages } from "@carlnotes/core/hooks/useServerPagedCards"
 import { toRemoveTopicConfirmation } from "@carlnotes/core/lib/confirmationCopy"
-import { toTopicInfoTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toKeptOverSeenLabel, topicSortValues } from "@carlnotes/core/lib/topicsTableColumns"
 import { useQuery } from "@tanstack/react-query"
 import { X } from "lucide-react-native"
@@ -83,7 +83,7 @@ function TopicPopover({ topic }: { topic: Topic }) {
 			</Button>
 			{isOpen && (
 				<Sheet
-					title={toTopicInfoTitle(query.data?.status === "visible" ? query.data.topic : null)}
+					title={toTopicKindDefinition(query.data?.status === "visible" ? query.data.topic : null).infoTitle}
 					onClose={() => setIsOpen(false)}
 				>
 					{query.data?.status === "visible" ? (

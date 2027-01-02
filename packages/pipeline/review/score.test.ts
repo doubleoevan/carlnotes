@@ -265,6 +265,29 @@ test("a safe score clears the unsafe mark and keeps the Finding", async () => {
 	expect(queryTexts.some((queryText) => queryText.startsWith('update "resources" set "is_unsafe"'))).toBe(true)
 })
 
+// code ranks the pages about major versions, so the model's score never moves one of them
+test("a page about a major version gets the score that code gave it", async () => {
+	stubScoringReplies([{ score: 0.2, isUnsafe: false, relevanceExplanation: "Version 2 drops the old handle." }])
+	const sentQueries = stubConnectionPool(({ text }) =>
+		text.startsWith('insert into "findings"') ? [["finding-1", true, 0.71]] : [],
+	)
+	const packageRelease = { packageKey: "kettle", packageVersion: "2.0.0", relevanceScore: 0.71, hasFinding: false }
+	const reviewOutcome = emptyReviewOutcome()
+	await fetchAndScoreResources(
+		[{ ...tweetResource, packageRelease }],
+		scoringScan,
+		"topic-1",
+		topicContext,
+		reviewOutcome,
+		newBudget(),
+		new Set(),
+	)
+	expect(reviewOutcome.keptFindings).toHaveLength(1)
+	const findingInsert = sentQueries.find(({ text }) => text.startsWith('insert into "findings"'))
+	expect(findingInsert?.values).toContain(0.71)
+	expect(findingInsert?.values).not.toContain(0.2)
+})
+
 test("personal priority spends the final scoring slot before ordinary links and leaves deferred work unsettled", async () => {
 	// reserve enough for one concurrent Resource while keeping the ordinary candidate first in discovery order
 	stubScoringReplies([{ score: 0.7, isUnsafe: false, relevanceExplanation: "The page compares evaluation methods." }])

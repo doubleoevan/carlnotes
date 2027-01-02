@@ -104,6 +104,10 @@ test("a private topic counts in the full snapshot only, and an all-public kind w
 	})
 	expect(writtenSnapshotByKey.get("summary:public")).toMatchObject({ topicCount: 1, viewerCount: 2 })
 	expect(writtenSnapshotByKey.get("summary:full")).toMatchObject({ topicCount: 2, viewerCount: 3 })
+
+	// the summary's Topic Post count leaves out the explainer Topic Posts
+	const topicPostCountQuery = sentQueries.find(({ text }) => text.includes('from "topic_posts"'))
+	expect(topicPostCountQuery?.text).toContain('is distinct from "topics"."explainer_topic_post_id"')
 })
 
 test("a build whose snapshots are deleted while its daily counts load writes nothing", async () => {

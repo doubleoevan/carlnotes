@@ -17,6 +17,7 @@ import * as resourceFetch from "./fetch"
 import * as filter from "./filter"
 import { reviewScan } from "./index"
 import * as maxTopicFindings from "./maxTopicFindings"
+import * as releasePageList from "./releasePageList"
 import * as resourceScoring from "./resourceScoring"
 import * as resourceTopicMemories from "./resourceTopicMemories"
 import { toTestResource } from "./reviewTestFixtures"
@@ -290,6 +291,50 @@ test("a page scored against the same context before passes the gate, and still r
 	const scan = { id: "scan-1" } as typeof scans.$inferSelect
 	const reviewSummary = await reviewScan(scan, "topic-1", [], [], newBudget())
 	expect(reviewSummary.scoredResourceIds).toEqual(["relevant-page", "filtered-page"])
+})
+
+// code chose the pages of Open Source Releases, so nothing about them is ranked or compared again
+test("a list of major versions gets a note for each place, and the next page takes the place of an unsafe page", async () => {
+	stubReviewStages([], { unrelatedResourceIds: ["whisk"] })
+	const listedPages = ["kettle", "whisk", "mug", "spoon"].map((packageKey, i) => ({
+		resource: {
+			...toTestResource(packageKey),
+			url: `https://example.com/${packageKey}`,
+			kind: "read" as const,
+			embedding: [0, 1],
+			packageRelease: { packageKey, packageVersion: "2.0.0", relevanceScore: 0.75 - i / 100, hasFinding: false },
+		},
+		shouldReviewPage: true,
+		hasOutdatedFinding: false,
+	}))
+	spyOn(releasePageList, "loadReleasePageList").mockResolvedValue({ listedPages, maxTopicFindings: 2 })
+
+	// the first page is unsafe
+	const scoreResourcesSpy = spyOn(score, "fetchAndScoreResources").mockImplementation(
+		async (resourcesToScore, _unusedTopicScan, _unusedTopicId, _unusedTopicContext, reviewOutcome) => {
+			for (const { id, url } of resourcesToScore) {
+				await reviewOutcome.onResourceConsidered?.(
+					url,
+					id === "kettle" ? { reviewOutcome: "rejected", reviewReason: "unsafe content" } : undefined,
+				)
+			}
+			return resourcesToScore.map(({ id }) => id)
+		},
+	)
+	const filterTopicFindingsSpy = spyOn(maxTopicFindings, "filterTopicFindings")
+	const topicScan = { id: "scan-1" } as typeof scans.$inferSelect
+	await reviewScan(topicScan, "topic-1", [], [], newBudget())
+	expect(scoreResourcesSpy.mock.calls.map(([resourceBatch]) => resourceBatch.map(({ id }) => id))).toEqual([
+		["kettle", "whisk"],
+		["mug"],
+	])
+
+	// the unsafe page and the page without a place are not on the list that the filter gets
+	expect(filterTopicFindingsSpy.mock.calls).toEqual([
+		["topic-1", new Set(["https://example.com/whisk", "https://example.com/mug"])],
+	])
+	expect(filter.loadResourcesToReview).not.toHaveBeenCalled()
+	expect(dedupe.dedupeResources).not.toHaveBeenCalled()
 })
 
 // a Scan that rediscovers only pages it already judged scores nothing and writes no recap, and still filters

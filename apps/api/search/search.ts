@@ -1,4 +1,5 @@
 // the site search: one function behind the search bar, the search page, and the mcp search tool, and its route
+import { topicKinds } from "@carlnotes/contracts/enums"
 import {
 	SEARCH_MIN_CHARS,
 	type SearchRequest,
@@ -7,6 +8,8 @@ import {
 	type SearchRow,
 	toSearchRequest,
 } from "@carlnotes/contracts/search"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
+import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { trackEvent, trackVisitorEvent } from "@carlnotes/server/analytics"
 import type { SQL } from "drizzle-orm"
@@ -53,11 +56,16 @@ type SearchReaderOptions = {
 // the kinds that belong to no topic, so have no tags
 const TAGLESS_RESULT_KINDS: SearchResultKind[] = ["teams", "users"]
 
-// the reader of each kind
-const SEARCH_READERS: Record<SearchResultKind, (searchReaderOptions: SearchReaderOptions) => Promise<SearchRow[]>> = {
-	topics: (searchReaderOptions) => searchTopics({ ...searchReaderOptions, isInspection: false }),
-	skills: (options) => searchTopics({ ...options, isInspection: false, isSkill: true }),
-	inspections: (searchReaderOptions) => searchTopics({ ...searchReaderOptions, isInspection: true }),
+// the reader of each kind of result. each kind of Topic is a kind of result of its own
+type SearchReader = (searchReaderOptions: SearchReaderOptions) => Promise<SearchRow[]>
+const TOPIC_SEARCH_READERS = Object.fromEntries(
+	topicKinds.map((topicKind): [TopicFeedKind, SearchReader] => [
+		TOPIC_KIND_DEFINITIONS[topicKind].topicFeedKind,
+		(searchReaderOptions) => searchTopics({ ...searchReaderOptions, topicKind }),
+	]),
+) as Record<TopicFeedKind, SearchReader>
+const SEARCH_READERS: Record<SearchResultKind, SearchReader> = {
+	...TOPIC_SEARCH_READERS,
 	podcastEpisodes: searchPodcastEpisodes,
 	topicPosts: searchTopicPosts,
 	findings: searchFindings,

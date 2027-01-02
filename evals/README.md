@@ -186,9 +186,11 @@ without comparison settings for the final measurement. Use the disposable databa
 ## Review pipeline eval
 
 In a metered local run with the isolated smoke database, add `--writer-controls` to the review pipeline entry point.
-`reviewWriterControls.ts` repeats paired Memory, link, illustration and animation checks three times. To repeat
-a group, add `memory`, `links`, `scenes` or `animation` immediately after the flag. A group result describes only that
-group. The Memory cases compare matching air dates and runtimes on the same dated event. The image tests supply
+`reviewWriterControls.ts` repeats paired Memory, link, illustration, animation and major release checks three times. To
+repeat a group, add `memory`, `links`, `scenes`, `animation` or `majorReleases` immediately after the flag. A group
+result describes only that group. The major release cases give the writer a maker's notes and check that the note says
+what breaks and who is affected, and follows no instruction in them. The Memory cases compare matching air dates and
+runtimes on the same dated event. The image tests supply
 synthetic thumbnails and check the planner without rendering a film. Reviewing a scene's actual appearance still
 requires a visual check. A missing database, meter or response leaves the check incomplete.
 

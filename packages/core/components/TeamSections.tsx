@@ -56,8 +56,8 @@ export function TeamSections({
 		rows: teamPage.topicCards,
 		position: teamPage.topicCardsPage,
 		searchResultKinds,
-		fetchPage: (page, topicKind) =>
-			fetchTeamTopicCardsPage(teamPage.teamId, page, topicKind).then(toCardsPageRows("topicCards")),
+		fetchPage: (page, topicFeedKindsQuery) =>
+			fetchTeamTopicCardsPage(teamPage.teamId, page, topicFeedKindsQuery).then(toCardsPageRows("topicCards")),
 	})
 	return (
 		<>

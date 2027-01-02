@@ -1,5 +1,6 @@
 // the tools that start, read, and stop a Topic's Scan. each calls the path the topic page calls
 
+import type { TopicKind } from "@carlnotes/contracts/enums"
 import { type McpScanStatus, type McpScanStop, SCAN_STOP_FAILED_TEXT } from "@carlnotes/contracts/mcpScanStatus"
 import { MANUAL_SCAN_PAUSED_LABEL, SCAN_SPENT_BUDGET_LABEL } from "@carlnotes/contracts/scanFailure"
 import { SITE_URL } from "@carlnotes/contracts/site"
@@ -58,7 +59,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 			// a running Scan the caller may stop shows its status, whatever the gates would say about a new one
 			const currentScanStatus = await loadMcpScanStatus(toolCaller, topic)
 			if (currentScanStatus.state === "running" && currentScanStatus.canStop) {
-				return toScanStatusResult(toolCaller, currentScanStatus, Boolean(topic.packageSkill))
+				return toScanStatusResult(toolCaller, currentScanStatus, topic.topicKind)
 			}
 
 			// start the Scan the way the topic page does, with no overage
@@ -77,7 +78,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 
 			// a started Scan and one already running both show the running status
 			const mcpScanStatus = await loadMcpScanStatus(toolCaller, topic)
-			return toScanStatusResult(toolCaller, mcpScanStatus, Boolean(topic.packageSkill))
+			return toScanStatusResult(toolCaller, mcpScanStatus, topic.topicKind)
 		},
 	)
 	mcpServer.registerTool(
@@ -101,7 +102,7 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 			if (!topic) {
 				return toPageResult(null)
 			}
-			return toScanStatusResult(toolCaller, await loadMcpScanStatus(toolCaller, topic), Boolean(topic.packageSkill))
+			return toScanStatusResult(toolCaller, await loadMcpScanStatus(toolCaller, topic), topic.topicKind)
 		},
 	)
 	mcpServer.registerTool(
@@ -148,11 +149,13 @@ export function registerScanTools({ mcpServer, toolCaller, routeTopicId }: Regis
 async function toScanStatusResult(
 	toolCaller: ToolCaller,
 	mcpScanStatus: McpScanStatus,
-	isSkillTopic: boolean,
+	topicKind: TopicKind,
 ): Promise<CallToolResult> {
-	// Select the reader's running label without changing the model's response.
+	// add the Topic's kind to the view's status alone. isSkillTopic is for a view that doesn't read the kind
 	const viewStatus =
-		isSkillTopic && mcpScanStatus.state === "running" ? { ...mcpScanStatus, isSkillTopic } : mcpScanStatus
+		mcpScanStatus.state === "running"
+			? { ...mcpScanStatus, topicKind, isSkillTopic: topicKind === "skill" }
+			: mcpScanStatus
 	const fencedScanStatus = toFencedScanStatus(mcpScanStatus)
 	return {
 		content: [{ type: "text", text: toScanStatusText(fencedScanStatus) }],

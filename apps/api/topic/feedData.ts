@@ -13,6 +13,8 @@ import { memberTopicIds, subscribedTopicIds } from "../authorization"
 import { toTeamIdentity } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
+import { canRateAdminRatedTopics } from "./findingPermissions"
+import { type FindingSkills, loadFindingSkills } from "./findingSkills"
 import {
 	TOPIC_FINDING_COLUMNS,
 	type TopicFindingRow,
@@ -35,10 +37,10 @@ export async function loadTopicFeedData(topicRows: (typeof topics.$inferSelect)[
 
 	// run the topic-batched queries together, plus the subscription and membership queries for the signed-in user
 	// biome-ignore format: one line keeps the destructure under the comment-density hook's limit
-	const [findingRows, sourceRows, attachmentRows, scanRows, monthCostRows, subscribedTopicIdSet, memberTopicIdSet, topicBylines, mentionsByTopic, teamCountRows, latestPodcastEpisodeByTopic] =
+	const [{ findingRows, findingSkills }, sourceRows, attachmentRows, scanRows, monthCostRows, subscribedTopicIdSet, memberTopicIdSet, canRateAsAdmin, topicBylines, mentionsByTopic, teamCountRows, latestPodcastEpisodeByTopic] =
 		await Promise.all([
-			// each topic's best findings, with the user's consumed and bookmarked dates
-			loadFeedFindingRows(topicIds, userId),
+			// each topic's best findings, with the user's consumed and bookmarked dates and the Skills of their packages
+			loadFeedFindings(topicIds, userId),
 			// every topic's sources and attachments
 			loadFeedSourceRows(topicIds),
 			loadFeedAttachmentRows(topicIds),
@@ -48,6 +50,8 @@ export async function loadTopicFeedData(topicRows: (typeof topics.$inferSelect)[
 			// the topics this signed-in user is subscribed to, in one query. a signed-out visitor is subscribed to none
 			userId ? subscribedTopicIds(userId, topicIds) : Promise.resolve(new Set<string>()),
 			userId ? memberTopicIds(userId, topicIds) : Promise.resolve(new Set<string>()),
+			// whether the user can rate as an admin. false if no topic is of a kind that only admins rate
+			userId ? canRateAdminRatedTopics(userId, topicRows) : Promise.resolve(false),
 			// each topic's owner, and its owning team as the user may see it
 			loadTopicBylines(topicIds, userId),
 			// the user's unseen chat room mentions, for the count badge on each topic's name
@@ -61,12 +65,14 @@ export async function loadTopicFeedData(topicRows: (typeof topics.$inferSelect)[
 	// group each dataset by topic id so that a feed can read its slice in memory
 	return {
 		findingRowsByTopic: Map.groupBy(findingRows, (row) => row.topicId),
+		findingSkills,
 		sourcesByTopic: Map.groupBy(sourceRows, (row) => row.topicId),
 		attachmentsByTopic: Map.groupBy(attachmentRows, (row) => row.topicId),
 		lastScanByTopic: new Map(scanRows.map((scanRow) => [scanRow.topicId, scanRow])),
 		monthCostByTopic: new Map(monthCostRows.map((costRow) => [costRow.topicId, costRow.monthCost])),
 		subscribedTopicIdSet,
 		memberTopicIdSet,
+		isAdmin: canRateAsAdmin,
 		...topicBylines,
 		mentionsByTopic,
 		latestPodcastEpisodeByTopic,
@@ -105,11 +111,20 @@ function toTeamLinkByTopic(teamRows: FeedTeamRow[]): TopicBylines["teamLinkByTop
 	return teamLinkByTopic
 }
 
-// each topic's findings joined with their resources, at most MAX_FEED_FINDINGS_PER_TOPIC per topic by relevance
-async function loadFeedFindingRows(
+// a finding row of the feed, with its topic and the time of the topic's newest shown finding
+type FeedFindingRow = TopicFindingRow & { topicId: string; newestFindingCreatedAt: Date }
+
+// every topic's findings, then the Skills of their packages
+async function loadFeedFindings(
 	topicIds: string[],
 	userId: string | null,
-): Promise<(TopicFindingRow & { topicId: string; newestFindingCreatedAt: Date })[]> {
+): Promise<{ findingRows: FeedFindingRow[]; findingSkills: FindingSkills }> {
+	const findingRows = await loadFeedFindingRows(topicIds, userId)
+	return { findingRows, findingSkills: await loadFindingSkills(findingRows, userId) }
+}
+
+// each topic's findings joined with their resources, at most MAX_FEED_FINDINGS_PER_TOPIC per topic by relevance
+async function loadFeedFindingRows(topicIds: string[], userId: string | null): Promise<FeedFindingRow[]> {
 	// a signed-out visitor has no history, so each join condition is sql`false`.
 	// drizzle's typing rejects comparing user_id to null
 	const consumptionJoinCondition = userId ? toConsumptionJoinCondition(userId) : sql`false`

@@ -16,10 +16,13 @@ import {
 export { hasDailySlotLeft } from "@carlnotes/core/lib/topicSchedule"
 
 import type { DayOfWeek, Frequency, WeekOfMonth } from "@carlnotes/contracts/enums"
+import { skillLanguageOptions } from "@carlnotes/contracts/packageSkills"
 import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
+import type { TopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
+import { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee, X } from "lucide-react"
@@ -27,6 +30,7 @@ import { type ReactNode, useId, useState } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { InviteEditor } from "@/components/invite/InviteEditor"
 import { Button } from "@/components/primitives/button"
+import { Input } from "@/components/primitives/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { FULL_SOURCES_NOTE } from "./AddSourceButtons"
@@ -34,10 +38,12 @@ import { ScanQuotaLink } from "./ScanQuotaLink"
 import { TimePicker } from "./TimePicker"
 import { TopicTeamSelect } from "./TopicTeamSelect"
 
-// the frequency select, the scheduled-time picker, the week select for a monthly scan, the day select for a weekly,
-// biweekly or monthly scan, and the time zone line if the schedule's time zone is not the device's
+// the frequency select unless code sets the frequency, the scheduled-time picker, the week select for a monthly scan,
+// the day select for a weekly, biweekly or monthly scan, and the time zone line if the schedule's time zone is not the
+// device's
 export function ScheduleFields({
 	frequency,
+	isFrequencyFixed = false,
 	onFrequencyChange,
 	hasDailySlot,
 	dailyTopicsRemaining,
@@ -54,6 +60,7 @@ export function ScheduleFields({
 	pauseSwitch,
 }: SchedulePauseProps & {
 	frequency: Frequency
+	isFrequencyFixed?: boolean
 	onFrequencyChange: (frequency: Frequency) => void
 	hasDailySlot: boolean
 	dailyTopicsRemaining: number | undefined
@@ -107,28 +114,34 @@ export function ScheduleFields({
 		<div>
 			{/* how many daily slots the plan has left, so the user sees their limit before they select a frequency */}
 			<div className="flex items-baseline gap-2">
-				<FieldLabel htmlFor={frequencySelectId}>Frequency</FieldLabel>
-				{shouldShowQuota && (
+				{isFrequencyFixed ? (
+					<FieldLabel>Schedule</FieldLabel>
+				) : (
+					<FieldLabel htmlFor={frequencySelectId}>Frequency</FieldLabel>
+				)}
+				{shouldShowQuota && !isFrequencyFixed && (
 					<DailyTopicQuotaLink dailyTopicsRemaining={dailyTopicsRemaining} dailyTopicLimit={dailyTopicLimit} />
 				)}
 			</div>
 			<ScheduleSelectsRow isPaused={isPaused} pauseSwitch={pauseSwitch}>
-				<Select
-					value={frequency}
-					onValueChange={handleFrequencyChange}
-					open={isFrequencyListOpen}
-					onOpenChange={setIsFrequencyListOpen}
-				>
-					{/* wide enough for "Every 2 weeks" */}
-					<SelectTrigger id={frequencySelectId} className="w-36">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{FREQUENCY_OPTIONS.map((frequencyOption) => (
-							<FrequencyOption key={frequencyOption} frequency={frequencyOption} hasDailySlot={hasDailySlot} />
-						))}
-					</SelectContent>
-				</Select>
+				{!isFrequencyFixed && (
+					<Select
+						value={frequency}
+						onValueChange={handleFrequencyChange}
+						open={isFrequencyListOpen}
+						onOpenChange={setIsFrequencyListOpen}
+					>
+						{/* wide enough for "Every 2 weeks" */}
+						<SelectTrigger id={frequencySelectId} className="w-36">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{FREQUENCY_OPTIONS.map((frequencyOption) => (
+								<FrequencyOption key={frequencyOption} frequency={frequencyOption} hasDailySlot={hasDailySlot} />
+							))}
+						</SelectContent>
+					</Select>
+				)}
 				<TimePicker scheduledTime={scheduledTime} onChange={onScheduledTimeChange} />
 				{/* a weekly or biweekly scan's day sits beside the time, and a monthly scan's week and day take their own line,
 				    so they read together as "Second Wednesday" */}
@@ -285,6 +298,56 @@ export function PromptSourceUrls({ urls, onDismiss }: { urls: string[]; onDismis
 					</Tooltip>
 				</span>
 			))}
+		</div>
+	)
+}
+
+/**
+ * A Skill's language and package. A package that Make a Skill could not confirm takes the focus and gets a note.
+ */
+export function SkillPackageFields({ packageField }: { packageField: NonNullable<TopicFields<File>["packageField"]> }) {
+	// the ids that tie each field label to its field
+	const languageSelectId = useId()
+	const packageInputId = useId()
+	return (
+		<div className="flex flex-wrap gap-3">
+			<div className="min-w-36 flex-1">
+				<FieldLabel htmlFor={languageSelectId}>Language</FieldLabel>
+				<Select value={packageField.registry} onValueChange={packageField.setRegistry}>
+					<SelectTrigger className="w-full" id={languageSelectId}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						{skillLanguageOptions.map((languageOption) => (
+							<SelectItem key={languageOption.value} value={languageOption.value}>
+								{languageOption.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<div className="min-w-40 flex-1">
+				<FieldLabel htmlFor={packageInputId} isRequired={packageField.isRequired}>
+					Package
+				</FieldLabel>
+				<Input
+					id={packageInputId}
+					value={packageField.packageName}
+					// the form opened because of this field
+					autoFocus={packageField.isPackageUnconfirmed}
+					aria-invalid={packageField.isPackageUnconfirmed}
+					aria-required={packageField.isRequired}
+					autoCapitalize="none"
+					autoCorrect="off"
+					maxLength={240}
+					onChange={(event) => packageField.setPackageName(event.target.value)}
+				/>
+				{packageField.isPackageUnconfirmed && (
+					<p role="alert" className="text-destructive mt-1 text-xs">
+						{MISSING_FIELD_NOTES.package}
+					</p>
+				)}
+			</div>
 		</div>
 	)
 }

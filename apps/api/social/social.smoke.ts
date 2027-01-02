@@ -48,8 +48,8 @@ const firstTopicRow = {
 	ownerId: userIds.owner,
 	visibility: "public" as const,
 	teamId: null,
+	topicKind: "topic" as const,
 	name: "smoke topic",
-	inspectionKind: null,
 }
 
 // the properties a request would send with its events

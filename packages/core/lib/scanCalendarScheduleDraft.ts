@@ -4,6 +4,7 @@
 import type { ScanCalendarEntry, ScanCalendarTopic, TopicSchedulePayload } from "@carlnotes/contracts/scanCalendar"
 import { SCHEDULED_SLOT_LOOKBACK_MS } from "@carlnotes/contracts/scanSchedule"
 import { DAY_MS, toClockTime, toClockTimeParts } from "@carlnotes/contracts/time"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toDropDecision } from "./scanCalendarDrops"
 
 // the schedule card's fields as it saves them: the Topic edit's own fields and the time zone they read in
@@ -103,7 +104,7 @@ export function toScanCalendarScheduleFieldChanges({
 }): ScanCalendarScheduleFieldChanges {
 	return {
 		scheduledWeekOfMonth: draft.scheduledWeekOfMonth ?? topic.scheduledWeekOfMonth,
-		inspectionFrequency: topic.inspectionKind ? (draft.scheduledFrequency ?? "monthly") : null,
+		inspectionFrequency: isInspectionTopic(topic) ? (draft.scheduledFrequency ?? "monthly") : null,
 		onFrequencyChange: (frequency) => onDraftChange({ ...draft, frequency }),
 		onInspectionFrequencyChange: (scheduledFrequency) => onDraftChange({ ...draft, scheduledFrequency }),
 		changes: {

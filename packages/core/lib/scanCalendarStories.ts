@@ -239,12 +239,27 @@ export const SCAN_CALENDAR_STORY_RESPONSE: ScanCalendarResponse = {
 	},
 }
 
+// the same week with a Releases Topic in place of the first Topic, whose update is running
+const SCAN_CALENDAR_STORY_RELEASES_TOPIC: ScanCalendarTopic = {
+	...(SCAN_CALENDAR_STORY_RESPONSE.topics[0] as ScanCalendarTopic),
+	name: "Open Source Releases",
+	topicKind: "releases",
+	frequency: "weekly",
+	slotFrequency: "weekly",
+}
+const SCAN_CALENDAR_STORY_RELEASES_RESPONSE: ScanCalendarResponse = {
+	...SCAN_CALENDAR_STORY_RESPONSE,
+	topics: [SCAN_CALENDAR_STORY_RELEASES_TOPIC, ...SCAN_CALENDAR_STORY_RESPONSE.topics.slice(1)],
+	remainingCountsByTopicKind: { topic: 34, inspection: 1, releases: 4 },
+}
+
 /**
- * Each page state a story fixes in place of the poll: loaded, loaded for a teammate who pays for no Topic, loading,
- * failed, and no Topics.
+ * Each page state that a story shows in place of the poll: loaded, loaded with a Releases Topic, loaded for a teammate
+ * who pays for no Topic, loading, failed, and no Topics.
  */
 export const SCAN_CALENDAR_STORY_STATES = {
 	loaded: { scanCalendar: SCAN_CALENDAR_STORY_RESPONSE, isLoading: false, isFailed: false },
+	withReleasesTopic: { scanCalendar: SCAN_CALENDAR_STORY_RELEASES_RESPONSE, isLoading: false, isFailed: false },
 	noEstimate: { scanCalendar: { ...SCAN_CALENDAR_STORY_RESPONSE, estimate: null }, isLoading: false, isFailed: false },
 	loading: { scanCalendar: null, isLoading: true, isFailed: false },
 	failed: { scanCalendar: null, isLoading: false, isFailed: true },
@@ -282,6 +297,7 @@ export const SCAN_CALENDAR_STORY_TOPICS = {
 	followed: SCAN_CALENDAR_STORY_RESPONSE.topics[2] as ScanCalendarTopic,
 	inspection: SCAN_CALENDAR_STORY_RESPONSE.topics[3] as ScanCalendarTopic,
 	paused: SCAN_CALENDAR_STORY_RESPONSE.topics[4] as ScanCalendarTopic,
+	releases: SCAN_CALENDAR_STORY_RELEASES_TOPIC,
 }
 
 /**

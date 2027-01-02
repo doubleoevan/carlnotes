@@ -17,10 +17,9 @@ import { topicCounts } from "./viewerCounts"
 /** Maximum formatting depth preserved by the Topic Post editor and reader. */
 export const MAX_TOPIC_POST_HTML_DEPTH = 64
 
-// the title of the section that lists Topic Posts, on a Topic's page and on a profile's, and its title on an inspection
-// Topic's page
+// the title of the section that lists Topic Posts, on a Topic's page and on a profile's, and an empty section's text
 export const OPEN_MIC_TITLE = "Open Mic 🎤"
-export const CHANGELOG_TITLE = "Changelog 🚀"
+export const EMPTY_TOPIC_POSTS_TEXT = "No one stepped up to the mic yet."
 
 // the longest title a Topic Post takes, and the fewest words a published one holds
 export const TOPIC_POST_TITLE_MAX_CHARS = 120

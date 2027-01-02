@@ -3,6 +3,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as findingPersonalAnnotations from "@carlnotes/db/findingPersonalAnnotations"
+import * as findingSkills from "@carlnotes/db/findingSkills"
 import * as personalSources from "@carlnotes/db/personalSources"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as litellm from "@carlnotes/models/litellm"
@@ -52,7 +53,7 @@ function toChatContext(chatContextFields: Partial<retrieve.ChatContext> = {}): r
 	}
 }
 
-// stub the Topic read, the user's key, the retrieval, and the sender layers
+// stub the Topic read, the user's key, the retrieval, the sender layers, and a Skill read that finds no Skill
 function stubTopicContextReads(chatContextFields: Partial<retrieve.ChatContext> = {}): {
 	retrieveChatContextSpy: ReturnType<typeof spyOn<typeof retrieve, "retrieveChatContext">>
 } {
@@ -60,6 +61,7 @@ function stubTopicContextReads(chatContextFields: Partial<retrieve.ChatContext> 
 	spyOn(litellm, "loadUserOrPublicLiteLLMKey").mockResolvedValue("sk-user")
 	spyOn(personalSources, "loadSenderPersonalSourcesContext").mockResolvedValue(null)
 	spyOn(findingPersonalAnnotations, "loadFindingPersonalAnnotations").mockResolvedValue(new Map())
+	spyOn(findingSkills, "loadSkillTopicsOfFindings").mockResolvedValue([])
 	return {
 		retrieveChatContextSpy: spyOn(retrieve, "retrieveChatContext").mockResolvedValue(toChatContext(chatContextFields)),
 	}

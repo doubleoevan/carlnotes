@@ -2,6 +2,7 @@ import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toPlainText } from "@carlnotes/contracts/spokenText"
 import { toOneLineText } from "@carlnotes/contracts/text"
+import { hasFindingSkillAction } from "@carlnotes/core/components/FindingSkillAction"
 import {
 	type ResourceMetadataComponents,
 	ResourceMetadata as SharedResourceMetadata,
@@ -17,6 +18,7 @@ import { toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { useFontScaledSize } from "@/hooks/useFontScaledSize"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
+import { FindingSkillAction } from "./FindingSkillAction"
 
 // the finding, its place in the list, and the pressable title that opens its details
 type TopicFindingSummaryProps = {
@@ -32,7 +34,7 @@ type TopicFindingSummaryProps = {
 }
 
 /**
- * Shows a finding's rank, title, and source in the web's two-line layout.
+ * Shows a finding's rank, title, and source in the web's two-line layout, with its package's Skill at the far right.
  */
 export function TopicFindingSummary({
 	resource,
@@ -51,25 +53,32 @@ export function TopicFindingSummary({
 		<View className="flex-row items-start gap-2.5">
 			{/* a saved finding takes the rank's place */}
 			<FindingRank rank={topicFindingRank} isBookmarked={resource.isBookmarked && !isBookmarkOnLine} />
-			<View className="flex-1 gap-0.5">
-				{/* expose the details separately from the podcast and parent Topic links */}
-				<FindingTitleButton
-					title={title}
-					isMuted={resource.isConsumed}
-					numberOfLines={metadata ? 2 : 1}
-					accessibilityHint="Opens Carl's notes and finding actions"
-					triggerRef={triggerRef}
-					isInfoOpen={isInfoOpen}
-					onOpen={onOpen}
-				/>
-				<ResourceMetadata
-					metadata={metadata}
-					resource={resource}
-					latestPodcastEpisode={latestPodcastEpisode}
-					isBookmarkOnLine={isBookmarkOnLine}
-				>
-					{children}
-				</ResourceMetadata>
+			<View className="flex-1 flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
+				{/* the title keeps a third of the row. a wider action then wraps below it, as it does with large text */}
+				<View className="min-w-1/3 flex-1 gap-0.5">
+					{/* expose the details separately from the podcast and parent Topic links.
+					    a title beside View Skill or Make a Skill may take two lines, so a long package name keeps its version */}
+					<FindingTitleButton
+						title={title}
+						isMuted={resource.isConsumed}
+						numberOfLines={metadata || hasFindingSkillAction(resource) ? 2 : 1}
+						accessibilityHint="Opens Carl's notes and finding actions"
+						triggerRef={triggerRef}
+						isInfoOpen={isInfoOpen}
+						onOpen={onOpen}
+					/>
+					<ResourceMetadata
+						metadata={metadata}
+						resource={resource}
+						latestPodcastEpisode={latestPodcastEpisode}
+						isBookmarkOnLine={isBookmarkOnLine}
+					>
+						{children}
+					</ResourceMetadata>
+				</View>
+				{/* the Skill of the finding's package, or an admin's Make a Skill button.
+				    the key gives a recycled row a new button for its new finding */}
+				<FindingSkillAction key={resource.findingId} finding={resource} className="ml-auto max-w-full" />
 			</View>
 		</View>
 	)
@@ -149,7 +158,7 @@ export function FindingTitleButton({
 
 /**
  * Shows the source favicon, host, and publication age with a safe image fallback, then the children, such as the
- * finding's topic, before the chapter pill.
+ * finding's topic, and the chapter pill.
  */
 export function ResourceMetadata({
 	resource,

@@ -18,20 +18,22 @@ import {
 	inspectionSubjects,
 	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
+import type { InspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { useInspectionReportCard } from "../hooks/useInspectionReportCard"
 import {
 	INSPECTION_REPORT_CARD_COPY,
 	type InspectionScoreTrend,
+	toInspectionScoreBadge,
 	toInspectionScoreTrend,
 	toInspectionSubject,
 	toInspectionSubjectName,
 	toOverallLine,
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
-import { NOT_INSPECTED_LABEL, toTopicInfoTitle } from "../lib/inspectionTopicPage"
+import { NOT_INSPECTED_LABEL } from "../lib/inspectionTopicPage"
 import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
@@ -45,7 +47,7 @@ export type InspectionScoreBadgeProps = {
 export type ReportCardTopic = Pick<TopicResponse, "id" | "name" | "inspectionKind">
 
 function toInspectionReportTitle(topic: ReportCardTopic): string {
-	return topic.inspectionKind ? `${toTopicInfoTitle(topic)} report` : "Inspection report"
+	return `${toTopicKindDefinition({ ...topic, topicKind: "inspection" }).infoTitle} report`
 }
 
 // what the report card shows and does: the report card the read returned, whether the reader may export its issues
@@ -306,8 +308,7 @@ export function InspectionReportCardRows({
 	return (
 		<>
 			<Row
-				score={reportCard.score === null ? undefined : toInspectionScoreText(reportCard.score)}
-				scoreColors={toInspectionScoreColors(reportCard.score)}
+				{...toInspectionScoreBadge(reportCard.score)}
 				name={reportCard.coverageLabel ?? INSPECTION_REPORT_CARD_COPY.overallName}
 				trend={toInspectionScoreTrend(reportCard.scoreChange)}
 				line={toOverallLine(reportCard)}

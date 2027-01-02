@@ -1,17 +1,11 @@
-// the mcp finding tools' results for a visitor or a user, the rejection texts, the fence helpers, the topic table
-// rows, and the pages every tool result is packed into
-import type { TopicFinding } from "@carlnotes/contracts/findings"
+// what the results of every MCP tool share: the rejection texts, the fence helpers, the topic table rows, and the pages
+// that a result is packed into
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import type { ReactionSummary } from "@carlnotes/contracts/social"
 import type { topics } from "@carlnotes/db/schema/topics"
-import { loadUserOrPublicLiteLLMKey } from "@carlnotes/models/litellm"
-import { isBudgetRejection, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
-import { searchTopicFindings as rankTopicFindings } from "@carlnotes/pipeline/chat/retrieve"
-import { loadTopicAccessAndFindings, loadViewableTopic } from "../topic/accessibleFindings"
-import { saveFindingFeedback, setBookmarked, setConsumed, setRating } from "../topic/findingFeedback"
-import { type ToolCaller, toMcpAnalyticsProperties, toToolCallerUserId } from "./toolCaller"
+import { loadViewableTopic } from "../topic/accessibleFindings"
+import { type ToolCaller, toToolCallerUserId } from "./toolCaller"
 
 // what a write says to an account behind on the Terms
 export const TERMS_REJECTION_TEXT = "Accept the updated Terms in CarlNotes before writing here."
@@ -22,9 +16,8 @@ export const BOUND_SERVER_TEXT = "This server is bound to one topic. Connect to 
 // the most characters that one page returns, under a client's limit on one result
 export const MCP_PAGE_MAX_CHARS = 40_000
 
-// the most findings that one page returns, and the most a search ranks
+// the most entries that one page returns
 export const MCP_PAGE_SIZE = 20
-const MCP_SEARCH_LIMIT = 40
 
 // what a visitor reads when a tool needs an account
 export const CONNECT_ACCOUNT_TEXT =
@@ -82,71 +75,8 @@ export function toFencedUsername(
 	return toFencedNullable(toFencedText, profileIdentity?.username)
 }
 
-// what a visitor reads when search has no public key to embed with, and when that key's month is spent
-const SEARCH_NEEDS_ACCOUNT_TEXT =
-	"Search needs a connected CarlNotes account on this server. The feed read works without one."
-const PUBLIC_KEY_SPENT_TEXT =
-	"Carl's public search budget is spent for this month. Connect a CarlNotes account to keep searching, or read the feed as is."
-
-// a finding as the feed and search return it
-export type McpFinding = {
-	findingId: string
-	title: string | null
-	url: string
-	source: string | null
-	resourceKind: string
-	// carl's review
-	relevanceScore: number
-	relevanceExplanation: string
-	publishedAt: string | null
-	// the user's own fields, consumed and bookmarked, on a user's result alone
-	isConsumed?: boolean
-	isBookmarked?: boolean
-	// the finding's reactions at a glance, on a finding that has any
-	reactions?: McpFindingReactions
-}
-
-// a finding's reactions as a tool returns them: how many chose each type
-type McpFindingReactions = { counts: { reactionType: string; count: number }[] }
-
 // one page of a result, with the cursor that continues it
 export type McpPage<Item> = { items: Item[]; nextCursor: string | null }
-
-// a page of a topic's feed for a tool caller: the page the model reads, and the topic and the window of findings it
-// was read from, which the findings MCP view reads again from no other read
-export type TopicFeed = {
-	mcpPage: McpPage<McpFinding>
-	topic: typeof topics.$inferSelect
-	topicFindings: TopicFinding[]
-}
-
-/**
- * Reads a topic's feed in stored relevance order behind the topic page's gate, with a user's consumed and bookmark
- * rows on a user's read alone, or null for a topic the tool caller may not see.
- */
-export async function readTopicFeed(
-	toolCaller: ToolCaller,
-	topicId: string,
-	cursor: string | null,
-): Promise<TopicFeed | null> {
-	const topic = await loadVisibleTopic(toolCaller, topicId)
-	if (!topic) {
-		return null
-	}
-
-	// read one row more than fits on a page, from the cursor's offset, so the page knows whether any finding remains
-	const offset = fromCursor(cursor)
-	const { topicFindings } = await loadTopicAccessAndFindings({
-		topic,
-		userId: toToolCallerUserId(toolCaller),
-		pageWindow: { offset, rowCount: MCP_PAGE_SIZE + 1 },
-		isRatedDownExcluded: true,
-	})
-
-	// shape each finding for the tool caller and pack the page from the window
-	const mcpFindings = topicFindings.map((finding) => toMcpFinding(toolCaller, finding))
-	return { mcpPage: packPageFromWindow(mcpFindings, { offset }), topic, topicFindings }
-}
 
 /**
  * Packs one page from a window of entries read at an offset, with the cursor that continues past the page.
@@ -161,105 +91,6 @@ export function packPageFromWindow<Item>(
 		items: windowPage.items,
 		nextCursor: windowPage.nextCursor ? toCursor(offset + windowPage.items.length) : null,
 	}
-}
-
-// what a search returns, a page of findings or a message saying why it could not run
-export type SearchResult = { page: McpPage<McpFinding> } | { text: string }
-
-/**
- * Ranks a topic's findings against a query over the existing embedding index, on the public key for a visitor and on
- * their own key for a user.
- */
-export async function searchFindings(
-	toolCaller: ToolCaller,
-	topicId: string,
-	query: string,
-	cursor: string | null,
-): Promise<SearchResult | null> {
-	const topic = await loadVisibleTopic(toolCaller, topicId)
-	if (!topic) {
-		return null
-	}
-
-	// bill the embedding to the user's own LiteLLM key or to the public key. a visitor cannot search if the public key
-	// is unset
-	const litellmApiKey = await loadUserOrPublicLiteLLMKey(toToolCallerUserId(toolCaller))
-	if (toolCaller.kind === "visitor" && !litellmApiKey) {
-		return { text: SEARCH_NEEDS_ACCOUNT_TEXT }
-	}
-
-	// rank the findings, and return a message for a spent budget
-	try {
-		const userId = toToolCallerUserId(toolCaller)
-		const rankedFindings = await rankTopicFindings(topic.id, userId, query, MCP_SEARCH_LIMIT, litellmApiKey)
-		// shape the ranked rows as findings, with no per-user fields
-		const mcpFindings = rankedFindings.map((finding) => ({
-			findingId: finding.findingId,
-			title: finding.title,
-			url: finding.url,
-			source: finding.source,
-			resourceKind: finding.resourceKind,
-			relevanceScore: finding.relevanceScore,
-			relevanceExplanation: finding.relevanceExplanation,
-			publishedAt: finding.publishedAt.toISOString(),
-		}))
-		return { page: packPage(mcpFindings, fromCursor(cursor), MCP_PAGE_MAX_CHARS, MCP_PAGE_SIZE) }
-	} catch (error) {
-		// return a message for a spent budget, the public key's or the user's own. rethrow anything else
-		if (isBudgetRejection(error)) {
-			return { text: toolCaller.kind === "visitor" ? PUBLIC_KEY_SPENT_TEXT : SPENT_BUDGET_REJECTION }
-		}
-		throw error
-	}
-}
-
-/**
- * Marks a finding consumed for the user, or returns false when they may not see it.
- */
-export async function markFindingConsumed(
-	toolCaller: ToolCaller & { kind: "user" },
-	findingId: string,
-): Promise<boolean> {
-	return setConsumed(toolCaller.userId, findingId, true, toMcpAnalyticsProperties(toolCaller))
-}
-
-/**
- * Rates a finding up or down for the user or clears the rating, returning false when they may not rate.
- */
-export async function rateFinding(
-	toolCaller: ToolCaller & { kind: "user" },
-	findingId: string,
-	rating: "up" | "down" | null,
-	note?: string,
-): Promise<boolean> {
-	return setRating(toolCaller.userId, findingId, rating, toMcpAnalyticsProperties(toolCaller), note)
-}
-
-/**
- * Saves the user's own words about a finding, returning false if they may not rate it.
- */
-export async function sendFindingFeedback(
-	toolCaller: ToolCaller & { kind: "user" },
-	findingId: string,
-	feedback: string,
-): Promise<boolean> {
-	return saveFindingFeedback({
-		userId: toolCaller.userId,
-		findingId,
-		feedback,
-		analyticsProperties: toMcpAnalyticsProperties(toolCaller),
-	})
-}
-
-/**
- * Bookmarks or unbookmarks a finding for the user, returning false when they may not bookmark.
- */
-export async function bookmarkFinding(
-	toolCaller: ToolCaller & { kind: "user" },
-	findingId: string,
-	isBookmarked: boolean,
-): Promise<boolean> {
-	return setBookmarked(toolCaller.userId, findingId, isBookmarked, toMcpAnalyticsProperties(toolCaller))
 }
 
 /**
@@ -340,39 +171,6 @@ export function fromCursor(cursor: string | null): number {
 	// decode the offset, and fall back to zero if it is not a whole number the query can read
 	const offset = Number(Buffer.from(cursor, "base64url").toString())
 	return Number.isSafeInteger(offset) && offset >= 0 ? offset : 0
-}
-
-/**
- * Shapes a finding for the tool caller, with the consumed and bookmark fields on a user's alone.
- */
-export function toMcpFinding(toolCaller: ToolCaller, finding: TopicFinding): McpFinding {
-	const mcpFinding: McpFinding = {
-		findingId: finding.findingId,
-		title: finding.title,
-		url: finding.url,
-		source: finding.source,
-		resourceKind: finding.resourceKind,
-		relevanceScore: finding.relevanceScore,
-		relevanceExplanation: finding.relevanceExplanation,
-		publishedAt: finding.publishedAt,
-		...toMcpFindingReactions(finding),
-	}
-	if (toolCaller.kind === "visitor") {
-		return mcpFinding
-	}
-	return { ...mcpFinding, isConsumed: finding.isConsumed, isBookmarked: finding.isBookmarked }
-}
-
-// a finding's reactions for a tool result, or nothing for a finding with none
-function toMcpFindingReactions({ reactions }: TopicFinding): { reactions?: McpFindingReactions } {
-	return reactions && reactions.counts.length > 0 ? { reactions: { counts: toToolReactionCounts(reactions) } } : {}
-}
-
-/**
- * Returns how many chose each reaction type, for a tool result that a model reads.
- */
-export function toToolReactionCounts({ counts }: ReactionSummary): McpFindingReactions["counts"] {
-	return counts.map(({ reactionType, count }) => ({ reactionType, count }))
 }
 
 /**

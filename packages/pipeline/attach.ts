@@ -1,6 +1,7 @@
 import { TOPIC_ATTACHMENT_MAX_BYTES } from "@carlnotes/contracts/attachmentTypes"
 import { toHtmlText, toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import {
 	loadPersonalSourcesReviewContexts,
@@ -338,7 +339,7 @@ async function loadReviewContext(topicId: string, context: string, budget: numbe
 			let pageSize = 8
 			let review = context.slice(0, budget)
 			for (let offset = 0; review.length < budget; ) {
-				// read one batch in stable publication order
+				// read one batch in stable publication order, without the link Topic Post that the app published by itself
 				const rows = await transaction
 					.select({
 						title: topicPosts.title,
@@ -347,7 +348,8 @@ async function loadReviewContext(topicId: string, context: string, budget: numbe
 						summary: topicPosts.summary,
 					})
 					.from(topicPosts)
-					.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.publishedAt)))
+					.innerJoin(topics, eq(topics.id, topicPosts.topicId))
+					.where(and(eq(topicPosts.topicId, topicId), isNotNull(topicPosts.publishedAt), isNotExplainerTopicPost))
 					.orderBy(desc(topicPosts.publishedAt), topicPosts.id)
 					.limit(pageSize)
 					.offset(offset)

@@ -2,8 +2,7 @@
 
 import type { ImageRegenerationQuota } from "@carlnotes/contracts/topicImages"
 import { MAX_TOPIC_IMAGE_UPLOAD_BYTES, TOPIC_IMAGE_UPLOAD_TYPES } from "@carlnotes/contracts/topicImages"
-import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { isInspectionTopic } from "./inspectionTopicPage"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 
 // whether the block edits a topic's image, a podcast episode's image, a Topic Post's image, or a film's own image
 export type EditableImageKind = "topic" | "podcastEpisode" | "topicPost" | "topicVideo"
@@ -18,11 +17,9 @@ export const EDIT_IMAGE_DIALOG_TITLES: Record<EditableImageKind, string> = {
 }
 
 /** The header button and the editor use the same name on both platforms. */
-export function toEditImageDialogTitle(
-	image: Pick<TopicResponse, "inspectionKind"> & { kind: EditableImageKind },
-): string {
-	return image.kind === "topic" && isInspectionTopic(image)
-		? "Edit inspection image"
+export function toEditImageDialogTitle(image: TopicKindFields & { kind: EditableImageKind }): string {
+	return image.kind === "topic"
+		? `Edit ${toTopicKindDefinition(image).topicNoun} image`
 		: EDIT_IMAGE_DIALOG_TITLES[image.kind]
 }
 

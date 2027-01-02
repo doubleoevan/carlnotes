@@ -1,14 +1,14 @@
 {
 	"name": "source-suggestions",
-	"passedRunCount": 14,
+	"passedRunCount": 17,
 	"runCount": 18,
-	"ranOn": "2026-12-31",
-	"commit": "7aa8bcbb",
+	"ranOn": "2027-01-02",
+	"commit": "a8918f0b",
 	"hasUncommittedChanges": true,
-	"writerFingerprint": "45f48cdc8d913056586eeed0fed0153b0c9e604ca19c790855ee4afb05287d78",
+	"writerFingerprint": "abc5c7d5af37f33d33e00080166146580f18487dd061ccb6465caf873b4fce49",
 	"graderFingerprint": "0ba91c1cc566942edc7053f6ab9c9cf9a975fdddc6d15708be0eb7c3e04c7eea",
 	"suiteFingerprint": "ae18ce530e357d236c64f1d7f25bd816cef954282295e8df9552ca329e2921e7",
-	"costDollars": 0.491609,
+	"costDollars": 0.463664,
 	"heldDollars": 0,
 	"refused": false,
 	"models": {
@@ -16,12 +16,12 @@
 		"score-model": "fireworks_ai/accounts/fireworks/models/glm-5p3",
 		"eval-kimi-k3": "fireworks_ai/accounts/fireworks/models/kimi-k3"
 	},
-	"ledgerDollars": 326.622396,
+	"ledgerDollars": 99.983311,
 	"complete": true,
 	"errorCount": 0,
 	"repeatCount": 3,
 	"original": {
-		"passed": 14,
+		"passed": 17,
 		"total": 18
 	},
 	"added": {

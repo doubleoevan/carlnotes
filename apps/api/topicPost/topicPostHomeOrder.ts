@@ -4,6 +4,7 @@
 import { featuredOrderPayload } from "@carlnotes/contracts/topicPayloads"
 import type { HomeTopicPostsResponse } from "@carlnotes/contracts/topicPosts"
 import { db, isPublicAndShown } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { zValidator } from "@hono/zod-validator"
@@ -32,18 +33,19 @@ export async function setTopicPostHomeOrder({
 }: SetTopicPostHomeOrderOptions): Promise<HomeOrderResult> {
 	// the Topic Post, with whether it is published
 	const [topicPost] = await db
-		.select({ publishedAt: topicPosts.publishedAt, topicId: topicPosts.topicId })
+		.select({ publishedAt: topicPosts.publishedAt })
 		.from(topicPosts)
 		.where(eq(topicPosts.id, topicPostId))
 	if (!topicPost) {
 		return "missing"
 	}
 
-	// the topic, if it is public and shown
+	// the topic, if it is public and shown and the Topic Post isn't its explainer Topic Post
 	const [publicTopic] = await db
 		.select({ id: topics.id })
 		.from(topics)
-		.where(and(eq(topics.id, topicPost.topicId), isPublicAndShown))
+		.innerJoin(topicPosts, eq(topicPosts.topicId, topics.id))
+		.where(and(eq(topicPosts.id, topicPostId), isPublicAndShown, isNotExplainerTopicPost))
 
 	// a draft and a hidden topic's post cannot be featured but can be cleared
 	return writeHomeOrder({
@@ -72,7 +74,7 @@ async function loadHomeTopicPosts(): Promise<HomeTopicPostsResponse> {
 			.select(homeTopicPostColumns)
 			.from(topicPosts)
 			.innerJoin(topics, eq(topics.id, topicPosts.topicId))
-			.where(and(isNotNull(topicPosts.publishedAt), isPublicAndShown))
+			.where(and(isNotNull(topicPosts.publishedAt), isPublicAndShown, isNotExplainerTopicPost))
 			.orderBy(desc(topicPosts.publishedAt))
 			.limit(CANDIDATE_TOPIC_POST_LIMIT),
 	])

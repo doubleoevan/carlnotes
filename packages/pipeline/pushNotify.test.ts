@@ -238,7 +238,7 @@ function toMentionPushRows(chatMessageRow: unknown[]): QueryRows[] {
 for (const visibility of ["private", "internal", null, "public"]) {
 	test(`a mention in a ${visibility} inspection room limits the serialized Expo payload`, async () => {
 		// exercise the actual notification data, including its deep link
-		stubDatabase(toMentionPushRows([...ROOM_MESSAGE_ROW.with(5, "private-repository"), "performance", visibility]))
+		stubDatabase(toMentionPushRows([...ROOM_MESSAGE_ROW.with(5, "private-repository"), "inspection", visibility]))
 		const send = spyOn(expoPush, "sendPushMessageChunk").mockResolvedValue([
 			{ status: "ok", id: "sam" },
 			{ status: "ok", id: "kim" },

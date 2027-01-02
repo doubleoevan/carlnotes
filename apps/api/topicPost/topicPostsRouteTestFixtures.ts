@@ -58,13 +58,14 @@ export const DRAFT_ROW: AuthoredTopicPostRow = {
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "public",
-		inspectionKind: null,
+		topicKind: "topic",
 		teamId: "team-1",
 		name: "Home espresso",
 		imageHash: null,
 	},
 	author: { userId: "member-1", username: "member-1", avatarSource: "generated", avatarKey: null, image: null },
 	topicCounts: { viewerCount: 0, subscriberCount: 0 },
+	explainerTopicPostId: null,
 }
 
 // the same post published a given count of minutes ago

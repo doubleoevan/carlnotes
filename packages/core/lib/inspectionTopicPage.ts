@@ -1,4 +1,4 @@
-import { type InspectionKind, inspectionKinds, type UnknownCase } from "@carlnotes/contracts/enums"
+import { inspectionKinds } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_NAMES,
 	type InspectionDismissalReason,
@@ -12,15 +12,10 @@ import {
 import { FINDING_TYPE_SUBJECTS, INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toTopicSlug } from "@carlnotes/contracts/seo"
-import { CHANGELOG_TITLE, OPEN_MIC_TITLE } from "@carlnotes/contracts/topicPosts"
-import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { DashboardChoice } from "./dashboardCharts"
 import { toInspectionFindingStatusLabel } from "./inspectionFindingFilters"
 import { toInspectionSubject, toInspectionSubjectName } from "./inspectionReportCard"
-import { REPOSITORY_ACTIONS_COPY } from "./inspectionRepositoryActions"
-import { TOPIC_POST_LABELS } from "./topicPosts"
-
-export { toTopicNotesTitle } from "@carlnotes/contracts/topics"
 
 export {
 	DEFAULT_FINDING_STATUS_FILTERS,
@@ -33,102 +28,25 @@ export {
 	toToggledInspectionFindingStatusFilters,
 } from "./inspectionFindingFilters"
 
-// a Topic's inspection kind as the page reads it, an unknown one included
-type ShownInspectionKind = InspectionKind | UnknownCase
-
-/**
- * Returns whether a Topic is an inspection Topic, which its page shows with its repository and its findings in place of
- * its Sources and its Scans. A kind this release does not know is still an inspection Topic.
- */
-export function isInspectionTopic(
-	topic: Pick<TopicResponse, "inspectionKind"> | null | undefined,
-): topic is Pick<TopicResponse, "inspectionKind"> & { inspectionKind: ShownInspectionKind } {
-	return topic?.inspectionKind != null
-}
-
-type TopicEditTarget = Pick<TopicResponse, "inspectionKind" | "packageSkill">
-const EDIT_SKILL_LABEL = "Edit skill"
-
-/** Open saved Skills and Inspections in their forms even before the first result is published. */
-export function opensTopicEditFormDirectly(topic: TopicEditTarget): boolean {
-	return isInspectionTopic(topic) || topic.packageSkill != null
-}
-
 /** Keep the same pencil action on a Topic and on each of its episodes. */
 export function toTopicEditAction(
-	topic: TopicEditTarget,
+	topic: TopicKindFields,
 	onSelect: (() => void) | null,
 ): { label: string; onSelect: () => void } | null {
-	if (!onSelect) {
-		return null
-	}
-	// Choose the menu label from the saved Topic, independent of the latest episode.
-	const label = isInspectionTopic(topic)
-		? REPOSITORY_ACTIONS_COPY.editInspection
-		: topic.packageSkill
-			? EDIT_SKILL_LABEL
-			: "Edit topic"
-	return { label, onSelect }
+	return onSelect && { label: toTopicKindDefinition(topic).editActionLabel, onSelect }
 }
 
 /** Name the existing editor after the saved Topic kind. */
-export function toEditTopicTitle(topic: TopicEditTarget | undefined): string {
-	if (!topic) {
-		return "Your new topic"
-	}
-	// Keep the Inspection title and use the exact menu label on a saved Skill.
-	if (isInspectionTopic(topic)) {
-		return "Edit your inspection"
-	}
-	return topic.packageSkill ? EDIT_SKILL_LABEL : "Edit your topic"
-}
-
-/**
- * Returns the words before a Topic's byline name: "Inspection by" on an inspection Topic and "Brewed by" on any other.
- */
-export function toTopicBylineLabel(topic: Pick<TopicResponse, "inspectionKind">): string {
-	return isInspectionTopic(topic) ? "Inspection by" : "Brewed by"
-}
-
-// Choose the labels from the Topic assignment even before the first Skill entry is published.
-type TopicLabelSource = Pick<TopicResponse, "inspectionKind" | "packageSkill"> | null | undefined
-
-/** Name the settings section for Topics that show their Scan configuration. */
-export function toTopicSettingsTitle(topic: Pick<TopicResponse, "packageSkill">): string {
-	return topic.packageSkill ? "Configuration" : "Artisanal Blend"
-}
-
-/**
- * Returns an Inspection Finding's popup heading: its inspection kind's issue, as "Performance issue". A kind this
- * release does not know reads "Inspection issue".
- */
-export function toInspectionIssueHeading(inspectionKind: ShownInspectionKind | null | undefined): string {
-	return inspectionKind && inspectionKind !== "unknown"
-		? `${INSPECTION_KIND_NAMES[inspectionKind]} issue`
-		: "Inspection issue"
-}
-
-/**
- * Returns a Topic's Topic Posts section title: "Changelog 🚀" on an inspection Topic and "Open Mic 🎤" on any other.
- */
-export function toTopicPostsTitle(topic: Pick<TopicResponse, "inspectionKind">): string {
-	return isInspectionTopic(topic) ? CHANGELOG_TITLE : OPEN_MIC_TITLE
-}
-
-/**
- * Returns the line of a Topic's empty Topic Posts section: "No one posted yet." on an inspection Topic, and the Open
- * Mic's own line on any other.
- */
-export function toTopicPostsEmptyText(topic: Pick<TopicResponse, "inspectionKind">): string {
-	return isInspectionTopic(topic) ? "No one posted yet." : TOPIC_POST_LABELS.empty
+export function toEditTopicTitle(topic: TopicKindFields | undefined): string {
+	return topic ? toTopicKindDefinition(topic).editFormTitle : "Your new topic"
 }
 
 /**
  * Returns the line of a Topic's empty notes section for a reader who may not write: "No notes on this inspection yet."
  * on an inspection Topic, and "No notes on this topic yet." on any other.
  */
-export function toTopicNotesEmptyText(topic: Pick<TopicResponse, "inspectionKind">): string {
-	return `No notes on this ${isInspectionTopic(topic) ? "inspection" : "topic"} yet.`
+export function toTopicNotesEmptyText(topic: TopicKindFields): string {
+	return `No notes on this ${toTopicKindDefinition(topic).topicNoun} yet.`
 }
 
 /**
@@ -142,22 +60,6 @@ export function isInspectionTopicSlug(topicSlug: string | undefined): boolean {
 		const kindSlug = toTopicSlug(INSPECTION_KIND_NAMES[inspectionKind])
 		return Boolean(topicSlug?.endsWith(`-${kindSlug}`) || topicSlug?.endsWith(`-${kindSlug}-inspection`))
 	})
-}
-
-/**
- * Returns the label above a Topic's owner in its info: "Inspection by" on an inspection Topic and "Carl's Barista" on
- * any other.
- */
-export function toTopicOwnerLabel(topic: Pick<TopicResponse, "inspectionKind">): string {
-	return isInspectionTopic(topic) ? "Inspection by" : "Carl's Barista"
-}
-
-/** Give the inline card and the info popup the same title. */
-export function toTopicInfoTitle(topic: TopicLabelSource): string {
-	if (!isInspectionTopic(topic)) {
-		return topic?.packageSkill ? "Specs" : "Topic roast"
-	}
-	return topic.inspectionKind === "unknown" ? "Inspection" : `${INSPECTION_KIND_NAMES[topic.inspectionKind]} inspection`
 }
 
 // the line beside a finding whose file the latest Inspection left outside what it read, and beside one it first reported
@@ -199,29 +101,6 @@ export function toInspectionFindingActions({
 	return (status === "fixedUnverified" || status === "dismissed") && canUpdateInspectionFindings ? ["restore"] : []
 }
 
-// what a row calls an inspection Topic or its podcast episode, in place of Topic or Podcast
-const INSPECTION_LABEL = "Inspection"
-
-/**
- * Returns what a Topic's row calls it: Inspection for an inspection Topic, and Topic for any other.
- */
-export function toTopicKindLabel(inspectionKind: InspectionKind | null | undefined, skill?: unknown): string {
-	if (skill) {
-		return "Skill"
-	}
-	return inspectionKind ? INSPECTION_LABEL : "Topic"
-}
-
-/**
- * Returns what a podcast episode's row calls it: Inspection for an inspection Topic's, and Podcast for any other.
- */
-export function toPodcastEpisodeKindLabel(inspectionKind: InspectionKind | null | undefined, skill?: unknown): string {
-	if (skill) {
-		return "Skill"
-	}
-	return inspectionKind ? INSPECTION_LABEL : "Podcast"
-}
-
 /**
  * Returns a finding's location as the row shows it: its file path and its line range, as "src/orders.ts, lines 12 to
  * 30".
@@ -244,14 +123,6 @@ export function toInspectionFindingCodeLabel(
 	return finding.symbolName === MODULE_SYMBOL_NAME
 		? toInspectionFindingLocation({ filePath: finding.filePath, ...toShownLines(finding) })
 		: finding.symbolName
-}
-
-/**
- * Returns an Inspection Finding's title as its row and popup read it: the few plain words a model wrote for it, or its
- * mechanism until then.
- */
-export function toInspectionFindingTitle(finding: Pick<InspectionFinding, "title" | "mechanism">): string {
-	return finding.title ?? finding.mechanism
 }
 
 /**

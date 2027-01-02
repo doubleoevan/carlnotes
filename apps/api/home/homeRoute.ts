@@ -7,7 +7,6 @@ import { HOME_VIEWER_HEADER, toHomeViewerKey } from "@carlnotes/contracts/pageRe
 import { topicCardsPageQuery } from "@carlnotes/contracts/routeShapes"
 import { featuredOrderBatch } from "@carlnotes/contracts/topicPayloads"
 import type { TopicPostCard } from "@carlnotes/contracts/topicPosts"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -119,8 +118,8 @@ export const homeRoute = new Hono<AppEnv>()
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
-		const { page, topicKind } = context.req.valid("query")
-		return context.json(await loadYourTopicsPage(userId, page, topicKind))
+		const { page: pageIndex, topicKind: topicFeedKindsQuery } = context.req.valid("query")
+		return context.json(await loadYourTopicsPage({ userId, pageIndex, topicFeedKindsQuery }))
 	})
 
 // the home every visitor shares, from the home's copy, built once a minute across every replica
@@ -183,22 +182,32 @@ async function loadHome(userId: string | null): Promise<HomeResponse> {
 	}
 }
 
+type LoadYourTopicsPageOptions = {
+	userId: string
+	pageIndex: number
+	topicFeedKindsQuery?: string
+}
+
 // one page of the user's own topics newest first, then the ones they follow newest first, as cards, with how many
-// there are in all. a topic kind keeps only that kind
-async function loadYourTopicsPage(userId: string, page: number, topicKind?: TopicFeedKind): Promise<YourTopicsPage> {
-	const { topicRows, totalCount } = await loadYourTopicRowsPage(userId, page, topicKind)
+// there are in all. a read that names kinds of Topic keeps only those
+async function loadYourTopicsPage({
+	userId,
+	pageIndex,
+	topicFeedKindsQuery,
+}: LoadYourTopicsPageOptions): Promise<YourTopicsPage> {
+	const { topicRows, totalCount } = await loadYourTopicRowsPage(userId, pageIndex, topicFeedKindsQuery)
 	return { topics: await toTopicCards(topicRows, userId), totalCount }
 }
 
 // one page of the user's own topic rows newest first, then the ones they follow newest first, with how many there are
 // in all. a followed topic that went private is one the user may not open, so it leaves their cards, unless an admin
-// reads. a topic kind keeps only that kind
+// reads. a read that names kinds of Topic keeps only those
 async function loadYourTopicRowsPage(
 	userId: string,
-	page: number,
-	topicKind?: TopicFeedKind,
+	pageIndex: number,
+	topicFeedKindsQuery?: string,
 ): Promise<{ topicRows: (typeof topics.$inferSelect)[]; totalCount: number }> {
-	// the topics the user owns or follows and may read, of the kind kept
+	// the topics the user owns or follows and may read, of the kinds that the request names
 	const { isAdmin } = await loadUserAccess(userId)
 	const isOwned = eq(topics.ownerId, userId)
 	const yourTopicsFilter = and(
@@ -210,7 +219,7 @@ async function loadYourTopicRowsPage(
 				isAdmin ? undefined : ne(topics.visibility, "private"),
 			),
 		}),
-		toTopicFeedKindFilter(topicKind),
+		toTopicFeedKindFilter(topicFeedKindsQuery),
 	)
 
 	// the page's rows, owned first and then newest first with the id breaking ties, beside the count of every row
@@ -221,7 +230,7 @@ async function loadYourTopicRowsPage(
 			.where(yourTopicsFilter)
 			.orderBy(desc(sql`${isOwned}`), desc(topics.createdAt), desc(topics.id))
 			.limit(CARDS_PAGE_SIZE)
-			.offset(page * CARDS_PAGE_SIZE),
+			.offset(pageIndex * CARDS_PAGE_SIZE),
 		db.select({ totalCount: count() }).from(topics).where(yourTopicsFilter),
 	])
 	return { topicRows, totalCount: countRow?.totalCount ?? 0 }

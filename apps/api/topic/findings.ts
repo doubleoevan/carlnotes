@@ -7,11 +7,13 @@ import { podcastEpisodeChapters } from "@carlnotes/db/schema/podcast"
 import { bookmarks, consumptions, findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { reportThresholdCrossing } from "@carlnotes/server/monitoring"
 import { and, desc, eq, gt, inArray, type SQL, sql } from "drizzle-orm"
+import { type FindingSkills, loadFindingSkills } from "./findingSkills"
 
 // the most findings one read of a topic returns, about forty times the largest topic in production
 export const TOPIC_FINDINGS_READ_LIMIT = 1000
 
-// the columns of a topic finding row: its identity, the scan that produced it, its resource metadata, and its review
+// the columns of a topic finding row: its identity, the scan that produced it, its resource metadata, its review, and
+// the package that it is about
 export const TOPIC_FINDING_COLUMNS = {
 	findingId: findings.id,
 	scanId: findings.scanId,
@@ -25,6 +27,7 @@ export const TOPIC_FINDING_COLUMNS = {
 	relevanceExplanation: findings.relevanceExplanation,
 	viewCount: findings.viewCount,
 	rating: findings.rating,
+	packageKey: findings.packageKey,
 }
 
 // a user's own columns on a finding row are consumed and bookmarked. a visitor's are null
@@ -122,8 +125,9 @@ export async function loadTopicFindings({
 		})
 	}
 
-	// shape each row into a topic finding and set its isConsumed flag
-	return findingRows.map(toTopicFinding)
+	// shape each row into a topic finding with its isConsumed flag and the Skill of its package
+	const findingSkills = await loadFindingSkills(findingRows, userId)
+	return findingRows.map((findingRow) => toTopicFinding(findingRow, findingSkills))
 }
 
 // the findings that a podcast episode's chapters narrate
@@ -146,17 +150,21 @@ export type TopicFindingRow = {
 	// the resource's dates
 	resourceCreatedAt: Date
 	fetchedAt: Date
-	// the relevance, view count, rating, and the user's own columns
+	// the relevance, view count, rating, package, and the user's own columns
 	relevanceScore: TopicFinding["relevanceScore"]
 	relevanceExplanation: TopicFinding["relevanceExplanation"]
 	viewCount: TopicFinding["viewCount"]
 	rating: TopicFinding["rating"]
+	packageKey: string | null
 	consumedAt: Date | null
 	bookmarkedAt: Date | null
 }
 
-/** Shapes one joined finding row into a TopicFinding, with the user's consumed and bookmarked states set. */
-export function toTopicFinding(findingRow: TopicFindingRow): TopicFinding {
+/**
+ * Shapes one joined finding row into a TopicFinding, with the user's consumed and bookmarked states set and the Skill
+ * of its package.
+ */
+export function toTopicFinding(findingRow: TopicFindingRow, findingSkills: FindingSkills): TopicFinding {
 	return {
 		findingId: findingRow.findingId,
 		scanId: findingRow.scanId,
@@ -177,6 +185,7 @@ export function toTopicFinding(findingRow: TopicFindingRow): TopicFinding {
 		isConsumed: findingRow.consumedAt !== null,
 		isBookmarked: findingRow.bookmarkedAt !== null,
 		teamBookmarks: [],
+		...findingSkills.get(findingRow.findingId),
 	}
 }
 

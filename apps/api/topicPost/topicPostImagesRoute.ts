@@ -11,6 +11,7 @@ import {
 import { fromTopicPostBodyImagePath, TOPIC_POST_BODY_IMAGES_PATH } from "@carlnotes/contracts/topicPostBodyImages"
 import { loadTopicPostBodyImageLimits } from "@carlnotes/db/quotas"
 import { topicImageRegenerateModel } from "@carlnotes/models/topicImageModel"
+import { toStrictImageModeration } from "@carlnotes/pipeline/strictImageModeration"
 import { storeTopicPostImageFiles, toTopicPostImageFileKey } from "@carlnotes/pipeline/topicImages/topicImageFiles"
 import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImageRenders"
 import {
@@ -26,7 +27,7 @@ import { type Context, Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { MULTIPART_ENVELOPE_BYTES, toBodyLimit, uploadSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser } from "../currentUser"
-import { toObjectionableContentResponse, toStrictImageModeration } from "../moderation"
+import { toObjectionableContentResponse } from "../moderation"
 import { toolCallerRateLimiter, topicPostBodyImageRateLimiter } from "../rateLimit"
 import { toTermsOutdatedResponse } from "../termsAcceptance"
 import {

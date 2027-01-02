@@ -65,14 +65,15 @@ test("writePrompt does not interpolate a placeholder that came from a value", ()
 	expect(prompt).toContain("Date: July 30, 2026")
 })
 
-// the one-sentence prompt fragments whose only line fills the app's own values, such as a character limit or the noun
-// a Topic Post is called by, and which a parent splices before its own closing restatement
+// the prompt fragments whose only line fills the app's own values, such as a character limit. a parent prompt adds its
+// own closing text after the fragment, or the fragment is the prompt of a new Skill's Topic
 const TRUSTED_SENTENCE_FRAGMENT_NAMES = new Set([
 	"topic-post-summary-length",
 	"topic-post-summary-voice",
 	"topic-post-discussion-opening",
 	"topic-post-discussion-numbers",
 	"topic-post-discussion-length",
+	"follow-package-releases",
 ])
 
 // every template keeps its untrusted inputs below the instructions and closes with the app's own restatement

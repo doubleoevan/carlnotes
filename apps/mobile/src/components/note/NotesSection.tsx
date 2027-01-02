@@ -1,9 +1,10 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchNotes } from "@carlnotes/client/noteClient"
 import type { NotesResponse } from "@carlnotes/contracts/notes"
+import { TOPIC_KIND_DEFINITIONS, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { TablePageContext, useTablePage } from "@carlnotes/core/hooks/useTablePage"
-import { toTopicNotesEmptyText, toTopicNotesTitle } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicNotesEmptyText } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toSectionCountLabel } from "@carlnotes/core/lib/labels"
 import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -32,12 +33,12 @@ type NotesSectionProps = ({ topic: TopicResponse } | { pageType: "topic" | "team
 	onNoteCountChange?: (noteCount: number | null) => void
 }
 
-// the section's title: a team's notes, or a Topic's tasting or inspection notes
+// the section's title: a team's notes, or the notes of the Topic's kind
 function toNotesSectionTitle(props: NotesSectionProps): string {
 	if ("topic" in props) {
-		return toTopicNotesTitle(props.topic)
+		return toTopicKindDefinition(props.topic).notesTitle
 	}
-	return props.pageType === "team" ? "Team notes" : toTopicNotesTitle(null)
+	return props.pageType === "team" ? "Team notes" : TOPIC_KIND_DEFINITIONS.topic.notesTitle
 }
 
 /**

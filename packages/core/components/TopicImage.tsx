@@ -2,9 +2,8 @@
 // and the coffee mug in their place if a file fails to load
 
 import type { TopicImageSize } from "@carlnotes/contracts/enums"
-import type { TopicCard } from "@carlnotes/contracts/home"
-import { toInspectionBadgeLabel } from "@carlnotes/contracts/inspectionKinds"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { type TopicKindFields, type TopicKindIcon, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { topicImageBoxVariants, topicImageClasses } from "@carlnotes/nightshift/components/topic-image"
 import type { ComponentType, ReactNode } from "react"
@@ -25,15 +24,14 @@ export type TopicImageFileProps = {
 export type TopicImageElements = {
 	Box: ComponentType<{ className: string; label: string; children?: ReactNode }>
 	Image: ComponentType<TopicImageFileProps>
-	TopicMediaBadge: ComponentType<{ kind: "skill" | "inspection"; label?: string; isTopicVideo?: boolean }>
+	TopicMediaBadge: ComponentType<{ icon: TopicKindIcon; label?: string; isTopicVideo?: boolean }>
 	Placeholder: ComponentType<{ size: TopicImageSize }>
 }
 
-// the topic's image urls, null while the topic has no image to show, the size to show, the topic's name for the alt
-// text, and the classes the placement adds to the box
+// topic says which kind the badge names. image is null while the topic has no image to show
+// name is the topic's name for the alt text, and className is what the placement adds to the box
 export type TopicImageProps = {
-	inspectionKind?: TopicCard["inspectionKind"]
-	packageSkill?: TopicCard["packageSkill"]
+	topic?: TopicKindFields | null
 	isBadgeIconOnly?: boolean
 	image: TopicImageUrls | null
 	size: TopicImageSize
@@ -42,16 +40,14 @@ export type TopicImageProps = {
 	className?: string
 }
 
-/** Keep the same kind, icon and spoken label on a Topic image and its videos. */
-export function toTopicMediaBadge({
-	inspectionKind,
-	packageSkill,
-}: Pick<TopicImageProps, "inspectionKind" | "packageSkill">) {
-	const label = toInspectionBadgeLabel(inspectionKind)
-	if (label) {
-		return { kind: "inspection" as const, label }
-	}
-	return packageSkill ? { kind: "skill" as const, label: "Skill" } : null
+/**
+ * Returns the icon and the label of the badge on a Topic's image and videos, or null for an ordinary Topic.
+ */
+export function toTopicMediaBadge(
+	topic: TopicKindFields | null | undefined,
+): { icon: TopicKindIcon; label: string } | null {
+	const { topicKindIcon, badgeLabel } = toTopicKindDefinition(topic)
+	return badgeLabel ? { icon: topicKindIcon, label: badgeLabel } : null
 }
 
 /**
@@ -60,9 +56,8 @@ export function toTopicMediaBadge({
  * non-public image whose signed url has expired, shows the coffee mug in its place.
  */
 export function TopicImage({
+	topic,
 	image,
-	inspectionKind,
-	packageSkill,
 	isBadgeIconOnly,
 	size,
 	name,
@@ -75,7 +70,7 @@ export function TopicImage({
 	// the size's files, which the platform loads at 1x or 2x with the mug as the fallback for a failed load. a failed
 	// file keeps the box's name, so the box shows the mug without the loading pulse
 	const files = image?.[size] ?? null
-	const badge = toTopicMediaBadge({ inspectionKind, packageSkill })
+	const badge = toTopicMediaBadge(topic)
 	const label = badge ? `Image of ${name}, ${badge.label}` : `Image of ${name}`
 	// Leave the entire 48 by 32 image visible in Brews News, search and the calendar.
 	const showBadge = size !== "thumbnail" && badge !== null
@@ -93,7 +88,7 @@ export function TopicImage({
 			) : (
 				<Placeholder size={size} />
 			)}
-			{showBadge && <TopicMediaBadge kind={badge.kind} label={isBadgeIconOnly ? undefined : badge.label} />}
+			{showBadge && <TopicMediaBadge icon={badge.icon} label={isBadgeIconOnly ? undefined : badge.label} />}
 		</Box>
 	)
 }

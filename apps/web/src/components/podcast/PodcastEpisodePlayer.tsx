@@ -5,9 +5,9 @@ import {
 } from "@carlnotes/contracts/podcast"
 import { PODCAST_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useShownPodcastEpisode } from "@carlnotes/core/hooks/useShownPodcastEpisode"
-import { toTopicPodcastName } from "@carlnotes/core/lib/podcastEpisodeCopy"
 import { useState } from "react"
 import { CollapsibleSection } from "@/components/topic/CollapsibleSection"
 import { isManualScanShown } from "@/components/topic/TopicScanButton"
@@ -57,7 +57,7 @@ export function PodcastEpisodePlayer({ topic, topicFeedHandlers, scanControl }: 
 		<CollapsibleSection
 			value="podcast"
 			id={PODCAST_ANCHOR_ID}
-			title={toTopicPodcastName(topic)}
+			title={toTopicKindDefinition(topic).podcastName}
 			titleNote={<PodcastThemeSongNote />}
 			titleAside={titleAside}
 			hasClosedDivider
@@ -91,6 +91,7 @@ export function PodcastEpisodePlayer({ topic, topicFeedHandlers, scanControl }: 
 			) : (
 				<UnpublishedPodcastEpisodeCard
 					podcastEpisode={podcastEpisode}
+					podcastName={toTopicKindDefinition(topic).podcastName}
 					scanControl={isManualScanShown(topic) ? scanControl : undefined}
 				/>
 			)}

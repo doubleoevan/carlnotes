@@ -1,4 +1,5 @@
-import { JOURNAL_COPY, type JournalCopy, toScanHistoryCounts } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { JOURNAL_COPY, type JournalCopy } from "@carlnotes/contracts/journalCopy"
+import { toScanHistoryCounts } from "@carlnotes/core/components/TopicMemoriesDialog"
 import { useRef, useState } from "react"
 import { lazyDialog } from "@/lib/lazyDialog"
 import { PLAIN_PAGE_BUTTON_CLASS, PLAIN_PAGE_BUTTON_ICON_CLASS } from "@/lib/styleClasses"

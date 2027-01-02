@@ -130,8 +130,6 @@ export const resources = pgTable(
 		// the review embedding and its model, EMBED_DIMENSIONS wide for qwen3-embedding-8b
 		embedding: vector("embedding", { dimensions: EMBED_DIMENSIONS }),
 		embeddingModel: text("embedding_model"),
-		// no longer read or written. a later migration drops it, once no process from before viewer counts runs
-		engagement: integer("engagement"),
 		// when review last fetched this resource's content. defaults to the resource row creation
 		fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(),
 		// the etag and last-modified returned by the last fetch, used to check whether the content changed before
@@ -240,8 +238,10 @@ export const findings = pgTable(
 		ratedRole: text("rated_role"),
 		// the number of times this finding's resource has been opened
 		viewCount: integer("view_count").notNull().default(0),
-		// no longer read or written. a later migration drops it, once no process that counts finding viewers runs
-		viewerCount: integer("viewer_count").notNull().default(0),
+		// the package and the major version of a Finding of Open Source Releases, null on every other Topic. the key has
+		// the format of package_skills.name, so it finds the package's Skill
+		packageKey: text("package_key"),
+		packageVersion: text("package_version"),
 		// created and updated timestamps
 		...timestamps(),
 	},

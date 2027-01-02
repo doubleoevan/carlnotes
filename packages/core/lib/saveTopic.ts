@@ -85,10 +85,12 @@ export async function saveTopic<Attachment>({
 	return topicId
 }
 
-// the feedback for each missing required field
+// the feedback for each missing required field, and for each field that Make a Skill could not fill in
 export const MISSING_FIELD_NOTES = {
 	name: "Please give the topic a title.",
 	prompt: "Please write Carl's prompt first.",
+	package: "Carl couldn't confirm this package. Please check its language and name.",
+	team: "Please pick a team for this Skill.",
 } as const
 
 // the way past the daily topic limit after that error's message, with a bigger plan only where one may be bought
@@ -121,7 +123,7 @@ async function saveEditorFields<Attachment>({
 	// Advance the assignment baseline before any upload can fail.
 	if (payload.packageSkill !== undefined) {
 		visitAction("visit_skill_action", { action: payload.packageSkill ? "assign" : "clear" })
-		fields.packageField?.markSaved()
+		fields.packageField?.markPackageSaved()
 	}
 
 	return topicId

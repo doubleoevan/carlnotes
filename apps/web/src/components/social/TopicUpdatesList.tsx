@@ -1,4 +1,4 @@
-import type { NewsEvent, NewsEventKind } from "@carlnotes/contracts/topicUpdates"
+import { type NewsEvent, type NewsEventKind, toNewsEventTopicKindFields } from "@carlnotes/contracts/topicUpdates"
 import type { TopicPostInfoElements } from "@carlnotes/core/components/TopicPostInfo"
 import {
 	TopicUpdatesList as SharedTopicUpdatesList,
@@ -130,7 +130,7 @@ export function NewsEventRow({
 		hasTopicNote && (
 			<TopicNotePopover
 				topicId={newsEvent.topicId}
-				inspectionKind={newsEvent.topicInspectionKind}
+				rowTopic={toNewsEventTopicKindFields(newsEvent)}
 				isOpen={isNoteOpen}
 				onOpenChange={setIsNoteOpen}
 			/>
@@ -164,7 +164,7 @@ function NewsEventImage({ newsEvent }: { newsEvent: NewsEvent }) {
 	if (newsEvent.image) {
 		return (
 			<TopicImageLink
-				packageSkill={newsEvent.topicPackageSkill}
+				topic={toNewsEventTopicKindFields(newsEvent)}
 				image={newsEvent.image}
 				size="thumbnail"
 				name={newsEvent.topicName}

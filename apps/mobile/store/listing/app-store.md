@@ -15,7 +15,7 @@ He already read it. All of it.
 ## Promotional text (155 of 170)
 
 Carl stays up. You stay informed. Read his notes, follow topics, talk it over with your team, and watch Coffee Break
-Cinema. Same account as carlnotes.com.
+cinema. Same account as carlnotes.com.
 
 Promotional text changes without a new build, so it can follow a launch or a new feature later.
 
@@ -28,7 +28,7 @@ Apple already searches the name and the subtitle, so no keyword repeats a word f
 ## What's New in This Version (399 of 4,000)
 
 The first CarlNotes app. Read your feed and Carl's notes, make and follow topics, and talk to Carl in Coffee Talk,
-typing or out loud. Play Coffee Break podcast episodes with the screen off, watch them in Coffee Break Cinema, and keep
+typing or out loud. Play Coffee Break podcast episodes with the screen off, watch them in Coffee Break cinema, and keep
 up with your team in its room and its Tasting Notes. Notifications tell you when a topic finds something new or
 someone mentions you. Same account as carlnotes.com.
 

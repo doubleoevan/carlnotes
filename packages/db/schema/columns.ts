@@ -29,12 +29,14 @@ import {
 	resourceKinds,
 	scanStatuses,
 	scheduleChangeKinds,
+	skillTeamLanguages,
 	sourceKinds,
 	sourceVisibilities,
 	storedTopicImageOrigins,
 	teamRoles,
 	topicImageRenderKinds,
 	topicImageRenderStatuses,
+	topicKinds,
 	topicPostDiscussionKinds,
 	topicPostDiscussionStatuses,
 	topicPostKinds,
@@ -116,6 +118,9 @@ export const topicPostKind = pgEnum("topic_post_kind", topicPostKinds)
 // why a topic post discussion was recorded, and where it stands
 export const topicPostDiscussionKind = pgEnum("topic_post_discussion_kind", topicPostDiscussionKinds)
 export const topicPostDiscussionStatus = pgEnum("topic_post_discussion_status", topicPostDiscussionStatuses)
+// the kind of a Topic, and the language whose Skills a Team holds
+export const topicKind = pgEnum("topic_kind", topicKinds)
+export const skillTeamLanguage = pgEnum("skill_language", skillTeamLanguages)
 // the inspection kind of an inspection Topic, its Inspection Repository, its Inspections, and its Fix Prompt model
 // recommendations
 export const inspectionKind = pgEnum("inspection_kind", inspectionKinds)

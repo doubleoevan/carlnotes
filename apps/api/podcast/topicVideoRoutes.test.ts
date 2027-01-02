@@ -34,15 +34,14 @@ const podcastEpisodeRow: PodcastEpisodeRow = {
 }
 const topic = { id: "topic-1", ownerId: "owner", visibility: "private", imageHash: "image-new" } as TopicRow
 
-// the ready film's row in the film read's select order: film, captions, size, the image it was drawn from, its own
-// image, null for a film with none, and the user its podcast episode bills, who is not the topic's owner
+// the ready film's row in the film read's select order: film, captions, size, the image it was drawn from, and its own
+// image, null for a film with none
 const toReadyFilmRow = (renderedImageHash: string, imageHash: string | null = null): unknown[] => [
 	"films/episode-1/film.mp4",
 	"films/episode-1/captions.vtt",
 	5678,
 	renderedImageHash,
 	imageHash,
-	"episode-owner",
 ]
 const fileUrl = "https://media.example/file?X-Amz-Signature=private"
 const jsonRequest = { headers: { Accept: "application/json" } }
@@ -115,28 +114,26 @@ test("a film drawn from an older image starts a rebuild, and the film that plays
 	// the film shows image-old while the topic shows image-new
 	const { rebuild } = spyFilmRequest()
 	spyOn(episodeRows, "loadAccessiblePodcastEpisode").mockResolvedValue({ podcastEpisodeRow, topic })
-	const sentQueries = stubConnectionPool(() => [toReadyFilmRow("image-old")])
+	stubConnectionPool(() => [toReadyFilmRow("image-old")])
 	const app = toSignedInApp(topicVideosRoute, "listener")
 	expect((await app.request("/episodes/episode-1/video.mp4", jsonRequest)).status).toBe(200)
 	expect(rebuild).toHaveBeenCalledWith("episode-1")
 
-	// the film read joins its podcast episode for the owner, and the cutoff is checked for that owner
-	expect(sentQueries[0]?.text).toContain('inner join "episodes" on "episodes"."id" =')
-	expect(monthlyBudgetCutoffs.isMonthlyBudgetCutoffPassed).toHaveBeenCalledWith("episode-owner", "podcastEpisodes")
+	// the Topic's owner pays for the rebuild, whoever paid for the podcast episode
+	expect(monthlyBudgetCutoffs.isMonthlyBudgetCutoffPassed).toHaveBeenCalledWith("owner", "podcastEpisodes")
 })
 
-test("a current film, or a podcast episode owner past the cutoff, starts no rebuild", async () => {
+test("a current film, or a Topic's owner past the cutoff, starts no rebuild", async () => {
 	// a film drawn from the shown image is current
 	const { rebuild } = spyFilmRequest()
-	const currentFilm = { renderedImageHash: "image-new", imageHash: null, ownerId: "episode-owner" }
+	const currentFilm = { renderedImageHash: "image-new", imageHash: null }
 	await startStaleFilmRebuild({ podcastEpisodeRow, topic }, currentFilm)
 	expect(rebuild).not.toHaveBeenCalled()
 
-	// a stale film waits while the user its podcast episode bills is past the podcast episode cutoff
+	// a stale film waits while the Topic's owner is past the podcast episode cutoff
 	const cutoff = spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(true)
 	await startStaleFilmRebuild({ podcastEpisodeRow, topic }, { ...currentFilm, renderedImageHash: "image-old" })
-	expect(cutoff).toHaveBeenCalledWith("episode-owner", "podcastEpisodes")
-	expect(cutoff).not.toHaveBeenCalledWith("owner", "podcastEpisodes")
+	expect(cutoff).toHaveBeenCalledWith("owner", "podcastEpisodes")
 	expect(rebuild).not.toHaveBeenCalled()
 })
 
@@ -145,7 +142,7 @@ test("a stale film's second request inside the minute runs no spend read and sta
 	const { rebuild } = spyFilmRequest()
 	const slot = spyOn(redisRateLimits, "takeRateLimitSlot").mockResolvedValueOnce(0).mockResolvedValueOnce(30_000)
 	const cutoff = spyOn(monthlyBudgetCutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(true)
-	const staleFilm = { renderedImageHash: "image-old", imageHash: null, ownerId: "episode-owner" }
+	const staleFilm = { renderedImageHash: "image-old", imageHash: null }
 	await startStaleFilmRebuild({ podcastEpisodeRow, topic }, staleFilm)
 	await startStaleFilmRebuild({ podcastEpisodeRow, topic }, staleFilm)
 
@@ -165,7 +162,7 @@ test("a film with its own image rebuilds for that image alone, never for its pod
 	const { rebuild } = spyFilmRequest()
 	await startStaleFilmRebuild(
 		{ podcastEpisodeRow, topic },
-		{ renderedImageHash: "film-image", imageHash: "film-image", ownerId: "episode-owner" },
+		{ renderedImageHash: "film-image", imageHash: "film-image" },
 	)
 	expect(rebuild).not.toHaveBeenCalled()
 

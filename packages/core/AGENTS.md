@@ -589,9 +589,10 @@ refreshes the page at publication and tracks recording and rendering independent
 `hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
 that numbers the pages, and sends each finding's update. `hooks/useInspectionFinding.ts` also exports
 `useChapterInspectionFindingsRead`, a chapter list's one read of its shown chapters' findings, and the context that
-holds each row's own read while that read loads. `lib/inspectionTopicPage.ts` holds `isInspectionTopic`, the one
-branch both apps' pages take, `toTopicInfoTitle`, the info popup's title, as Performance inspection or Topic roast,
-and the empty lines of `toTopicPostsEmptyText` and `toTopicNotesEmptyText`. `lib/inspectionRepositoryLine.ts` holds
+holds each row's own read while that read loads. `isInspectionTopic` of `@carlnotes/contracts/topicKinds` is the one
+branch both apps' pages take, and the kind's definition there holds `infoTitle`, the info popup's title, as Performance
+inspection or Topic roast, and `emptyTopicPostsText`. `toTopicNotesEmptyText` in `lib/inspectionTopicPage.ts` is the
+empty line of the notes. `lib/inspectionRepositoryLine.ts` holds
 `toInspectionRepositoryLine`, `toWorkspaceUrl`, `toClipboardWorkspaces` and the labels for a read and commit.
 `lib/newInspectionTestFixtures.ts` shares the preview across creation and `newSecurityInspection.test.ts`.
 `lib/inspectionRepositoryActions.ts` holds the actions' copy and the pause, failure, and refusal lines, and
@@ -842,6 +843,14 @@ Web and mobile share `InspectionWorkspacesSection`, `InspectionTopicFindings`, `
 
 ## Skill Topics
 
-TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. Preserve both registry and package name across save retries. SkillTopicSection renders verified entries through platform adapters. `lib/skillGuide.ts` builds Markdown with published ranges and safe source links. `lib/skillTopicStories.ts` supplies both Nightshift previews. `components/ReadingCard.tsx` shares the podcast transcript's expansion control with the Skill. Scan Calendar filters split Skill Topics from other Scans.
+TopicEditorChoice, useNewTopicChoice and useTopicFields keep the admin editor shared. Preserve both registry and package
+name across save retries. SkillTopicSection renders verified entries through platform adapters, under a line that says
+what the guide is for. `TopicExplainerLink` links the docs page about Inspections right under the name of a Skill, Open
+Source Releases and every Inspection. `FindingTopicRow` renders the Topic or the Skill of a Finding with its podcast and
+film buttons. `FindingSkillAction` links a Finding to the Skill of its package, or gives an admin `MakeSkillButton`,
+which asks before it makes a Skill. `lib/releasesTopicStories.ts` supplies both apps' Releases previews.
+`lib/skillGuide.ts` builds Markdown with published ranges and safe source links. `lib/skillTopicStories.ts` supplies
+both Nightshift previews. `components/ReadingCard.tsx` shares the podcast transcript's expansion control with the Skill.
+Scan Calendar filters split Skill Topics from other Scans.
 
 InspectionReportCard renders public Skill links and coverage through both apps' adapters. InspectionFindingInfo and InspectionPackageChangeInfo show current and migration evidence. Use `inspectionPriceText` in NewInspectionDialog and both InspectionStartButton choices. Keep the original cents for confirmation.

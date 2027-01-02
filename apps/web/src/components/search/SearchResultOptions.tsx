@@ -1,6 +1,6 @@
 import { sendTopicFindingOpened } from "@carlnotes/client/topicFindingClient"
 import { type SearchRow, toSearchResultKind } from "@carlnotes/contracts/search"
-import { toTopicKindLabel } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ArrowRight } from "lucide-react"
 import { TeamAvatar } from "@/components/branding/TeamAvatar"
@@ -102,7 +102,7 @@ function SearchRowOptionContent({ searchRow }: { searchRow: SearchRow }) {
 					<KindIcon className="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate">{searchRow.name}</span>
 					<span className="text-muted-foreground shrink-0 text-xs">
-						{toTopicKindLabel(searchRow.topic.inspectionKind, searchRow.topic.packageSkill)}
+						{toTopicKindDefinition(searchRow.topic).topicKindLabel}
 					</span>
 				</>
 			)

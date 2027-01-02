@@ -1,9 +1,14 @@
-// the topic routes: the page, the page read, the poll, the related topics, create, update, delete, removing one Source, and the
-// per-topic settings
+// the topic routes: the page, the page read, the poll, the related topics, create, the one Releases Topic, update,
+// delete, removing one Source, and the per-topic settings
 
 import { cardsPageQuery } from "@carlnotes/contracts/cardPages"
 import { topicPageQuery, topicPageReadQuery } from "@carlnotes/contracts/routeShapes"
-import { suggestSourcesPayload, updateTopicPayload } from "@carlnotes/contracts/topicPayloads"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
+import {
+	createReleasesTopicPayload,
+	suggestSourcesPayload,
+	updateTopicPayload,
+} from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { incrementDaySuggestionCount } from "@carlnotes/db/quotas"
 import { cacheJson } from "@carlnotes/db/redis"
@@ -13,26 +18,21 @@ import { suggestSources } from "@carlnotes/pipeline/suggest"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { type Context, Hono } from "hono"
+import { toAllowedUserId } from "../authorization"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL, renderedPageReadCacheHeaders, setPollCacheHeaders } from "../edgeCache"
-import { toObjectionableContentResponse } from "../moderation"
 import { socialReadRateLimiter, toolCallerRateLimiter } from "../rateLimit"
-import { toTermsOutdatedRejection } from "../termsAcceptance"
 import { removeTopicSource } from "../tool/topicSourceTools"
 import { loadViewableTopic } from "./accessibleFindings"
 import { createTopic } from "./createTopic"
 import { deleteTopic } from "./deleteTopic"
 import { loadTopicGateResponse } from "./helpers"
-import {
-	INSPECTION_TOPIC_EDIT_REFUSAL,
-	INSPECTION_VISIBILITY_REFUSALS,
-	isInspectionVisibilityRejection,
-} from "./inspectionTopicEdits"
 import { skillSaveFailure } from "./packageSkill"
 import { loadRelatedTopics } from "./relatedTopics"
-import { toYoutubeSourceRejectionMessage } from "./saveHelpers"
+import { createReleasesTopic, loadReleasesTopicId } from "./releasesTopic"
 import { loadTeamTopicOptions } from "./teamTopicOptions"
 import { loadTracedTopicPageWithHeadRows, readTopicPageRead, readVisitorTopicPage } from "./topicPageRead"
+import { toCreateTopicResponse, toUpdateTopicResponse } from "./topicSaveResponses"
 import { loadTopicScansPage } from "./topicScansPage"
 import { updateTopic } from "./updateTopic"
 
@@ -59,42 +59,7 @@ export const topicsRoute = new Hono<AppEnv>()
 			context.req.valid("json"),
 			toAnalyticsProperties(context),
 		).catch(skillSaveFailure)
-		if (createTopicResult.status === "skillRejected") {
-			trackEvent("skill_save_rejected", userId, { status: createTopicResult.code })
-			return context.json({ error: createTopicResult.message }, createTopicResult.code)
-		}
-		if (createTopicResult.status === "created") {
-			return context.json({ id: createTopicResult.id })
-		}
-
-		// each rejection is named: a violating name or prompt, a rejecting invitee, a spent invite limit, or a quota
-		if (createTopicResult.status === "objectionable") {
-			return toObjectionableContentResponse(context, createTopicResult.category)
-		}
-
-		// the Terms and the invitee rejections
-		if (createTopicResult.status === "termsOutdated") {
-			return toTermsOutdatedRejection(context)
-		}
-		if (createTopicResult.status === "inviteeRejected") {
-			return context.json({ error: "invitee-not-accepting", email: createTopicResult.email }, 409)
-		}
-
-		if (createTopicResult.status === "inviteLimit") {
-			return context.json({ error: "daily invite limit reached" }, 429)
-		}
-		// a YouTube value that names no YouTube channel or playlist, or one YouTube did not respond to, is rejected in
-		// words the editor shows
-		if (createTopicResult.status === "youtubeSourceUnresolved") {
-			return context.json(
-				{ error: toYoutubeSourceRejectionMessage(createTopicResult) },
-				createTopicResult.isYoutubeUnavailable ? 503 : 422,
-			)
-		}
-		// a full topic limit and a full daily topic limit both reject, but only the second can name its number
-		return createTopicResult.status === "dailyFrequency"
-			? context.json({ error: "daily topic limit reached", dailyTopicLimit: createTopicResult.limit }, 429)
-			: context.json({ error: "quota exhausted" }, 429)
+		return toCreateTopicResponse({ context, userId, createTopicResult })
 	})
 	.post(
 		"/topics/suggest-sources",
@@ -139,6 +104,24 @@ export const topicsRoute = new Hono<AppEnv>()
 		}
 		return context.json({ topics: await loadTeamTopicOptions(userId, context.req.query("excludeTeam")) })
 	})
+	.get("/topics/releases", async (context) => {
+		// return the id of the Releases Topic to an admin, or null if there is none
+		const adminUserId = await toAllowedUserId(context, "admin:console")
+		return typeof adminUserId === "string" ? context.json({ topicId: await loadReleasesTopicId() }) : adminUserId
+	})
+	.post("/topics/releases", toolCallerRateLimiter, zValidator("json", createReleasesTopicPayload), async (context) => {
+		// only an admin may make the Releases Topic
+		const adminUserId = await toAllowedUserId(context, "admin:console")
+		if (typeof adminUserId !== "string") {
+			return adminUserId
+		}
+		const createTopicResult = await createReleasesTopic({
+			...context.req.valid("json"),
+			userId: adminUserId,
+			analyticsProperties: toAnalyticsProperties(context),
+		})
+		return toCreateTopicResponse({ context, userId: adminUserId, createTopicResult })
+	})
 	.get("/topics/:id", zValidator("query", topicPageQuery), async (context) => {
 		// the topic detail payload's traced loader, gated by visibility. a signed-out visitor may only view a public topic
 		const userId = currentUser(context)
@@ -173,7 +156,7 @@ export const topicsRoute = new Hono<AppEnv>()
 				version: "attachment-context-v2",
 				ttlMs: TOPIC_PAGE_POLL_TTL_MS,
 				load: loadUserTopicPage,
-				isStorable: (page) => !page?.inspectionKind && !hasAttachmentContext(page),
+				isStorable: (page) => !isInspectionTopic(page) && !hasAttachmentContext(page),
 			})
 		} else if (userId) {
 			// load a signed-in user's page from the database
@@ -185,7 +168,7 @@ export const topicsRoute = new Hono<AppEnv>()
 		const response = topicPage ? context.json(topicPage) : await toHiddenTopicResponse(context, topicId)
 
 		// exclude decrypted context from browser storage even on a public Topic
-		if (hasAttachmentContext(topicPage) || (topicPage?.inspectionKind && topicPage.visibility !== "public")) {
+		if (hasAttachmentContext(topicPage) || (isInspectionTopic(topicPage) && topicPage.visibility !== "public")) {
 			response.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		} else if (isPoll) {
 			setPollCacheHeaders(context.req.raw, response, topicPage?.visibility === "public")
@@ -243,57 +226,7 @@ export const topicsRoute = new Hono<AppEnv>()
 			context.req.valid("json"),
 			toAnalyticsProperties(context),
 		).catch(skillSaveFailure)
-		if (updateTopicResult.status === "skillRejected") {
-			trackEvent("skill_save_rejected", userId, { status: updateTopicResult.code })
-			return context.json({ error: updateTopicResult.message }, updateTopicResult.code)
-		}
-		if (updateTopicResult.status === "saved") {
-			return context.json({ ok: true })
-		}
-
-		// a violating name or prompt is rejected in Carl's words
-		if (updateTopicResult.status === "objectionable") {
-			return toObjectionableContentResponse(context, updateTopicResult.category)
-		}
-		if (updateTopicResult.status === "termsOutdated") {
-			return toTermsOutdatedRejection(context)
-		}
-		// a daily frequency past the plan's limit is a quota rejection
-		if (updateTopicResult.status === "dailyFrequency") {
-			return context.json({ error: "daily topic limit reached", dailyTopicLimit: updateTopicResult.limit }, 429)
-		}
-		// a schedule saved over another writer's is a conflict
-		if (updateTopicResult.status === "scheduleConflict") {
-			return context.json({ error: "conflict" }, 409)
-		}
-		// a rejected invitee is returned with its email, and a spent invite limit is returned with its error
-		if (updateTopicResult.status === "inviteeRejected") {
-			return context.json({ error: "invitee-not-accepting", email: updateTopicResult.email }, 409)
-		}
-		if (updateTopicResult.status === "inviteLimit") {
-			return context.json({ error: "daily invite limit reached" }, 429)
-		}
-		// a change to what code sets on an inspection Topic is a conflict
-		if (updateTopicResult.status === "inspectionTopic") {
-			return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
-		}
-		// a visibility change while the repository is paused as unavailable, or one that would make a Security Topic
-		// public, is a conflict
-		if (isInspectionVisibilityRejection(updateTopicResult)) {
-			return context.json({ error: INSPECTION_VISIBILITY_REFUSALS[updateTopicResult.status] }, 409)
-		}
-		// a YouTube value that names no YouTube channel or playlist, or one YouTube did not respond to, is rejected in
-		// words the editor shows
-		if (updateTopicResult.status === "youtubeSourceUnresolved") {
-			return context.json(
-				{ error: toYoutubeSourceRejectionMessage(updateTopicResult) },
-				updateTopicResult.isYoutubeUnavailable ? 503 : 422,
-			)
-		}
-		// a topic the user cannot see reads as one that does not exist
-		return updateTopicResult.status === "missing"
-			? context.json({ error: "not found" }, 404)
-			: context.json({ error: "forbidden" }, 403)
+		return toUpdateTopicResponse({ context, userId, updateTopicResult })
 	})
 	.delete("/topics/:id", async (context) => {
 		// reject a signed-out visitor
@@ -323,9 +256,9 @@ export const topicsRoute = new Hono<AppEnv>()
 				return context.json({ error: "not found" }, 404)
 			case "forbidden":
 				return context.json({ error: "forbidden" }, 403)
-			// an inspection Topic has no Sources to remove
-			case "inspectionTopic":
-				return context.json({ error: INSPECTION_TOPIC_EDIT_REFUSAL }, 409)
+			// the Sources of this kind of Topic are fixed
+			case "fixedSetting":
+				return context.json({ error: removeTopicSourceResult.refusalText }, 409)
 			// a rule that keeps the Source is a 409 that names the rule
 			default:
 				return context.json({ error: removeTopicSourceResult.status }, 409)

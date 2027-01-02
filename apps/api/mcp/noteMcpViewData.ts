@@ -2,7 +2,7 @@
 // beside the caller's identity
 
 import type { NoteResponse, NotesResponse } from "@carlnotes/contracts/notes"
-import { toTopicNotesTitle } from "@carlnotes/contracts/topics"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { loadNotesPayload, loadVisibleNote, toNoteResponse, type VisibleNote } from "../note/notePayloads"
 import { type NotePage, toNotePageLink } from "../note/permissions"
 import { loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
@@ -46,7 +46,7 @@ export async function toNoteMcpViewMeta({
 		notes: {
 			pageType: page.kind,
 			pageId: toNotePageLink(page).id,
-			sectionTitle: page.kind === "topic" ? toTopicNotesTitle(page.topic) : undefined,
+			sectionTitle: page.kind === "topic" ? toTopicKindDefinition(page.topic).notesTitle : undefined,
 			notesResponse,
 			openedNote,
 		},

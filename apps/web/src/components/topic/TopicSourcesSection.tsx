@@ -1,6 +1,5 @@
 import type { TopicDetails } from "@carlnotes/contracts/topics"
-import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
-import { toTopicSourceRows } from "@carlnotes/core/lib/topicSources"
+import { toTopicSourceRows, toTopicSourcesHeading } from "@carlnotes/core/lib/topicSources"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { AudioLines, Diamond, Globe, Link, Plug, Puzzle, Rss } from "lucide-react"
 import type * as React from "react"
@@ -41,9 +40,9 @@ export function TopicSourcesSection({
 }) {
 	return (
 		<>
-			<InfoSection label={`Sources · ${sources.length} of ${MAX_TOPIC_SOURCES}`}>
+			<InfoSection label={toTopicSourcesHeading({ ...topic, sources })}>
 				<div className="space-y-1">
-					{toTopicSourceRows(sources).map((source) => (
+					{toTopicSourceRows({ ...topic, sources }).map((source) => (
 						<TopicSource key={source.id} {...source} />
 					))}
 				</div>

@@ -4,6 +4,7 @@
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import type { ScanCalendarEstimate, ScanCalendarTopicEstimate } from "@carlnotes/contracts/scanCalendar"
 import { toNextUtcMonthStart } from "@carlnotes/contracts/time"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toMonthRemainingStartCount, type UpcomingStart } from "@carlnotes/contracts/upcomingScans"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
@@ -86,8 +87,8 @@ async function toTopicEstimates(
 	now: Date,
 ): Promise<ScanCalendarTopicEstimate[]> {
 	// the costs so far, the scan Topics' estimates, and the inspection Topics' existing estimates
-	const scanTopics = paidTopics.filter(({ topic }) => !topic.inspectionKind)
-	const inspectionTopics = paidTopics.filter(({ topic }) => topic.inspectionKind)
+	const scanTopics = paidTopics.filter(({ topic }) => !isInspectionTopic(topic))
+	const inspectionTopics = paidTopics.filter(({ topic }) => isInspectionTopic(topic))
 	const [monthCostRows, scanEstimateCents, inspectionEstimateCents] = await Promise.all([
 		db
 			.select({ topicId: topics.id, monthCostDollars: toTopicCostSince(topics.id, startOfUtcMonth(now)) })

@@ -9,6 +9,7 @@ import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createUpstreamEvidenceReader, recordPackageCoverageGap } from "./packageUpstreamEvidence"
 import { createPublicPackageRecord } from "./publicPackageRecord"
 import type { PackageRegistry } from "./registryPackageChanges"
+import type { RepositoryReader } from "./repositoryReader"
 import {
 	clearRubyGemsReads,
 	type GemRelease,
@@ -69,6 +70,7 @@ type CreateGemEvidenceReaderOptions = {
 	// the inspected repository is public, so each version that RubyGems.org returns is recorded as public
 	isPublicRepository: boolean
 	asOf?: Date
+	repositoryReader?: RepositoryReader
 	signal?: AbortSignal
 }
 
@@ -76,9 +78,10 @@ type CreateGemEvidenceReaderOptions = {
 export function createGemEvidenceReader({
 	isPublicRepository,
 	asOf = new Date(),
+	repositoryReader = createGitHubRepositoryReader(),
 	signal,
 }: CreateGemEvidenceReaderOptions): GemEvidenceReader {
-	const readUpstreamEvidence = createUpstreamEvidenceReader(createGitHubRepositoryReader(), asOf)
+	const readUpstreamEvidence = createUpstreamEvidenceReader(repositoryReader, asOf)
 	return async (gemName, installedVersions) => {
 		// only a public repository's read records the versions as public
 		const gemReleases = await readGemReleases(gemName, signal)

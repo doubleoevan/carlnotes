@@ -1,6 +1,7 @@
 // a topic as a card: its image over its name, byline, tags, and reaction count, all one link to its page. the count
 // sits at the right of the card's last row
 import type { TopicCard as TopicCardFields } from "@carlnotes/contracts/home"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { cardClasses } from "@carlnotes/nightshift/components/card"
 import type { ComponentType } from "react"
 import type { CardElements } from "./cardElements"
@@ -27,18 +28,12 @@ export function TopicCard({
 	elements: { Card, Image, Name, Byline, Tag, Reactions, Row },
 }: TopicCardProps & { elements: TopicCardElements }) {
 	// Without saved tags, the reaction count sits beside the byline.
-	const title = topic.packageSkill ? `Skill · ${topic.name}` : topic.name
+	const title = toTopicKindDefinition(topic).titlePrefix + topic.name
 	const hasTags = topic.tags.length > 0
 	const reactions = topic.reactionCount > 0 ? <Reactions count={topic.reactionCount} /> : null
 	return (
 		<Card path={topic.path} label={`Open ${title}`} className={cardClasses.root} onOpen={onOpen}>
-			<Image
-				packageSkill={topic.packageSkill}
-				inspectionKind={topic.inspectionKind}
-				priority={priority}
-				image={topic.image}
-				name={topic.name}
-			/>
+			<Image topic={topic} priority={priority} image={topic.image} name={topic.name} />
 			<Row className={cardClasses.body}>
 				<Row className="gap-1">
 					<Name path={topic.path} label={`Open ${title}`} onOpen={onOpen}>

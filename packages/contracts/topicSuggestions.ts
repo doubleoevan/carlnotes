@@ -1,7 +1,8 @@
 // topic routing results contain destination metadata without the private send body
 import { z } from "zod"
-import { visibilities } from "./enums"
+import { topicKinds, visibilities } from "./enums"
 import { podcastEpisodeSummary } from "./podcast"
+import { displayEnum } from "./tolerantReads"
 
 export const TOPIC_SUGGESTIONS_PAGE_SIZE = 5
 export const START_TOPIC_DRAFT_LABEL = "Start a new topic for this chat"
@@ -10,6 +11,7 @@ export const START_TOPIC_DRAFT_LABEL = "Start a new topic for this chat"
 const suggestedTopic = z.object({
 	id: z.string(),
 	name: z.string(),
+	topicKind: displayEnum(topicKinds).optional(),
 	prompt: z.string(),
 	url: z.string(),
 	group: z.enum(["editable", "public_to_follow"]),

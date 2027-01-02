@@ -4,7 +4,7 @@ import { SCAN_CALENDAR_SCHEDULE_CARD_HINT } from "@carlnotes/core/lib/scanCalend
 import { SCAN_CALENDAR_STORY_NOW, SCAN_CALENDAR_STORY_STATES } from "@carlnotes/core/lib/scanCalendarStories"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn } from "storybook/test"
+import { expect, fn, screen, waitFor } from "storybook/test"
 import { ScanCalendarFeedButton } from "@/components/scanCalendar/ScanCalendarFeedDialog"
 import { WEB_SCAN_CALENDAR_ELEMENTS } from "@/components/scanCalendar/scanCalendarElements"
 import { PAGE_CLASS } from "@/lib/styleClasses"
@@ -48,6 +48,21 @@ export const WeekWithLoadedTopic: Story = {
 		await userEvent.click(await canvas.findByRole("group", { name: "Espresso gear, Upcoming" }))
 		await expect(await canvas.findByRole("link", { name: "Espresso gear" })).toBeVisible()
 		await expect(canvas.queryByText(SCAN_CALENDAR_SCHEDULE_CARD_HINT)).toBeNull()
+	},
+}
+
+// the week of a Releases Topic, with the Releases choice in the Filters menu, the running update, and the count of its
+// updates beside the scans left this month
+export const WeekWithReleases: Story = {
+	args: { fixedState: SCAN_CALENDAR_STORY_STATES.withReleasesTopic },
+	play: async ({ canvas, userEvent }) => {
+		await expect(
+			await canvas.findByRole("group", { name: "Releases · Open Source Releases, Carl is updating…" }),
+		).toBeVisible()
+		await expect(canvas.getByText(/4 Releases/)).toBeVisible()
+		await userEvent.click(canvas.getByRole("button", { name: /Filters/ }))
+		const releasesChoice = await screen.findByRole("button", { name: "Releases" })
+		await waitFor(() => expect(releasesChoice).toBeVisible())
 	},
 }
 export const Day: Story = { args: { initialView: "day" } }

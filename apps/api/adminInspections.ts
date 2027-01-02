@@ -5,6 +5,7 @@ import type { AdminInspectionContext, AdminInspectionPage } from "@carlnotes/con
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { DAY_MS } from "@carlnotes/contracts/time"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { db } from "@carlnotes/db"
 import { isAllowed } from "@carlnotes/db/authorization"
 import { toDiscoverableRepositoryFilter, toTopicRoleFilter } from "@carlnotes/db/contentFilters"
@@ -25,11 +26,11 @@ export async function loadAdminInspectionContext(
 ): Promise<AdminInspectionContext | null> {
 	// Detached spend rows and revoked installations have no readable repository context.
 	const [topic] = await db
-		.select({ ...gatedTopicColumns, inspectionKind: topics.inspectionKind })
+		.select(gatedTopicColumns)
 		.from(inspections)
 		.innerJoin(topics, eq(topics.id, inspections.topicId))
 		.where(eq(inspections.id, inspectionId))
-	if (!topic?.inspectionKind || !(await isAllowed(adminId, "topic:view", topic))) {
+	if (!isInspectionTopic(topic) || !(await isAllowed(adminId, "topic:view", topic))) {
 		return null
 	}
 

@@ -121,7 +121,7 @@ export async function loadMemberTopicMemoriesPage({
 	userId: string | null
 	page: number
 }): Promise<{
-	topic: Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns | "packageSkill">
+	topic: Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns>
 	page: JournalPage
 } | null> {
 	return db.transaction(
@@ -129,7 +129,7 @@ export async function loadMemberTopicMemoriesPage({
 			// a permitted Topic with an empty page is distinct from a denied read
 			const canReadPrivateTopic = userId ? toTopicRoleFilter(userId) : undefined
 			const [topic] = await journalTransaction
-				.select({ ...gatedTopicColumns, packageSkill: topics.packageSkill })
+				.select(gatedTopicColumns)
 				.from(topics)
 				.where(and(eq(topics.id, topicId), or(ne(topics.visibility, "private"), canReadPrivateTopic)))
 			return topic

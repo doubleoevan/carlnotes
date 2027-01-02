@@ -1,4 +1,5 @@
 import { useCombobox } from "@carlnotes/core/hooks/useCombobox"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, ChevronDown, Plus, X } from "lucide-react-native"
 
 import { View } from "react-native"
@@ -23,6 +24,7 @@ export function MultiCombobox({
 	onNewOption,
 	newOptionLabel = "New topic",
 	isLabelHidden = false,
+	isChoiceMissing = false,
 }: {
 	label: string
 	options: { value: string; label: string }[]
@@ -36,6 +38,8 @@ export function MultiCombobox({
 	newOptionLabel?: string
 	// the label names the picker for a screen reader alone
 	isLabelHidden?: boolean
+	// true if the form opened because of this choice. its trigger has a red border
+	isChoiceMissing?: boolean
 }) {
 	// The web popover and native sheet share search, selection and closing behavior.
 
@@ -53,7 +57,7 @@ export function MultiCombobox({
 				variant="outline"
 				disabled={isDisabled}
 				accessibilityLabel={label}
-				className="justify-between"
+				className={cn("justify-between", isChoiceMissing && "border-destructive")}
 				onPress={() => setOpen(true)}
 			>
 				<Text numberOfLines={isSingleSelect ? 1 : undefined} className="flex-1 text-left">

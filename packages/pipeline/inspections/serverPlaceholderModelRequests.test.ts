@@ -362,7 +362,7 @@ async function sendChatRequests(
 ): Promise<{ embeddedTexts: string[]; chatPrompts: string[] }> {
 	stubFeedFindingRows((queryText) => {
 		if (queryText.startsWith('select "name"')) {
-			return [["Shop", "", "weekly", null, null, "invite", [], 10, "performance"]]
+			return [["Shop", "", "weekly", null, null, "first", "UTC", "invite", [], 10, "performance", "inspection"]]
 		}
 		return queryText.includes('inner join "topic_repositories"') ? [["acme", "shop"]] : []
 	}, 2)

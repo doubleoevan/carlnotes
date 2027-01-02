@@ -1,5 +1,6 @@
 // personal topic eligibility and the lasting boundary around private received context
 import { PLANS } from "@carlnotes/contracts/plans"
+import { isFixedTopicSetting } from "@carlnotes/contracts/topicKinds"
 import { and, eq, inArray, notInArray, or, type SQL } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { loadUserAccess } from "./quotas"
@@ -18,8 +19,7 @@ export type PersonalSourcesCapability =
 	| "personalSources:apiKey"
 	| "personalSources:credentials"
 // describe the topic fields used for access checks
-type PersonalTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
-	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
+type PersonalTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId" | "topicKind">
 
 /**
  * Decides personal sources authority before any general administrative override.
@@ -115,8 +115,8 @@ export async function isPersonalSourcesTopic({
 	topic: PersonalTopic
 	transaction?: DbHandle
 }): Promise<boolean> {
-	// Inspections cannot receive personal sources, even when the owner can edit the Topic.
-	if (topic.inspectionKind) {
+	// A Topic whose Sources are set by code can't receive personal sources, even if the owner can edit the Topic.
+	if (isFixedTopicSetting(topic, "sources")) {
 		return false
 	}
 	const access = await loadUserAccess(userId, transaction)

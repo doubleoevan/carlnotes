@@ -1,6 +1,7 @@
 // what start_scan and read_scan_status return: a Topic's running Scan, its latest finished Scan, or neither. a stored MCP
 // view bundle reads this shape, so it only gains fields
 
+import type { TopicKind } from "./enums"
 import type { ScanSourceResults } from "./scanSourceResults"
 import type { TopicScan } from "./topics"
 
@@ -19,7 +20,9 @@ type McpScanTopic = { topicId: string; topicName: string; topicPath: string }
 // a running Scan. sourceResults stays null until gathering ends, and canStop says the caller may stop it
 export type McpRunningScanStatus = McpScanTopic & {
 	state: "running"
-	// Only the embedded view needs the assignment to name the running action.
+	// the kind of the Topic, which names the running action in an MCP view
+	// an MCP view that was stored before topicKind existed reads isSkillTopic
+	topicKind?: TopicKind
 	isSkillTopic?: boolean
 	scanId: string
 	startedAt: string

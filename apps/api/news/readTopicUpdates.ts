@@ -89,10 +89,11 @@ export async function readTopicUpdates({
 		return null
 	}
 	// bound the read to the requested window
-	const { topicIds, readerUserId } = access
+	const { topicIds, readerUserId, profileReadAccess } = access
 	const until = new Date(windowCursor?.until ?? Date.now())
 	const since = new Date(until.getTime() - TOPIC_UPDATES_WINDOW_MILLISECONDS[window])
-	const groupRead = { topicIds, profileUserId: target.profileUserId ?? null, readerUserId, since, until }
+	const profileUserId = target.profileUserId ?? null
+	const groupRead = { topicIds, profileUserId, readerUserId, profileReadAccess, since, until }
 	// choose which groups to load for the target
 	const readGroup = (group: TopicUpdatesGroup, offset: number, limit: number, isWindowCounted: boolean) =>
 		target.teamId && group !== "team"
@@ -227,8 +228,9 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 		occurredAt: new Date(newsEventRow.occurredAt).toISOString(),
 		topicId: topic.id,
 		topicName: topic.name,
+		topicKind: newsEventRow.topicKind,
 		topicInspectionKind: newsEventRow.topicInspectionKind,
-		...(newsEventRow.topicPackageSkill ? { topicPackageSkill: newsEventRow.topicPackageSkill } : {}),
+		topicPackageSkill: newsEventRow.topicPackageSkill ?? undefined,
 		image,
 		path: toNewsEventPath(newsEventRow, pagePath),
 		// the Finding and the Podcast Episode the row is about, which its play button reads

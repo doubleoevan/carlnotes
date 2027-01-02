@@ -5,6 +5,7 @@ import { fetchTopicScansPage } from "@carlnotes/client/topicClient"
 import { TOPIC_SCANS_PAGE_SIZE } from "@carlnotes/contracts/cardPages"
 import { TABLE_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { isInspectionTopic, type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse, TopicScan } from "@carlnotes/contracts/topics"
 import type { ServerCardPages } from "../hooks/useServerPagedCards"
 import { toCardsPageRows } from "./cardSections"
@@ -23,16 +24,16 @@ function toTopicScanCount({ scans, scansPage }: Pick<TopicResponse, "scans" | "s
  * Returns the words of a Topic's delete: the action's label, the confirmation's title, and the line of a failed delete,
  * which name an inspection Topic an inspection.
  */
-export function toDeleteTopicCopy(topic: Pick<TopicResponse, "inspectionKind">): {
+export function toDeleteTopicCopy(topic: TopicKindFields): {
 	actionLabel: string
 	title: string
 	failedLine: string
 } {
-	const noun = topic.inspectionKind == null ? "topic" : "inspection"
+	const { topicNoun } = toTopicKindDefinition(topic)
 	return {
-		actionLabel: `Delete ${noun}`,
-		title: `Delete this ${noun}?`,
-		failedLine: `That ${noun} didn't get deleted. Try again.`,
+		actionLabel: `Delete ${topicNoun}`,
+		title: `Delete this ${topicNoun}?`,
+		failedLine: `That ${topicNoun} didn't get deleted. Try again.`,
 	}
 }
 
@@ -41,10 +42,10 @@ export function toDeleteTopicCopy(topic: Pick<TopicResponse, "inspectionKind">):
  * Inspection Findings and its Inspections.
  */
 export function toDeleteTopicLine(
-	topic: Pick<TopicResponse, "name" | "findings" | "scans" | "scansPage" | "inspectionKind" | "inspectionCounts">,
+	topic: Pick<TopicResponse, "name" | "findings" | "scans" | "scansPage" | "inspectionCounts" | keyof TopicKindFields>,
 ): string {
 	// an inspection Topic counts what its editor's read counted
-	if (topic.inspectionKind != null) {
+	if (isInspectionTopic(topic)) {
 		const { inspectionFindingCount = 0, inspectionCount = 0 } = topic.inspectionCounts ?? {}
 		return `'${topic.name}' and its ${toCountLabel(inspectionFindingCount, "finding")} and ${toCountLabel(inspectionCount, "inspection")} go with it.`
 	}

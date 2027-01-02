@@ -21,7 +21,7 @@ afterEach(() => {
 function toRatingRows(sentQueryText: string): unknown[] {
 	// the finding's topic for the permission check, and the owner's access
 	if (sentQueryText.includes('inner join "scans"')) {
-		return [["topic-1", OWNER_ID, "private", null, new Date()]]
+		return [["topic-1", OWNER_ID, "private", null, "topic", new Date()]]
 	}
 	if (sentQueryText.includes('from "users"')) {
 		return [FREE_USER_ACCESS_ROW]

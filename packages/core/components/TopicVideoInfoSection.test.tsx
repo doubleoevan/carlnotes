@@ -27,11 +27,15 @@ const PODCAST_EPISODE = toPodcastEpisodeFixture({
 })
 
 test("a latest podcast episode with a ready film shows the film's row under its label", () => {
-	const section = TopicVideoInfoSection({ podcastEpisode: PODCAST_EPISODE, elements: ELEMENTS })
+	const section = TopicVideoInfoSection({
+		podcastEpisode: PODCAST_EPISODE,
+		label: "Skill film",
+		elements: ELEMENTS,
+	})
 
 	// the labeled section holds the one row, on the podcast episode and its page
 	const { label, children: row } = (section as ReactElement<TopicInfoSectionProps>).props
-	expect(label).toBe("Coffee Break film")
+	expect(label).toBe("Skill film")
 	const rowProps = (row as ReactElement<PodcastEpisodeRowProps>).props
 	expect(rowProps.podcastEpisode).toBe(PODCAST_EPISODE)
 	expect(rowProps.podcastEpisodePath).toBe(PODCAST_EPISODE.pagePath)
@@ -53,7 +57,7 @@ test("a film with no image of its own shows the podcast episode's cover as its p
 		coverUrl: "/api/podcast-covers/episode-1.jpg",
 		video: { videoUrl: "/api/episodes/episode-1/video.mp4", captionsUrl: "/api/episodes/episode-1/captions.vtt" },
 	})
-	const section = TopicVideoInfoSection({ podcastEpisode, elements: ELEMENTS })
+	const section = TopicVideoInfoSection({ podcastEpisode, label: "Skill film", elements: ELEMENTS })
 	const { children: row } = (section as ReactElement<TopicInfoSectionProps>).props
 	const videoButton = (row as ReactElement<PodcastEpisodeRowProps>).props.playButton
 	expect((videoButton as ReactElement<PodcastEpisodeVideoButtonProps>).props.posterUrl).toBe(
@@ -64,6 +68,6 @@ test("a film with no image of its own shows the podcast episode's cover as its p
 test("no latest podcast episode, or one with no ready film, shows no film section", () => {
 	const podcastEpisodes = [null, toPodcastEpisodeFixture(), toPodcastEpisodeFixture({ hasVideo: false, video: null })]
 	for (const podcastEpisode of podcastEpisodes) {
-		expect(TopicVideoInfoSection({ podcastEpisode, elements: ELEMENTS })).toBeNull()
+		expect(TopicVideoInfoSection({ podcastEpisode, label: "Skill film", elements: ELEMENTS })).toBeNull()
 	}
 })

@@ -2,14 +2,12 @@
 // Source, and store it
 
 import { SOURCE_RESULT_REASON_CHARS, type StoredSourceResult } from "@carlnotes/contracts/scanSourceResults"
-import { toDefaultSource, toSourceResultLabel } from "@carlnotes/contracts/sources"
+import { isCustomSourceKind, toSourceResultLabel } from "@carlnotes/contracts/sources"
 import { db } from "@carlnotes/db"
 import type { scans } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
 import { type Budget, charge, chargeLimitExempt } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
-import { reportError } from "@carlnotes/server/monitoring"
-import { isHostRejection } from "@carlnotes/server/publicFetch"
 import { asc, eq } from "drizzle-orm"
 import { ingestSharedCommentLinks } from "../personalSources/linkQueue"
 import type { ScannedSource } from "../review/summarize"
@@ -25,13 +23,15 @@ import type {
 	SourceIngester,
 } from "./ingester"
 import { PaidSourceError } from "./ingester"
-import { toCanonicalUrl, toFallbackTitle, toLimitedSnippet } from "./normalize"
+import { toCanonicalUrl, toFallbackTitle, toLimitedSnippet, toStorableText } from "./normalize"
+import { packageRegistriesIngester } from "./packageRegistries"
 import { podcastIngester } from "./podcast"
 import { redditIngester } from "./reddit"
+import { reportIngestFailure } from "./reportIngestFailure"
 import { rssIngester } from "./rss"
 import { searchOncePerScan } from "./scanSearchResult"
 import { searchIngester } from "./search"
-import { insertResources, storeFetchedBodies } from "./storeResources"
+import { insertResources, storeFetchedBodies, updateReleasePages } from "./storeResources"
 import { urlIngester } from "./url"
 import { xIngester } from "./x"
 import { youtubeIngester } from "./youtube"
@@ -46,6 +46,7 @@ const sourceIngesters: Partial<Record<Source["kind"], SourceIngester>> = {
 	search: searchIngester,
 	bluesky: blueskyIngester,
 	x: xIngester,
+	package_registries: packageRegistriesIngester,
 	ai_agent: aiAgentIngester,
 	email: emailIngester,
 }
@@ -145,9 +146,10 @@ export async function ingestFromTopicSources({
 	if (ingestOutcome.summary.resources.length > 0) {
 		const resourceRows = await insertResources(
 			ingestOutcome.summary.resources.map(
-				({ fetchedBody, isFromCustomSource, sourceId, isFromPersonalSources, ...resource }) => resource,
+				({ fetchedBody, isFromCustomSource, sourceId, isFromPersonalSources, packageRelease, ...resource }) => resource,
 			),
 		)
+		await updateReleasePages(ingestOutcome.summary.resources)
 		await storeFetchedBodies(
 			ingestOutcome.summary.resources,
 			new Map(resourceRows.map((resourceRow) => [resourceRow.url, resourceRow.id])),
@@ -197,8 +199,8 @@ export function toScanSummary(outcomes: SourceOutcome[]): ScanSummary {
 			continue
 		}
 
-		// a Source of no default kind is a custom Source
-		const isCustomSource = toDefaultSource(outcome.sourceKind) === null
+		// a custom Source is a Source that a person added
+		const isCustomSource = isCustomSourceKind(outcome.sourceKind)
 
 		// merge its Resources, keeping the first one seen per canonical url and crediting it to this Source, and mark a
 		// Resource that any custom Source found
@@ -213,14 +215,15 @@ export function toScanSummary(outcomes: SourceOutcome[]): ScanSummary {
 				continue
 			}
 
-			// a Resource with no title would render as a bare host, so derive one from its snippet or url, and store
-			// no more of the snippet than its limit
-			const title = resource.title?.trim() || toFallbackTitle(canonicalUrl, resource.snippet)
+			// a Resource with no title would render as a bare host, so derive a title from its snippet or url
+			// store no null characters, and no more of the snippet than its limit
+			const storableSnippet = toStorableText(resource.snippet)
+			const title = toStorableText(resource.title)?.trim() || toFallbackTitle(canonicalUrl, storableSnippet)
 			resourceByUrl.set(canonicalUrl, {
 				...resource,
 				url: canonicalUrl,
 				title,
-				snippet: toLimitedSnippet(resource.snippet),
+				snippet: toLimitedSnippet(storableSnippet),
 				isFromCustomSource: isCustomSource,
 				sourceId: outcome.sourceId,
 			})
@@ -352,10 +355,14 @@ async function ingestFromSource(
 	} catch (error) {
 		// time the failed run, log every failure, and only report the failures our code could be at fault for
 		const durationMs = Math.round(performance.now() - startedAt)
-		console.error(`source ${source.id} (${source.kind}) failed`, error)
-		if (!isHostRejection(error)) {
-			reportError(error, "ingest", { sourceId: source.id, sourceKind: source.kind })
-		}
+		reportIngestFailure({
+			failureMessage: `source ${source.id} (${source.kind}) failed`,
+			error,
+			failureDetails: {
+				sourceId: source.id,
+				sourceKind: source.kind,
+			},
+		})
 
 		// return the failure with its message, cut to the length a source result keeps
 		const reason = (error instanceof Error ? error.message : String(error)).slice(0, SOURCE_RESULT_REASON_CHARS)

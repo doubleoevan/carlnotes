@@ -131,6 +131,6 @@ test("audio and video thumbnails identify a Skill from their episode", () => {
 			variant,
 			elements: ELEMENTS,
 		})
-		expect(findElementProps(card, ELEMENTS.Image)[0]?.packageSkill).toEqual(packageSkill)
+		expect(findElementProps(card, ELEMENTS.Image)[0]?.topic).toMatchObject({ packageSkill })
 	}
 })

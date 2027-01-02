@@ -63,8 +63,8 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 		return profileTopicPostCards ? context.json(profileTopicPostCards) : context.json({ error: "not found" }, 404)
 	})
 	.get("/profiles/:userId/topic-cards", zValidator("query", profileTopicCardsQuery), async (context) => {
-		// one page of the person's topic cards as the audience sees them, of one topic kind if the read names one
-		const { audience, page, topicKind } = context.req.valid("query")
+		// one page of the person's topic cards as the audience sees them, of the kinds of Topic that the read names, if any
+		const { audience, page, topicKind: topicFeedKindsQuery } = context.req.valid("query")
 		const audienceReadAccess = await loadAudienceReadAccess({
 			profileUserId: context.req.param("userId"),
 			audienceUserId: currentProfileAudienceUser(context, audience),
@@ -77,7 +77,7 @@ export const profilePageReadRoute = new Hono<AppEnv>()
 		const { profileUserId, audienceUserId, profileReadAccess } = audienceReadAccess
 		const topicFilter = and(
 			toProfileCardTopicFilter({ profileUserId, profileReadAccess }),
-			toTopicFeedKindFilter(topicKind),
+			toTopicFeedKindFilter(topicFeedKindsQuery),
 		)
 		const { rows: topicRows, position: topicCardsPagePosition } = await loadProfileTopicCardRowPage({
 			topicFilter,

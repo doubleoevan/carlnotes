@@ -14,16 +14,12 @@ import {
 } from "@carlnotes/contracts/podcastEpisodeWork"
 import { SKILL_EXTRACTION_TASK_QUEUE } from "@carlnotes/contracts/skillExtractionWork"
 import { TOPIC_MEMORY_TASK_QUEUE } from "@carlnotes/contracts/topicMemoryWork"
+import { TOPIC_POST_TASK_QUEUE } from "@carlnotes/contracts/topicPostWork"
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE } from "@carlnotes/contracts/topicVideoWork"
 import { DASHBOARD_TASK_QUEUE } from "@carlnotes/pipeline/dashboardWorkflowClient"
 import { PUSH_TASK_QUEUE } from "@carlnotes/pipeline/pushWorkflows"
 import { SCAN_TASK_QUEUE, SCHEDULED_SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
-import {
-	ATTACHMENT_TASK_QUEUE,
-	SOURCE_TASK_QUEUE,
-	TOPIC_IMAGE_TASK_QUEUE,
-	TOPIC_POST_TASK_QUEUE,
-} from "@carlnotes/pipeline/temporalClient"
+import { ATTACHMENT_TASK_QUEUE, SOURCE_TASK_QUEUE, TOPIC_IMAGE_TASK_QUEUE } from "@carlnotes/pipeline/temporalClient"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { podcastEncodeConcurrency, podcastScheduledChapterConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { topicMemoryConcurrency } from "@carlnotes/server/topicMemorySettings"

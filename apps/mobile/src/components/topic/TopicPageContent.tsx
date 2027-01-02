@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import type { FetchTopicPageOptions } from "@carlnotes/client/topicClient"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { PodcastEpisodeRemovalProvider } from "@carlnotes/core/components/PodcastEpisodeRemovalProvider"
@@ -8,8 +9,6 @@ import { useInspectionStatusPoll } from "@carlnotes/core/hooks/useInspectionStat
 import type { TopicFeedState } from "@carlnotes/core/hooks/useTopicFeedState"
 import { toTopicTopicPostCardPages } from "@carlnotes/core/lib/cardSections"
 import { toTopicDetails } from "@carlnotes/core/lib/detailsLine"
-import { isInspectionTopic, toTopicPostsEmptyText, toTopicPostsTitle } from "@carlnotes/core/lib/inspectionTopicPage"
-import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
 import { toEditImageDialogTitle } from "@carlnotes/core/lib/topicImageEditor"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type ComponentRef, useRef, useState } from "react"
@@ -33,6 +32,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { EditImageDialog } from "./EditImageDialog"
 import { TopicByline } from "./TopicByline"
 import { TopicCountsLine } from "./TopicCountsLine"
+import { TopicExplainerLink } from "./TopicExplainerLink"
 import { TopicFindingsSection } from "./TopicFindingsSection"
 import { TopicHeaderImage } from "./TopicImageButton"
 import { TopicInfoButton } from "./TopicInfo"
@@ -70,6 +70,7 @@ export function TopicPageContent({
 
 	// an inspection Topic shows its repository and its Inspection Findings in place of its Scans and their Findings
 	const isInspection = isInspectionTopic(topic)
+	const topicKindDefinition = toTopicKindDefinition(topic)
 	// the reads of an inspection Topic's Inspection under way, and one read of the screen once it stops
 	const inspectionRepository = topic.inspectionRepository
 	useInspectionStatusPoll({
@@ -92,17 +93,15 @@ export function TopicPageContent({
 			contentContainerStyle={{ paddingBottom: 24 }}
 		>
 			<TopicActionBar topic={topic} onRefresh={onRefresh} onScanned={onScanned} />
-			{/* the image with the title in the page's own type sizes beside it, then the tags, an inspection Topic's
-			    repository line as the header's description, the byline, the reactions, and the details line of the
-			    screen's counts under it at full width, as the web header shows them at phone width */}
+			{/* the image with the title beside it, in the order of the web header at phone width. the explainer link, the
+			    tags, an inspection Topic's repository line, the byline, the reactions and the counts follow */}
 			<View className="mx-4 my-4">
 				<View className="flex-row items-start gap-4">
 					<TopicHeaderImage
-						inspectionKind={topic.inspectionKind}
-						packageSkill={topic.packageSkill}
+						topic={topic}
 						image={topic.image}
 						name={topic.name}
-						editLabel={toEditImageDialogTitle({ kind: "topic", inspectionKind: topic.inspectionKind })}
+						editLabel={toEditImageDialogTitle({ ...topic, kind: "topic" })}
 						onEdit={topic.canEdit ? () => setIsImageDialogOpen(true) : undefined}
 					/>
 					<View className="min-w-0 flex-1">
@@ -119,6 +118,8 @@ export function TopicPageContent({
 						<PageUpdateCountBadge topicId={topic.id} className="self-start" />
 					</View>
 				</View>
+				{/* the link to the page that explains Inspections, on an Inspection, a Skill and the Releases Topic */}
+				<TopicExplainerLink topic={topic} />
 				{/* the tags under the image, wrapping from the left edge */}
 				<TopicTags tags={topic.tags} />
 				{/* an inspection Topic's repository line over the byline */}
@@ -163,7 +164,7 @@ export function TopicPageContent({
 					<InspectionTopicSection topic={topic} onReloadTopicPage={() => onScanned()} />
 				) : (
 					<CollapsibleSection
-						title={toTopicFindingLabels(topic).section}
+						title={topicKindDefinition.findingLabels.sectionTitle}
 						titleAside={
 							topic.newCount > 0 ? <Text className="text-sm font-semibold text-badge">{topic.newCount} new</Text> : null
 						}
@@ -190,8 +191,8 @@ export function TopicPageContent({
 					<TopicPostsSection
 						topicId={topic.id}
 						{...topic.topicPosts}
-						title={toTopicPostsTitle(topic)}
-						emptyText={toTopicPostsEmptyText(topic)}
+						title={topicKindDefinition.topicPostsTitle}
+						emptyText={topicKindDefinition.emptyTopicPostsText}
 						serverPages={toTopicTopicPostCardPages(topic)}
 					/>
 				)}

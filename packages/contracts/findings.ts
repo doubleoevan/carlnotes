@@ -1,11 +1,26 @@
 // the topic finding contract: the review about one resource under a topic, with the user's consumed and bookmarked states
 import { z } from "zod"
-import { ratings, resourceKinds, visibilities } from "./enums"
+import { ratings, resourceKinds, topicKinds, visibilities } from "./enums"
 import { packageSkill } from "./packageSkills"
+import { podcastEpisodeSummary } from "./podcast"
 import { profileIdentity } from "./profiles"
 import { reactionSummary } from "./social"
 import { displayEnum } from "./tolerantReads"
 import { topicImageUrls } from "./topicImages"
+
+// the public Skill of the package that a finding is about
+// latestTopicVideoPodcastEpisode is the Skill's latest podcast episode with a ready film, or null if none has one
+const findingSkill = z.object({
+	id: z.string(),
+	name: z.string(),
+	topicKind: displayEnum(topicKinds),
+	packageSkill,
+	image: topicImageUrls.nullable(),
+	latestPodcastEpisode: podcastEpisodeSummary.nullable(),
+	latestTopicVideoPodcastEpisode: podcastEpisodeSummary.nullable(),
+})
+
+export type FindingSkill = z.infer<typeof findingSkill>
 
 // a topic finding. the AI review about one Resource under a Topic, plus the user's consumed and bookmarked state
 export const topicFinding = z.object({
@@ -37,6 +52,10 @@ export const topicFinding = z.object({
 	reactions: reactionSummary.optional(),
 	// how many comments and replies the user sees on the finding. absent from a read that does not load it
 	commentCount: z.number().optional(),
+	// skill is the public Skill of the finding's package, and absent if the package has none
+	// canMakeSkill is absent if the user may not make a Skill
+	skill: findingSkill.optional(),
+	canMakeSkill: z.boolean().optional(),
 })
 
 export type TopicFinding = z.infer<typeof topicFinding>
@@ -61,6 +80,7 @@ export type TagMatchMode = (typeof TAG_MATCH_MODES)[number]
 // may rate and bookmark its findings
 export const findingSearchTopic = z.object({
 	packageSkill: packageSkill.nullable().optional(),
+	topicKind: displayEnum(topicKinds).optional(),
 	image: topicImageUrls.nullable().optional(),
 	id: z.string(),
 	name: z.string(),

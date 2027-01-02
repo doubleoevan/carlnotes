@@ -92,7 +92,7 @@ test("a topic memory child that cannot start is reported and the Scan still fini
 	// the Scan's own worker fails the child's start through the interceptor
 	const scanId = "unstarted-journal-brew"
 	const events: string[] = []
-	const interceptorPath = new URL("./failingTopicMemoryStartTestFixtures.ts", import.meta.url).pathname
+	const interceptorPath = new URL("./failingChildStartTestFixtures.ts", import.meta.url).pathname
 	const result = await runTestWorkflow({
 		testEnvironment,
 		workflowName: "runTopicScanWorkflow",

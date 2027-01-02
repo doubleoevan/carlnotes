@@ -1,4 +1,4 @@
-import { BINDER_COPY, toScanHistoryCopy } from "@carlnotes/core/components/TopicMemoriesDialog"
+import { BINDER_COPY, NOTEBOOK_COPY } from "@carlnotes/contracts/journalCopy"
 import type { TopicMemoriesClient } from "@carlnotes/core/hooks/useTopicMemories"
 import { toTopicMemoryStoryPage } from "@carlnotes/core/lib/topicMemoryStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -25,7 +25,7 @@ export const ReadOnly: Story = {
 }
 
 export const SkillNotebook: Story = {
-	args: { entryCount: 0, topicMemoryCount: 0, copy: toScanHistoryCopy(true).journalCopy },
+	args: { entryCount: 0, topicMemoryCount: 0, copy: NOTEBOOK_COPY },
 	render: (args) => <JournalStory key="skill-notebook" {...args} />,
 }
 

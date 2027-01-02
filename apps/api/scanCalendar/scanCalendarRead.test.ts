@@ -35,6 +35,7 @@ function toScanTopic(
 			name: id,
 			ownerId: "owner-1",
 			teamId: null,
+			topicKind: "topic",
 			inspectionKind: null,
 			imageHash: null,
 			scheduleVersion: 1,
@@ -59,6 +60,7 @@ function toInspectionTopic(id: string, isPaused: boolean): TopicScheduledSlotSch
 	} as const
 	return {
 		...toScanTopic(id, toTestScanSchedule({ frequency: "weekly", ...inspectionSchedule }), {
+			topicKind: "inspection",
 			inspectionKind: "upgrades",
 		}),
 		schedule: null,

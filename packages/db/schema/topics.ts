@@ -30,6 +30,7 @@ import {
 	sourceStatus,
 	timestamps,
 	toCiphertextCheckSql,
+	topicKind,
 	visibility,
 	weekOfMonth,
 } from "./columns"
@@ -86,18 +87,22 @@ export const topics = pgTable(
 		isPodcastEnabled: boolean("is_podcast_enabled").notNull().default(true),
 		// whether the owner lets the topic's podcast talk about Comments
 		isPodcastCommentsEnabled: boolean("is_podcast_comments_enabled").notNull().default(true),
+		// what the Topic is. only an Inspection has an inspection kind, and only a Skill has a package
+		topicKind: topicKind("topic_kind").notNull().default("topic"),
 		// Project the authorized assignment into existing feed and search reads.
 		packageSkill: jsonb("package_skill").$type<PackageSkill>(),
 		skillVersion: integer("skill_version").default(0).notNull(),
 		skillContentChangedAt: timestamp("skill_content_changed_at", { withTimezone: true }),
 		// the inspection kind of an inspection Topic, which has no Sources and no Scans. null for a Topic that Scans
 		inspectionKind: inspectionKind("inspection_kind"),
+		// the link Topic Post that the app published to explain Skills, null until then. the id stays if somebody deletes
+		// that Topic Post, so the app never publishes it again
+		explainerTopicPostId: text("explainer_topic_post_id"),
 		// created and updated timestamps
 		...timestamps(),
 	},
 	// the generalized inverted index for topic tag filtering, and the allowed kept-set sizes
 	(table) => [
-		uniqueIndex("topics_id_owner_unique").on(table.id, table.ownerId),
 		index("topics_tags_gin").using("gin", table.tags),
 		// the trigram index behind the topic name search, which matches anywhere in the lowercased name
 		index("topics_name_lower_trgm").using("gin", sql`lower(${table.name}) gin_trgm_ops`),
@@ -110,6 +115,14 @@ export const topics = pgTable(
 			.on(table.ownerId, table.profileOrder)
 			.where(sql`${table.profileOrder} is not null`),
 		index("topics_team_id_idx").on(table.teamId),
+		// one Open Source Releases Topic at a time
+		uniqueIndex("topics_one_releases_topic").on(table.topicKind).where(sql`${table.topicKind} = 'releases'`),
+		// an inspection kind exists only on an Inspection, and a package only on a Skill
+		check(
+			"topics_inspection_kind_matches",
+			sql`(${table.topicKind} = 'inspection') = (${table.inspectionKind} is not null)`,
+		),
+		check("topics_skill_package_matches", sql`(${table.topicKind} = 'skill') = (${table.packageSkill} is not null)`),
 		check("topics_max_results_allowed", sql.raw(`max_results in (${maxTopicFindingsOptions.join(", ")})`)),
 		// a Security Topic is never public. the kind compares as text, so the migration that adds the enum value can add
 		// this check in the same transaction

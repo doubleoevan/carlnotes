@@ -1,9 +1,11 @@
 import type { WeekOfMonth } from "@carlnotes/contracts/enums"
+import { skillLanguageOptions } from "@carlnotes/contracts/packageSkills"
 import { PLANS_PATH, PURCHASE_COPY } from "@carlnotes/contracts/plans"
 import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { toClockTime, toClockTimeParts } from "@carlnotes/contracts/time"
 import type { TopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
+import { MISSING_FIELD_NOTES } from "@carlnotes/core/lib/saveTopic"
 import {
 	DAY_OF_WEEK_OPTIONS,
 	FREQUENCY_OPTIONS,
@@ -33,6 +35,7 @@ import { InviteFields } from "@/components/invite/InviteFields"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
+import { SessionTextInput } from "@/components/session/SessionTextInput"
 import { useColorMode } from "@/theme"
 import { TopicTeamSelect } from "./TopicTeamSelect"
 
@@ -57,6 +60,7 @@ type ScheduleFieldsState = Pick<
  */
 export function ScheduleFields({
 	fields,
+	isFrequencyFixed = false,
 	dailyTopicsRemaining,
 	dailyTopicLimit,
 	topicFrequency,
@@ -65,6 +69,8 @@ export function ScheduleFields({
 	pauseSwitch,
 }: SchedulePauseProps & {
 	fields: ScheduleFieldsState
+	// whether code sets the frequency, which leaves the time and the day to choose
+	isFrequencyFixed?: boolean
 	dailyTopicsRemaining?: number
 	dailyTopicLimit?: number
 	topicFrequency?: string
@@ -96,9 +102,10 @@ export function ScheduleFields({
 	return (
 		<View className="gap-2">
 			<View className="flex-row flex-wrap items-center gap-2">
-				<Text className="text-sm font-medium">Frequency</Text>
+				<Text className="text-sm font-medium">{isFrequencyFixed ? "Schedule" : "Frequency"}</Text>
 				{/* daily topic allowance */}
 				{shouldShowQuota &&
+					!isFrequencyFixed &&
 					(canPurchase ? (
 						<PlansLink label={quotaLabel} className="text-xs" />
 					) : (
@@ -113,22 +120,24 @@ export function ScheduleFields({
 				isPaused={isPaused}
 				pauseSwitch={pauseSwitch}
 				start={
-					<ChoiceSelect
-						label="Frequency"
-						value={fields.frequency}
-						options={FREQUENCY_OPTIONS.map((frequency) => ({
-							value: frequency,
-							label: toFrequencyLabel(frequency),
-							icon: isPlanLimitedFrequency({ frequency, hasDailySlot }) ? Coffee : undefined,
-						}))}
-						onChange={(frequency) => {
-							if (isPlanLimitedFrequency({ frequency, hasDailySlot })) {
-								handlePlanLimitedFrequency()
-							} else {
-								fields.setFrequency(frequency as typeof fields.frequency)
-							}
-						}}
-					/>
+					!isFrequencyFixed && (
+						<ChoiceSelect
+							label="Frequency"
+							value={fields.frequency}
+							options={FREQUENCY_OPTIONS.map((frequency) => ({
+								value: frequency,
+								label: toFrequencyLabel(frequency),
+								icon: isPlanLimitedFrequency({ frequency, hasDailySlot }) ? Coffee : undefined,
+							}))}
+							onChange={(frequency) => {
+								if (isPlanLimitedFrequency({ frequency, hasDailySlot })) {
+									handlePlanLimitedFrequency()
+								} else {
+									fields.setFrequency(frequency as typeof fields.frequency)
+								}
+							}}
+						/>
+					)
 				}
 				end={
 					scheduledDayFields === "weekOfMonthAndDayOfWeek" ? (
@@ -284,6 +293,46 @@ export function PromptSourceUrls({ urls, onDismiss }: { urls: string[]; onDismis
 				</Button>
 			))}
 		</>
+	)
+}
+
+/**
+ * Shows a Skill's language and its package.
+ * A package that Make a Skill could not confirm has a red border and a note.
+ */
+export function SkillPackageFields({
+	packageField,
+}: {
+	packageField: NonNullable<TopicFields<unknown>["packageField"]>
+}) {
+	return (
+		<View className="flex-row flex-wrap gap-3">
+			<View className="min-w-36 flex-1 gap-2">
+				<Text className="text-sm font-medium">Language</Text>
+				<ChoiceSelect
+					label="Language"
+					value={packageField.registry}
+					options={skillLanguageOptions}
+					onChange={packageField.setRegistry}
+				/>
+			</View>
+			<View className="min-w-40 flex-1 gap-1">
+				<SessionTextInput
+					label="Package"
+					value={packageField.packageName}
+					maxLength={240}
+					autoCapitalize="none"
+					autoCorrect={false}
+					onChangeText={packageField.setPackageName}
+					className={packageField.isPackageUnconfirmed ? "border-destructive" : undefined}
+				/>
+				{packageField.isPackageUnconfirmed && (
+					<Text accessibilityRole="alert" className="text-sm text-destructive">
+						{MISSING_FIELD_NOTES.package}
+					</Text>
+				)}
+			</View>
+		</View>
 	)
 }
 

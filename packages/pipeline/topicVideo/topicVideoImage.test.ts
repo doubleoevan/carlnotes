@@ -62,7 +62,7 @@ function spyImageGeneration(): {
 	}
 }
 
-// answer the film read with a film that has no image yet and its podcast episode's owner, and the film row's write
+// answer the film read with a film that has no image yet and its Topic's owner, and the film row's write
 // with the row it changed
 function stubTopicVideoWithoutImage(): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
@@ -113,7 +113,7 @@ test("an upload or a render is center-cropped to 16:9 at the film's frame size",
 })
 
 test("a first image generation writes a wide scene, generates it in the film house style, and bills the owner", async () => {
-	// a film with no image yet, whose podcast episode's owner pays
+	// a film with no image yet, whose Topic's owner pays
 	const { writeScene, renderOriginal, upload } = spyImageGeneration()
 	const sentQueries = stubTopicVideoWithoutImage()
 	expect(await generateTopicVideoImage({ podcastEpisodeId: "episode-1" })).toBe(ORIGINAL_HASH)

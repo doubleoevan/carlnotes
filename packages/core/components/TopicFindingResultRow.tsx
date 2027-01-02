@@ -57,12 +57,7 @@ export function TopicFindingResultRow({
 			isBookmarkOnLine
 			metadata={
 				<>
-					<TopicImage
-						packageSkill={topic.packageSkill}
-						size="thumbnail"
-						name={topic.name}
-						image={topic.image ?? null}
-					/>
+					<TopicImage topic={topic} size="thumbnail" name={topic.name} image={topic.image ?? null} />
 					<DotSeparatedTexts texts={[topic.name, toTimeAgoLabel(Date.parse(occurredAt), Date.now())]} />
 				</>
 			}

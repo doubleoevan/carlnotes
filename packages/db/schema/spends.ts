@@ -7,7 +7,7 @@ import { podcastEpisodes, RECENT_UPDATES_VIDEO_RECORDING_KINDS } from "./podcast
 import { topics } from "./topics"
 import { users } from "./users"
 
-// film charges can bill the Podcast Episode owner or the platform
+// film charges can bill the Topic's owner or the platform
 export const TOPIC_VIDEO_SPEND_KINDS = [
 	"topicVideoRender",
 	"topicVideoChapterImage",

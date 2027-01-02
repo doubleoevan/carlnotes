@@ -2,6 +2,11 @@ import { EMPTY_COMMENT_THREAD } from "@carlnotes/contracts/social"
 import { toTestCommentThread, toTestReactionSummary } from "@carlnotes/contracts/socialTestFixtures"
 import { toTestTopicFeed, toTestTopicFinding } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { TOPIC_TUTORIAL_VIDEO, toYoutubeWatchUrl } from "@carlnotes/contracts/youtube"
+import {
+	RELEASES_STORY_ADMIN_TOPIC,
+	RELEASES_STORY_TOPIC,
+	VITE_STORY_SKILL,
+} from "@carlnotes/core/lib/releasesTopicStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { type ComponentRef, useRef, useState } from "react"
 import { View } from "react-native"
@@ -49,6 +54,35 @@ export const WithReactionsAndComments: Story = {
 	args: {
 		resource: toTestTopicFinding({ reactions: toTestReactionSummary() }),
 		commentThread: toTestCommentThread(),
+	},
+}
+// a Finding whose package has a Skill, with View Skill at the far right of the title.
+// the Skill's row has a play button and a film button, and it is above the Topic's row
+export const PackageWithSkill: Story = {
+	args: { resource: toTestTopicFinding({ skill: VITE_STORY_SKILL }), topic: RELEASES_STORY_TOPIC },
+}
+// a Skill without a podcast episode and a film has no button beside its name
+export const SkillWithoutPodcastEpisode: Story = {
+	args: {
+		resource: toTestTopicFinding({
+			skill: { ...VITE_STORY_SKILL, latestPodcastEpisode: null, latestTopicVideoPodcastEpisode: null },
+		}),
+		topic: RELEASES_STORY_TOPIC,
+	},
+}
+// an admin's Finding whose package has no Skill, with Make a Skill at the far right of the title.
+// a confirmed press reaches the dev api, which has no Finding of the story's id
+export const PackageWithoutSkillForAdmin: Story = {
+	args: { resource: toTestTopicFinding({ canMakeSkill: true }), topic: RELEASES_STORY_ADMIN_TOPIC },
+}
+// a long package name wraps beside the Make a Skill button
+export const PackageWithLongName: Story = {
+	args: {
+		resource: toTestTopicFinding({
+			title: "Microsoft.Extensions.DependencyInjection 11.0.0",
+			canMakeSkill: true,
+		}),
+		topic: RELEASES_STORY_ADMIN_TOPIC,
 	},
 }
 export const Bookmarked: Story = { args: { resource: toTestTopicFinding({ isBookmarked: true }) } }

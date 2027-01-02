@@ -1,5 +1,5 @@
-// Topic Post page head tests: a public Topic's post is described by its summary, indexed, and named in BlogPosting
-// structured data, and a private Topic's post keeps its words out of its head
+// Topic Post page head tests. a public Topic's post is described by its summary, indexed, and named in BlogPosting
+// structured data. a private Topic's post keeps its words out of its head, and an explainer Topic Post isn't indexed
 import { expect, test } from "bun:test"
 import { toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
@@ -28,13 +28,14 @@ const TOPIC_POST_ROW: TopicPostRow = {
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "public",
-		inspectionKind: null,
+		topicKind: "topic",
 		teamId: null,
 		name: "Coffee",
 		imageHash: null,
 	},
 	author: { userId: "user-1", username: "CoffeeReader", avatarSource: "generated", avatarKey: null, image: null },
 	topicCounts: { viewerCount: 0, subscriberCount: 0 },
+	explainerTopicPostId: null,
 }
 
 // the Topic's preview, which describes a private Topic's post and gives every post its card image
@@ -142,6 +143,36 @@ test("a private Topic's post head keeps the post's words out, with no canonical 
 	expect(pageHead.isIndexed).toBe(false)
 	expect(pageHead.jsonLd).toBeNull()
 	expect(JSON.stringify(pageHead)).not.toContain("light roasts, ranked")
+})
+
+test("an explainer Topic Post is described by its summary and not indexed, and a crawler follows its links", () => {
+	const linkUrl = "https://carlnotes.com/topics/docs/documentation/posts/inspections/how-carlnotes-inspections-work"
+	const linkTopicPost = { ...TOPIC_POST_ROW.topicPost, kind: "link" as const, linkUrl }
+	const toLinkTopicPostPageHead = (
+		explainerTopicPostId: string | null,
+		topicVisibility: "public" | "private" = "public",
+	): ReturnType<typeof toTestTopicPostPageHead> =>
+		toTestTopicPostPageHead({
+			topicPostRow: {
+				...TOPIC_POST_ROW,
+				topicPost: linkTopicPost,
+				topic: { ...TOPIC_POST_ROW.topic, visibility: topicVisibility },
+				explainerTopicPostId,
+			},
+			topicPreview: TOPIC_PREVIEW,
+			appUrl: "https://carlnotes.com",
+		})
+	expect(toLinkTopicPostPageHead("post-1")).toMatchObject({
+		description: "A year of light roasts, ranked.",
+		canonicalUrl: null,
+		isIndexed: false,
+		areLinksFollowed: true,
+		jsonLd: null,
+	})
+
+	// another Topic Post of the Topic is indexed, and the links of a private Topic's post are not followed
+	expect(toLinkTopicPostPageHead("post-2")).toMatchObject({ isIndexed: true, jsonLd: { isBasedOn: linkUrl } })
+	expect(toLinkTopicPostPageHead("post-1", "private")).toMatchObject({ isIndexed: false, areLinksFollowed: false })
 })
 
 test("a private Topic's post card is the same whether or not the post has an image of its own", () => {

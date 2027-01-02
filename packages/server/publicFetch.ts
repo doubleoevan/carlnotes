@@ -170,22 +170,27 @@ export async function readLimitedBody(response: Response, url: string): Promise<
 	return readBoundedBody({ response, label: url, maxBytes: MAX_DIRECT_BYTES })
 }
 
+type ReadBoundedBodyOptions = { response: Response; label: string; maxBytes: number }
+
 /**
- * Reads a streamed response up to the caller's byte limit and cancels an oversized body immediately.
+ * Reads the text of a streamed response up to the caller's byte limit and cancels an oversized body immediately.
  */
-export async function readBoundedBody({
+export async function readBoundedBody(readBodyOptions: ReadBoundedBodyOptions): Promise<string> {
+	return new TextDecoder().decode(await readBoundedBytes(readBodyOptions))
+}
+
+/**
+ * Reads the bytes of a streamed response up to the caller's byte limit and cancels an oversized body immediately.
+ */
+export async function readBoundedBytes({
 	response,
 	label,
 	maxBytes,
-}: {
-	response: Response
-	label: string
-	maxBytes: number
-}): Promise<string> {
+}: ReadBoundedBodyOptions): Promise<Uint8Array<ArrayBuffer>> {
 	// a response with no body reads as empty
 	const reader = response.body?.getReader()
 	if (!reader) {
-		return ""
+		return new Uint8Array()
 	}
 
 	// chunks are collected instead of being decoded as they arrive. a character can span two of them
@@ -206,12 +211,12 @@ export async function readBoundedBody({
 		chunks.push(value)
 	}
 
-	// join the chunks once, which is what the decoder reads
+	// join the chunks once
 	const body = new Uint8Array(byteCount)
 	let offset = 0
 	for (const chunk of chunks) {
 		body.set(chunk, offset)
 		offset += chunk.length
 	}
-	return new TextDecoder().decode(body)
+	return body
 }

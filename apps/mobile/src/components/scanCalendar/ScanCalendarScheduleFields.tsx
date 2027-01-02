@@ -1,4 +1,5 @@
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
+import { isFixedTopicSetting } from "@carlnotes/contracts/topicKinds"
 import {
 	type ScanCalendarScheduleDraft,
 	toScanCalendarScheduleFieldChanges,
@@ -55,6 +56,7 @@ export function ScanCalendarScheduleFields({
 	return (
 		<ScheduleFields
 			shouldShowQuota={false}
+			isFrequencyFixed={isFixedTopicSetting(topic, "frequency")}
 			isPaused={isPaused}
 			pauseSwitch={pauseSwitch}
 			fields={{

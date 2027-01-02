@@ -23,6 +23,13 @@ Carl stays up. You stay informed.
 [![quality](https://carlnotes.com/badge/51cbfd28-6e72-4db1-be72-fa0834d585b5.svg)](https://carlnotes.com/topics/51cbfd28-6e72-4db1-be72-fa0834d585b5/carlnotes-code-quality-inspection)
 [![security](https://carlnotes.com/badge/5d24bbf7-268b-4a36-916f-af3739de6074.svg)](https://carlnotes.com/topics/5d24bbf7-268b-4a36-916f-af3739de6074/carlnotes-security-inspection)
 
+## Skills
+
+A Skill is a tested list of what changed in one package, written for a coding agent. Carl keeps the Skills up to date
+and uses them when he inspects code. They are public in
+[carlnotes/skills](https://github.com/carlnotes/skills/tree/main/skills), and the
+[docs](https://carlnotes.com/docs/topics/skills/) explain how to install one.
+
 ## Stack
 
 Bun + TypeScript · React (TanStack Start + Vite + Tailwind + shadcn) · TanStack Query · Hono · Better Auth · Drizzle +

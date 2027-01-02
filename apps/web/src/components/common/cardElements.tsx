@@ -8,10 +8,9 @@ import { CARD_LINK_BOX_CLASS, PENDING_IMAGE_CLASS } from "@/lib/styleClasses"
 
 export const CARD_ELEMENTS: CardElements = {
 	Card: ({ className, children }) => <div className={cn(className, CARD_LINK_BOX_CLASS)}>{children}</div>,
-	Image: ({ image, name, isPending, priority, inspectionKind, packageSkill }) => (
+	Image: ({ topic, image, name, isPending, priority }) => (
 		<TopicImage
-			inspectionKind={inspectionKind}
-			packageSkill={packageSkill}
+			topic={topic}
 			image={image}
 			size="page"
 			name={name}

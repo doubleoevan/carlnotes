@@ -1,6 +1,8 @@
 import { fetchNotes } from "@carlnotes/client/noteClient"
 import { fetchTopicMemories } from "@carlnotes/client/topicMemoriesClient"
 import { fetchVoiceChatConfiguration } from "@carlnotes/client/voiceClient"
+import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { RELEASES_STORY_TOPIC } from "@carlnotes/core/lib/releasesTopicStories"
 import { SKILL_STORY_MEMORIES, SKILL_STORY_PAGE, SKILL_STORY_TOPIC } from "@carlnotes/core/lib/skillTopicStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, spyOn, userEvent, waitFor, within } from "storybook/test"
@@ -28,6 +30,7 @@ export const Published: Story = {
 	play: async ({ canvas, userEvent }) => {
 		const toggle = canvas.getByRole("button", { name: "Skill" })
 		const folder = canvas.getByRole("link", { name: "View on GitHub" })
+		await expect(canvas.getByText(/^Tested changes in this package/)).toBeVisible()
 		await expect(folder).toBeVisible()
 		await userEvent.click(toggle)
 		await expect(toggle).toHaveAttribute("aria-expanded", "false")
@@ -41,38 +44,11 @@ export const Published: Story = {
 
 export const SkillPage: Story = {
 	parameters: { docs: toOwnFrameDocs(1380) },
-	beforeEach: () => {
-		mocked(fetchVoiceChatConfiguration).mockResolvedValue(false)
-		mocked(fetchNotes).mockResolvedValue({ pageName: SKILL_STORY_PAGE.name, creatableVisibilities: [], notes: [] })
-		mocked(fetchTopicMemories).mockResolvedValue(SKILL_STORY_MEMORIES)
-	},
-	render: () => (
-		<>
-			<div className="mb-4 flex items-center justify-between">
-				<h1 className="font-display text-xl">{SKILL_STORY_PAGE.name}</h1>
-				<TopicScanButton topic={SKILL_STORY_PAGE} onScanned={fn()} shouldPollTopicPage={false} />
-			</div>
-			<TopicFindingsSection
-				topic={SKILL_STORY_PAGE}
-				topicFindings={SKILL_STORY_PAGE.findings}
-				hasAnyFindings={false}
-				isRatable={false}
-				isBookmarkable={false}
-				topicFeedHandlers={{
-					openTopicFinding: fn(),
-					consumeTopicFinding: fn(),
-					rateTopicFinding: fn(),
-					bookmarkTopicFinding: fn(),
-					keepTopicFindingReactions: fn(),
-				}}
-			/>
-			<SkillTopicSection topic={SKILL_STORY_PAGE} />
-			<TopicViews topic={SKILL_STORY_PAGE} onMakeTopicPublic={fn()} onReloadTopicPage={fn()} onNoteCountChange={fn()} />
-		</>
-	),
+	beforeEach: () => mockTopicPageReads(SKILL_STORY_PAGE),
+	render: () => <TopicPageSections topic={SKILL_STORY_PAGE} />,
 	play: async ({ canvas }) => {
 		await expect(canvas.getByRole("button", { name: "Update" })).toBeVisible()
-		const discoveriesHeading = canvas.getByText("Skill discoveries")
+		const discoveriesHeading = canvas.getByText("New discoveries")
 		const guideHeading = canvas.getByRole("heading", { name: "Skill" })
 		await expect(discoveriesHeading).toBeVisible()
 		await expect(guideHeading).toBeVisible()
@@ -142,7 +118,71 @@ export const CopyFailed: Story = {
 		await expect(document.execCommand).toHaveBeenCalledWith("copy")
 		await expect(copyButton).toHaveAccessibleName("Copy install command")
 		await expect(canvas.queryByRole("button", { name: "Copied install command" })).toBeNull()
+
+		// the dialog shows the command to copy by hand
+		const documentBody = within(canvasElement.ownerDocument.body)
+		await expect(await documentBody.findByRole("textbox", { name: "Text to copy" })).toHaveValue(
+			SKILL_STORY_TOPIC.publishedSkill.install,
+		)
 	},
 }
 
-export const Unpublished: Story = { args: { topic: { ...SKILL_STORY_TOPIC, publishedSkill: null } } }
+// before the first published entry a Skill has no section
+export const Unpublished: Story = {
+	args: { topic: { ...SKILL_STORY_TOPIC, publishedSkill: null } },
+	play: async ({ canvas }) => {
+		await expect(canvas.queryByRole("heading", { name: "Skill" })).toBeNull()
+	},
+}
+
+// the page of a Releases Topic has no Skill section. the cards are named as on a Skill's page, except New releases and
+// Releases notes
+export const ReleasesTopicPage: Story = {
+	parameters: { docs: toOwnFrameDocs(1000) },
+	beforeEach: () => mockTopicPageReads(RELEASES_STORY_TOPIC),
+	render: () => <TopicPageSections topic={RELEASES_STORY_TOPIC} />,
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("button", { name: "Update" })).toBeVisible()
+		await expect(canvas.getByRole("heading", { name: "New releases" })).toBeVisible()
+		await expect(canvas.queryByRole("heading", { name: "Releases" })).toBeNull()
+		await expect(canvas.getByText("vite 8.0.0")).toBeVisible()
+		for (const label of ["Specs", "Configuration", "Checkpoints", "package registries", "Releases notes"]) {
+			await waitFor(() => expect(canvas.getByText(label)).toBeVisible())
+		}
+	},
+}
+
+// mocks the requests that the sections of a Topic's page send
+function mockTopicPageReads(topic: TopicResponse): void {
+	mocked(fetchVoiceChatConfiguration).mockResolvedValue(false)
+	mocked(fetchNotes).mockResolvedValue({ pageName: topic.name, creatableVisibilities: [], notes: [] })
+	mocked(fetchTopicMemories).mockResolvedValue(SKILL_STORY_MEMORIES)
+}
+
+// the title with the Update button, the Findings, the Skill section and the cards, in the page's order
+function TopicPageSections({ topic }: { topic: TopicResponse }) {
+	return (
+		<>
+			<div className="mb-4 flex items-center justify-between">
+				<h1 className="font-display text-xl">{topic.name}</h1>
+				<TopicScanButton topic={topic} onScanned={fn()} shouldPollTopicPage={false} />
+			</div>
+			<TopicFindingsSection
+				topic={topic}
+				topicFindings={topic.findings}
+				hasAnyFindings={false}
+				isRatable={false}
+				isBookmarkable={false}
+				topicFeedHandlers={{
+					openTopicFinding: fn(),
+					consumeTopicFinding: fn(),
+					rateTopicFinding: fn(),
+					bookmarkTopicFinding: fn(),
+					keepTopicFindingReactions: fn(),
+				}}
+			/>
+			<SkillTopicSection topic={topic} />
+			<TopicViews topic={topic} onMakeTopicPublic={fn()} onReloadTopicPage={fn()} onNoteCountChange={fn()} />
+		</>
+	)
+}

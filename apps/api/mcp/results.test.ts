@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { TOPIC_FINDINGS_READ_LIMIT } from "../topic/findings"
+import { toMcpFinding } from "./findingResults"
 import {
 	CONNECT_ACCOUNT_TEXT,
 	fromCursor,
@@ -10,7 +11,6 @@ import {
 	packPage,
 	packPageFromWindow,
 	toCursor,
-	toMcpFinding,
 	toToolTopicId,
 } from "./results"
 

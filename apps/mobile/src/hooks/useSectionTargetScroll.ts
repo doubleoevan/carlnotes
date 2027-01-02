@@ -1,5 +1,5 @@
-// a scroll view that opens at the view a link names, a section or a comment's row, with the end of each scroll that
-// a row waiting to be seen measures itself at
+// a scroll view that opens at the view a link names, a section or a comment's row, or at a form's missing Team field,
+// with the end of each scroll that a row waiting to be seen measures itself at
 import { toEventListeners } from "@carlnotes/core/stores/storeListeners"
 import { type ComponentRef, type RefObject, useMemo, useRef } from "react"
 import type { ScrollView } from "react-native"

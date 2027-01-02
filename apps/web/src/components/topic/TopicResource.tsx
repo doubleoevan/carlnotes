@@ -2,7 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
-import { toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Bookmark } from "lucide-react"
 import { type ReactNode, useState } from "react"
@@ -13,6 +13,7 @@ import { Popover, PopoverAnchor } from "@/components/primitives/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { DASHED_ROW_CLASS, LIST_ROW_HIGHLIGHTED_CLASS, LIST_ROW_HOVER_CLASS, RANK_SLOT_CLASS } from "@/lib/styleClasses"
 import { type TopicFeedHandlers, useIsSignedIn, useTopicFeedActions } from "@/providers/TopicFeedProvider"
+import { FindingSkillAction } from "./FindingSkillAction"
 import { TopicFindingSummary } from "./TopicFindingSummary"
 import { TopicResourceInfo, type TopicResourceInfoTopic } from "./TopicResourceInfo"
 
@@ -81,6 +82,8 @@ export function TopicResource({
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: a pointer shortcut over children that have the semantics */}
 			<div
 				onClick={() => handleNoteOpenChange(true)}
+				// a press on a button can open a dialog over the row, so the hint closes on every press
+				onClickCapture={() => setIsHintOpen(false)}
 				onMouseEnter={() => setIsHintOpen(true)}
 				onMouseLeave={() => setIsHintOpen(false)}
 				className={cn(
@@ -121,12 +124,16 @@ export function TopicResource({
 					)}
 					<FindingChapterPill podcastEpisode={latestPodcastEpisode} findingId={resource.findingId} />
 				</TopicFindingSummary>
+				{/* the Skill of the finding's package, or an admin's Make a Skill button, at the row's far right */}
+				<FindingSkillAction finding={resource} className="mr-3 shrink-0 self-center" />
 				{/* the note and its hint both anchor here, off the row's right edge */}
 				<Tooltip open={isHintOpen && !isNoteOpen} onOpenChange={setIsHintOpen}>
 					<TooltipTrigger asChild>
 						<PopoverAnchor className="pointer-events-none absolute top-1.5 right-1 size-11 sm:size-8" />
 					</TooltipTrigger>
-					<TooltipContent side="top">{toTopicFindingLabels(topic).tooltip}</TooltipContent>
+					<TooltipContent side="top" className="row-hint pointer-events-none">
+						{toTopicKindDefinition(topic).findingLabels.noteTooltip}
+					</TooltipContent>
 				</Tooltip>
 
 				{/* the note itself, holding the rank, the link out, and Carl's words */}

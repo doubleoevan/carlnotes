@@ -70,6 +70,7 @@ function stubRecentUpdatesVideo() {
 	const access = spyOn(scope, "loadTopicUpdatesScope").mockResolvedValue({
 		topicIds: { team: ["coffee"], own: [], subscribed: [] },
 		readerUserId: null,
+		profileReadAccess: "public",
 	})
 	// control eligibility and workflow availability
 	const chapters = spyOn(eligible, "loadRecentUpdatesVideoChapters").mockResolvedValue([row])

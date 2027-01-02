@@ -95,16 +95,16 @@ When a film ends, nothing plays after it.
 
 Some pictures in a film have animated details, such as ripples on water or steam rising from Carl’s and Vienna’s mugs.
 
-**Coffee Break Cinema** sits at the top of the topic page, right above the podcast player, and shows the topic's
+**Coffee Break cinema** sits at the top of the topic page, right above the podcast player, and shows the topic's
 films as cards, newest first, six to a page. A card shows the film's own image, and its play button opens the film in a
 window and starts it.
 
-![Coffee Break Cinema on a topic page, six film cards in two rows, each with the film's image, its play button, its
+![Coffee Break cinema on a topic page, six film cards in two rows, each with the film's image, its play button, its
 title, and its topic, season, and episode](../../../assets/screenshots/coffee-break-cinema.png)
 
-An episode's own page plays its film in place, and you can close either of its two sections: **Coffee Break Film** with
+An episode's own page plays its film in place, and you can close either of its two sections: **Coffee Break film** with
 the film comes first, then **Coffee Break podcast** with the audio player. Older episodes made before films have no
-film and no Coffee Break Film, and an episode whose film could not be made keeps its audio. Nothing plays until you
+film and no Coffee Break film, and an episode whose film could not be made keeps its audio. Nothing plays until you
 press play.
 
 The chapters sit along the seek bar. Rest the pointer on one to see its title and the image the film shows for it,
@@ -125,7 +125,7 @@ the film's player, and the picture returns to the player. Close it anywhere else
 podcast or another film closes it.
 
 A film takes longer to make than its episode, from about half an hour to over an hour. Until it is ready, Coffee Break
-Film on the episode's page says **Carl and Vienna are filming...**, and Coffee Break Cinema on the topic page
+film on the episode's page says **Carl and Vienna are filming...**, and Coffee Break cinema on the topic page
 says it in its title row. The film takes its place when it is ready, with no reload.
 
 Carl draws the film's image the first time the film is made, from what the episode covers. Until it is drawn, the film
@@ -147,7 +147,7 @@ owner's plan like the episode, and a chapter whose image cannot be drawn shows t
 Home lists films on their own, right before the podcasts: **Featured films**, which CarlNotes picks, and **New films
 this week**. A film card shows the film's own image, and its play button opens the film in a window and starts it. A
 **Video** button on a Brews News row opens the film in the same window. The iPhone and Android apps have Coffee Break
-Cinema on the topic screen, Coffee Break Film on the episode screen, the film sections on Home, and the same buttons,
+cinema on the topic screen, Coffee Break film on the episode screen, the film sections on Home, and the same buttons,
 which open a sheet.
 In an AI chat with CarlNotes, the podcast player links to the film on carlnotes.com.
 

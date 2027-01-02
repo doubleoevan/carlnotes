@@ -2,6 +2,7 @@
 // its change, counts, and each subject's score and open issues by severity, with whether the caller may use Fix all.
 // it calls the read the route calls, behind the same access check
 import { INSPECTION_LOG_TITLE, INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspections"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
 import { isAllowed } from "../authorization"
 import {
@@ -44,7 +45,7 @@ export function registerReadInspectionReportCardTool({
 			if (!topic) {
 				return toPageResult(null)
 			}
-			if (!topic.inspectionKind) {
+			if (!isInspectionTopic(topic)) {
 				return toTextResult(NO_INSPECTION_REPORT_CARD_TEXT)
 			}
 

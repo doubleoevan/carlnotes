@@ -21,20 +21,16 @@ import { topicFinding } from "./findings"
 import { podcastEpisodeCard } from "./home"
 import { inspectionFindingCounts } from "./inspectionFindings"
 import { inspectionReadFields, inspectionRepositoryLine } from "./inspectionRepositories"
-import {
-	INSPECTION_KIND_NAMES,
-	inspectionFailureReasonDisplay,
-	inspectionKindDisplay,
-	inspectionStatuses,
-} from "./inspections"
+import { INSPECTION_KIND_NAMES, inspectionFailureReasonDisplay, inspectionStatuses } from "./inspections"
 import { invite } from "./invites"
-import { packageSkill, publishedSkill } from "./packageSkills"
+import { publishedSkill } from "./packageSkills"
 import { podcastEpisode, podcastEpisodeSummary, publishedPodcastEpisodeSummary, topicPodcast } from "./podcast"
 import { profileIdentity } from "./profiles"
 import { commentThreadResponse, reactionSummary } from "./social"
 import { customSourceKeys } from "./sources"
 import { displayEnum } from "./tolerantReads"
 import { imageRegenerationQuota, topicImageUrls } from "./topicImages"
+import { topicKindFields } from "./topicKindFields"
 import { topicPostsResponse } from "./topicPosts"
 
 // how long a topic prompt may grow before a copy-paste is treated as an attachment
@@ -97,10 +93,7 @@ const topicDetails = z.object({
 	isSchedulePaused: z.boolean().optional(),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: z.number(),
-	// the inspection kind of an inspection Topic, which an app that does not know the kind reads as a label. null for a
-	// Topic that runs Scans, and absent from an api older than the field
-	inspectionKind: inspectionKindDisplay.nullable().optional(),
-	packageSkill: packageSkill.nullable().optional(),
+	...topicKindFields,
 	// the topic owner
 	owner: profileIdentity.nullable(),
 	// isTopicOwner gates attachment downloads. newCount is the user's unconsumed count for the "# new" badge
@@ -333,17 +326,6 @@ export const topicResponse = topicDetails.extend({
 
 export type TopicResponse = z.infer<typeof topicResponse>
 
-/** Keep each Inspection kind's display name intact before the lowercase notes label. */
-export function toTopicNotesTitle(
-	topic: Pick<TopicResponse, "inspectionKind" | "packageSkill"> | null | undefined,
-): string {
-	if (topic?.inspectionKind == null) {
-		return topic?.packageSkill ? "Skill notes" : "Tasting notes"
-	}
-	const kindName = topic.inspectionKind === "unknown" ? "Inspection" : INSPECTION_KIND_NAMES[topic.inspectionKind]
-	return `${kindName} notes`
-}
-
 // one later page of a topic's scan history, newest first with a stopped scan left out, and how many scans the history
 // lists
 export const topicScansPage = toCardsListPage("scans", topicScan)
@@ -438,28 +420,9 @@ export const TOPICS_PER_PAGE = 5
 // how many topics a section of the feed names for the chat picker
 export const TOPIC_CHOICES_LIMIT = 100
 
-// the one kind of topic a topic feed keeps: inspection Topics, or the topics that run Scans
-export const TOPIC_FEED_KINDS = ["topics", "inspections", "skills"] as const
-export const TOPIC_FEED_SELECTIONS = [
-	...TOPIC_FEED_KINDS,
-	"topics,inspections",
-	"topics,skills",
-	"inspections,skills",
-] as const
-export type TopicFeedKind = (typeof TOPIC_FEED_SELECTIONS)[number]
-
-/**
- * Choose the feed kind from the Skill mark and Inspection kind.
- */
-export function toTopicFeedKind(
-	inspectionKind: string | null | undefined,
-	skill?: unknown,
-): (typeof TOPIC_FEED_KINDS)[number] {
-	if (skill) {
-		return "skills"
-	}
-	return inspectionKind ? "inspections" : "topics"
-}
+// the kinds of Topic that a topic feed can keep. each Topic kind names its feed kind in TOPIC_KIND_DEFINITIONS
+export const TOPIC_FEED_KINDS = ["topics", "inspections", "skills", "releases"] as const
+export type TopicFeedKind = (typeof TOPIC_FEED_KINDS)[number]
 
 export type TopicFeedQuery = {
 	yours: number
@@ -467,14 +430,17 @@ export type TopicFeedQuery = {
 	tags?: string[]
 	tagMatchMode?: import("./findings").TagMatchMode
 	isTrending?: boolean
-	// every kind of topic while absent
-	topicKind?: TopicFeedKind
+	// the kinds it keeps with commas between, as "topics,skills". every kind of Topic while absent
+	topicFeedKindsQuery?: string
 }
 
 export type TopicFeedResponse = z.infer<typeof topicFeedResponse>
 
 // the create-topic response which is the new topic's id
 export const topicCreateResponse = z.object({ id: z.string() })
+
+// the id of the one Releases Topic, or null while there is none
+export const releasesTopicResponse = z.object({ topicId: z.string().nullable() })
 
 // the topics a team may add, each by id and name
 export const addableTopicsResponse = z.object({ topics: z.array(z.object({ id: z.string(), name: z.string() })) })

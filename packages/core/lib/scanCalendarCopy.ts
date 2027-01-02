@@ -2,20 +2,20 @@
 // schedule card, move dialog, refusals before a write, toasts, feed and page states, in Carl's voice. The copy calls a
 // Scan a "brew", and an Inspection keeps its name. The refusals are in contracts' scanCalendarRefusals.ts and the
 // schedule sentence in its scheduleLabels.ts, which the MCP tools say too
-import type { ScheduledSlotChangeKind } from "@carlnotes/contracts/enums"
-import type {
-	ScanCalendarEntry,
-	ScanCalendarEntryKind,
-	ScanCalendarEntryState,
+import { type ScheduledSlotChangeKind, topicKinds } from "@carlnotes/contracts/enums"
+import {
+	type ScanCalendarEntry,
+	type ScanCalendarEntryKind,
+	type ScanCalendarEntryState,
+	toRemainingCountsByTopicKind,
 } from "@carlnotes/contracts/scanCalendar"
 import { toScanCalendarEntryNoun } from "@carlnotes/contracts/scanCalendarRefusals"
 import { toInstantTimeLabel } from "@carlnotes/contracts/scheduleLabels"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { TOPIC_KIND_DEFINITIONS, type TopicKindFields, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import type { NewsEventScheduleChange } from "@carlnotes/contracts/topicUpdates"
 import type { CalendarView } from "@carlnotes/nightshift/components/calendar"
-import { REPOSITORY_ACTIONS_COPY } from "./inspectionRepositoryActions"
 import { toCentsLabel } from "./labels"
-import { toTopicScanAction } from "./topicActions"
 
 export const SCAN_CALENDAR_TITLE = "Calendar"
 
@@ -31,13 +31,10 @@ export const SCAN_CALENDAR_TODAY_LABEL = "Today"
 export const SCAN_CALENDAR_PREVIOUS_LABEL = "Previous"
 export const SCAN_CALENDAR_NEXT_LABEL = "Next"
 
-// the Filters menu: its button, the kinds, the followed Topics, the heading over the frequencies, and the heading over
-// the Topics. Each frequency shows its own name
+// the Filters menu: its button, the followed Topics, the heading over the frequencies, and the heading over the Topics.
+// Each kind of Topic and each frequency shows its own name
 export const SCAN_CALENDAR_FILTER_LABELS = {
 	menu: "Filters",
-	scan: "Brews",
-	inspection: "Inspections",
-	skill: "Skills",
 	followed: "Followed topics",
 	frequency: "Frequency",
 	topics: "Topics",
@@ -58,13 +55,12 @@ const SCAN_CALENDAR_ENTRY_STATE_LABELS: Record<Exclude<ScanCalendarEntryState, "
 
 /** Announce the same running action as the Topic page. */
 export function toScanCalendarEntryStateLabel(
-	{ state, kind }: Pick<ScanCalendarEntry, "state" | "kind">,
-	isSkillTopic: boolean,
+	{ state }: Pick<ScanCalendarEntry, "state">,
+	topic: TopicKindFields,
 ): string {
-	if (state !== "running") {
-		return SCAN_CALENDAR_ENTRY_STATE_LABELS[state]
-	}
-	return kind === "inspection" ? REPOSITORY_ACTIONS_COPY.runningLabel : toTopicScanAction(isSkillTopic).runningLabel
+	return state === "running"
+		? toTopicKindDefinition(topic).startButton.runningLabel
+		: SCAN_CALENDAR_ENTRY_STATE_LABELS[state]
 }
 
 // the loading, empty and failed page
@@ -135,20 +131,16 @@ export function toViewDateLabel(date: Date, timeZoneLabel: string, isPhone: bool
 }
 
 /**
- * Returns the schedule card's counts beside its heading: "21 brews" and "2 inspections", with no inspections part at
- * none.
+ * Returns the schedule card's counts, one for each kind of Topic, as "21 brews", "2 inspections" and "1 Skill".
+ * A kind with nothing left has no text, but the ordinary Topics always have theirs.
  */
-export function toRemainingCountTexts(
-	scansLeftCount: number,
-	inspectionsLeftCount: number,
-	skillsLeftCount = 0,
-): string[] {
-	const scansText = toCountLabel(Math.max(0, scansLeftCount - skillsLeftCount), "brew")
-	return [
-		scansText,
-		...(inspectionsLeftCount ? [toCountLabel(inspectionsLeftCount, "inspection")] : []),
-		...(skillsLeftCount ? [toCountLabel(skillsLeftCount, "Skill")] : []),
-	]
+export function toRemainingCountTexts(scanCalendar: Parameters<typeof toRemainingCountsByTopicKind>[0]): string[] {
+	const remainingCountsByTopicKind = toRemainingCountsByTopicKind(scanCalendar)
+	return topicKinds
+		.filter((topicKind) => topicKind === "topic" || remainingCountsByTopicKind[topicKind])
+		.map((topicKind) =>
+			toCountLabel(remainingCountsByTopicKind[topicKind] ?? 0, TOPIC_KIND_DEFINITIONS[topicKind].calendarCountNoun),
+		)
 }
 
 /**

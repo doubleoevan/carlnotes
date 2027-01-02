@@ -248,6 +248,7 @@ SHALL receive no turn of it, in the page's HTML or from the api.
 ### Requirement: The first discussion records 15 minutes after the publish
 
 Publishing a Topic Post SHALL start its first discussion 15 minutes after the publish, from the text as it then stands.
+The link Topic Post that the app publishes by itself SHALL start none.
 Until a Topic Post has any recording, a user who may publish on the Topic SHALL see the card with "Not recorded yet."
 and Record, which starts the first recording at once with no hint and outside the month's count of regenerations. A
 Topic Post deleted before the wait ends, or one with a recording made or on its way, SHALL record nothing then. A later
@@ -283,6 +284,11 @@ recording state.
 
 - **WHEN** an author deletes a Topic Post eight minutes after publishing
 - **THEN** no discussion is recorded and nothing is billed for one
+
+#### Scenario: The explainer Topic Post
+
+- **WHEN** the app publishes or updates its link Topic Post on a Skill
+- **THEN** no discussion is recorded and nothing is billed for one, and a user who may publish on the Topic sees Record
 
 ### Requirement: A discussion's speech audio is stored before it is encoded
 

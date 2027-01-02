@@ -484,6 +484,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Web `/specials/day` · Mobile `/specials/day` | =`$pageview` =`$screen` +`visit_platform_dashboard_viewed` | Both | navigation, display |
 | Web `/calendar` · Mobile `/calendar` | =`$pageview` =`$screen` | Both | navigation, display |
 | Scan Calendar • the schedule card's film button | =`visit_episode_video_dialog_opened` with surface `calendar` | Both | none |
+| Finding • the film button of its package's Skill | =`visit_episode_video_dialog_opened` with surface `finding-info` | Both | none |
 | Web `/topics/:topicId` and `/topics/:topicId/:topicSlug` · Mobile `/topics/:topicId` | =`$pageview` =`$screen` =`visit_topic_viewed` | Both | navigation, display |
 | Web `/topics/:topicId/:topicSlug/episodes/:season/:episodeNumber` · Mobile `/topics/:topicId/episodes/:season/:episodeNumber` | =`$pageview` =`$screen` =`visit_episode_played` | Both | navigation, display |
 | Web `/topics/:topicId/:topicSlug/posts/:topicPostId` and `/topics/:topicId/:topicSlug/posts/:topicPostId/:postSlug` · Mobile `/topics/:topicId/posts/:topicPostId` | =`$pageview` =`$screen` +`visit_topic_post_editor_opened` | Both | navigation, display |
@@ -507,7 +508,9 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Navigation • unmatched route or error boundary on either client | +`visit_navigation_failed` | Both | route kind, reason |
 | Home, Topic, Team, profile • section, filter, sort, related link, next page | +`visit_list_action` | Both | list kind, action, page, count |
 | Search • no query text, deliberate submit or settled query, result and pagination | +`visit_search_run` +`visit_search_result_opened` | Both | result count, kind, rank, ready ms |
-| Skills • choose, assign or clear Package, filter the calendar, copy, open source or folder, retire | +`visit_skill_action` | Both | action only, retirement on web |
+| Skills • make one from a Finding, choose, assign or clear Package, filter the calendar, copy, open source or folder, retire | +`visit_skill_action` | Both | action only, retirement on web |
+| Skill, Releases, Inspection • open the docs page about Inspections under the name | +`visit_explainer_opened` | Both | topic kind |
+| Offer of an Inspection • its page opens | +`visit_topic_transfer_viewed` | Web | who reads it |
 | Topic and Team • new, edit, schedule, invite, accept, cancel, save, delete confirmation | +`visit_editor_action` | Both | entity, action, outcome |
 | Topic • Source, attachment, AI Agent, import, setup instructions, sender summary, entry, annotation | +`visit_source_action` | Both | kind, action, count |
 | Account settings • email, notification preference and terms | +`visit_account_section_opened` +`notifications_email_changed` +`terms_accepted` | Both and API | setting kind, enabled |
@@ -678,7 +681,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `DELETE /api/topics/:id` | =`topic_deleted` | API | owner flag |
 | `DELETE /api/topics/:id/sources/:sourceId` | =`source_removed` | API | kind |
 | `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` ~`skill_save_rejected` | API | field count with the schedule's Pause, Source kind |
-| `POST /api/topics` | =`topic_created` ~`source_added` +`skill_save_rejected` | API | Source count |
+| `POST /api/topics` | =`topic_created` ~`source_added` +`skill_save_rejected` | API | Topic kind, Source count |
+| `POST /api/topics/releases` | =`topic_created` | API | Topic kind |
 | `POST /api/topics/suggest-sources` | =`sources_suggested` | API | count |
 | `POST /api/topic-posts/:id/discussion/regenerate` | =`social_topic_post_discussion_regenerate` | API | count |
 | `PATCH /api/topic-posts/:id/home-order` | +`topic_post_home_order_changed` | API | position |
@@ -803,6 +807,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Temporal `backfillTopicImagesWorkflow` | +`workflow_finished` +`topic_image_backfill_finished` | Workflow • page, derive or start child, continue | selected, updated, failed |
 | Temporal `publishTopicPostWorkflow` | +`workflow_finished` +`topic_post_publication_finished` | Workflow • summary, image start, delay, start discussion | step failure count |
 | Temporal `summarizeTopicPostWorkflow` | +`workflow_finished` +`topic_post_summary_finished` | Workflow • quiet wait, rewrite | rewrite count |
+| Temporal `publishExplainerTopicPostWorkflow` | +`workflow_finished` +`topic_post_publication_finished` | Workflow • read the article, publish or update the link Topic Post, image, summary | step failure count |
 | Temporal `recordTopicPostDiscussionWorkflow` | +`workflow_finished` +`topic_post_discussion_recorded` +`topic_post_discussion_failed` | Workflow • script, audio, publish or fail | audio ms, bytes |
 | Temporal `receivePersonalSourcesEmail` | +`workflow_finished` +`personal_sources_email_finished` =`personal_sources_email_unregistered` =`personal_sources_email_unfiled` =`personal_source_entry_received` =`personal_sources_quota_reached` | Workflow • receive, match, save, reply, wait, continue | matches, saved entries |
 | Temporal `summarizePersonalSourcesContext` and `distillPersonalSourcesContext` | +`workflow_finished` +`personal_sources_summary_finished` =`personal_sources_context_built` | Workflow • read, rebuild, wait for change, continue | summaries, retries |
@@ -983,7 +988,14 @@ Compare each installed Skill against the checked folder, including linked detail
 
 On web and mobile, check that Skill discoveries appears before Skill. Close and reopen Skill and Episode transcript. The AI chip follows Skill, Copy stays available, and Read more keeps its state. These local controls require no server request, trace or new event. Check for rendering errors in the existing client reports. Opening Specs, Configuration, Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends `visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0 updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and error handling.
 
-Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name and show only the icon. Brews News, search and calendar thumbnails stay clear. An unpublished package has no Skill section and emits no install or source action. Check that Edit skill opens the existing form from Topic and episode menus without a chat event. Large images and videos display the icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is decorative and emits no event.
+Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name
+and show only the icon. Brews News, search and calendar thumbnails stay clear. A Skill without a published guide shows
+no Skill section and emits no install or source action. A Skill, Releases and every Inspection link the docs page about
+Inspections right under their name. Check that a press on that link emits `visit_explainer_opened` once on each client.
+Check that Make a Skill emits `make` only after the confirmation, and that View Skill emits nothing. Check that Edit
+skill opens the existing form from Topic and episode menus without a chat event. Large images and videos display the
+icon before Skill. Confirm the existing image links and video controls report the same actions once. The pill is
+decorative and emits no event.
 
 Exercise web and mobile as an admin and as a reader. Check the ordinary Inspection action, Skill choice, Package validation, retry, conversion, clear and Filters. Check copy success separately from opening the source or folder. Save refusals count the HTTP status. Retirement checks the reviewed revision.
 

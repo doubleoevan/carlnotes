@@ -9,6 +9,8 @@ import {
 
 export type UnpublishedPodcastEpisodeCardProps = {
 	podcastEpisode: Pick<PodcastEpisode, "status" | "title" | "smallCoverUrl" | "inspectionModulePaths"> | null
+	// what the topic's kind calls its podcast. the Coffee Break podcast by default
+	podcastName?: string
 	scanControl?: ReactNode
 	// whether the card shows a published podcast episode whose film is rendering
 	isVideoRendering?: boolean
@@ -29,6 +31,7 @@ export type UnpublishedPodcastEpisodeCardElements = {
  */
 export function UnpublishedPodcastEpisodeCard({
 	podcastEpisode,
+	podcastName = PODCAST_NAME,
 	scanControl,
 	isVideoRendering = false,
 	elements: { Frame, Group, Text, ProgressLine, Cover, Workspaces },
@@ -42,11 +45,11 @@ export function UnpublishedPodcastEpisodeCard({
 		<Frame>
 			<Cover podcastEpisode={podcastEpisode ?? { title: null, smallCoverUrl: null }} isRecording={isRecording} />
 			<Group className="flex min-w-0 flex-1 flex-col gap-1">
-				<Text className="text-lg leading-snug font-bold">{podcastEpisode?.title ?? PODCAST_NAME}</Text>
+				<Text className="text-lg leading-snug font-bold">{podcastEpisode?.title ?? podcastName}</Text>
 				{progressLine ? (
 					<ProgressLine {...progressLine} />
 				) : (
-					<Text className="text-muted-foreground text-sm">{`${PODCAST_NAME} failed to record.`}</Text>
+					<Text className="text-muted-foreground text-sm">{`${podcastName} failed to record.`}</Text>
 				)}
 				{!progressLine && scanControl && (
 					<Group className="text-muted-foreground mt-1 flex flex-row items-center gap-2 text-sm">{scanControl}</Group>

@@ -1,30 +1,43 @@
 // edit topic modal tests: what the podcast switch says for each state of the podcast, and what a retried Save does
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import * as teamClient from "@carlnotes/client/teamClient"
 import * as topicClient from "@carlnotes/client/topicClient"
-import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
+import { maxTopicFindingsOptions, type TopicKind } from "@carlnotes/contracts/enums"
 import type { TopicPodcast } from "@carlnotes/contracts/podcast"
 import { toTopicPodcastFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
+import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { newTopicChoices } from "@carlnotes/core/hooks/useNewTopicChoice"
 import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useTopicFields"
+import {
+	RELEASES_STORY_TOPIC,
+	STORY_SKILL_WITH_UNCONFIRMED_PACKAGE,
+	STORY_SKILL_WITHOUT_TEAM,
+} from "@carlnotes/core/lib/releasesTopicStories"
+import { act } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { PodcastSwitch } from "./EditTopicModal"
-import { SkillTopicSection } from "./SkillTopicSection"
+import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
+import { PodcastSwitch } from "./PodcastSwitch"
 import { saveTopic } from "./saveTopic"
-import type { TopicTeamField } from "./TopicTeamSelect"
+import { type TopicTeamField, useTopicTeamChoice } from "./TopicTeamSelect"
 import type { TopicFields } from "./useTopicFields"
 
 // a topic's podcast that is on and gets full episodes, with nothing published
 const topicPodcast = toTopicPodcastFixture({ canRemovePodcastEpisodes: true, seasons: [] })
 
-// the topic's podcast, and whether the switch is on
-type ToPodcastSwitchHtmlOptions = { topicPodcast: TopicPodcast; isPodcastEnabled: boolean }
+// the topic's podcast, whether the switch is on, and the topic's kind, an ordinary Topic by default
+type ToPodcastSwitchHtmlOptions = { topicPodcast: TopicPodcast; isPodcastEnabled: boolean; topicKind?: TopicKind }
 
 // the switch's markup for a topic's podcast, with the switch on or off
-function toPodcastSwitchHtml({ topicPodcast, isPodcastEnabled }: ToPodcastSwitchHtmlOptions): string {
+function toPodcastSwitchHtml({
+	topicPodcast,
+	isPodcastEnabled,
+	topicKind = "topic",
+}: ToPodcastSwitchHtmlOptions): string {
 	return renderToStaticMarkup(
 		<PodcastSwitch
 			podcastSwitchId="podcast-switch"
+			topic={{ topicKind }}
 			topicPodcast={topicPodcast}
 			isPodcastEnabled={isPodcastEnabled}
 			isTopicOwner={false}
@@ -39,7 +52,16 @@ test("the podcast switch says whether the podcast is on and shows the free plan'
 	expect(toPodcastSwitchHtml({ topicPodcast, isPodcastEnabled: true })).toContain(
 		"Coffee Break episode after every brew",
 	)
-	expect(toPodcastSwitchHtml({ topicPodcast, isPodcastEnabled: false })).toContain("Coffee Break is off")
+	expect(toPodcastSwitchHtml({ topicPodcast, isPodcastEnabled: false })).toContain("Coffee Break podcast is off")
+
+	// name the podcast of the topic's own kind
+	const releasesPodcastOptions = { topicPodcast, topicKind: "releases" } as const
+	expect(toPodcastSwitchHtml({ ...releasesPodcastOptions, isPodcastEnabled: true })).toContain(
+		"Releases episode after every update",
+	)
+	expect(toPodcastSwitchHtml({ ...releasesPodcastOptions, isPodcastEnabled: false })).toContain(
+		"Releases podcast is off",
+	)
 
 	// show the free plan's short episode only if the topic lacks full episodes
 	expect(toPodcastSwitchHtml({ topicPodcast, isPodcastEnabled: true })).not.toContain(
@@ -130,7 +152,7 @@ test("the shared new Skill form locks visibility and requires Package", () => {
 	function Fields() {
 		const fields = useTopicFields(undefined, false, { isAdmin: true, isNewSkill: true })
 		expect(fields.visibility).toBe("public")
-		expect(fields.packageField?.required).toBe(true)
+		expect(fields.packageField?.isRequired).toBe(true)
 		expect(fields.packageField?.registry).toBe("npm")
 		expect(fields.maxTopicFindings).toBe(Math.max(...maxTopicFindingsOptions))
 		const ordinary = useTopicFields(undefined, false)
@@ -140,7 +162,83 @@ test("the shared new Skill form locks visibility and requires Package", () => {
 			isNewSkill: false,
 		})
 		expect(existing.maxTopicFindings).toBe(5)
-		expect(fields.isSkillPublic).toBe(true)
+		expect(fields.isAlwaysPublic).toBe(true)
+		return null
+	}
+	renderToStaticMarkup(<Fields />)
+})
+test("the form of an incomplete Skill starts with every value that the server filled in", async () => {
+	const skillFormHarness = await renderTestHook(() =>
+		useTopicFields(undefined, false, {
+			isAdmin: true,
+			isNewSkill: true,
+			incompleteSkill: STORY_SKILL_WITH_UNCONFIRMED_PACKAGE,
+		}),
+	)
+	try {
+		// a save without a change sends every value of the Skill's draft
+		const { name, prompt, tags, packageSkill } = STORY_SKILL_WITH_UNCONFIRMED_PACKAGE.skillDraft
+		expect(toUpdateTopicPayload(skillFormHarness.read())).toMatchObject({
+			name,
+			prompt,
+			tags,
+			packageSkill,
+			visibility: "public",
+			maxTopicFindings: 20,
+			sources: [
+				{ sourceKind: "rss", config: { url: "https://github.com/eslint/eslint/releases.atom" } },
+				{ sourceKind: "url", config: { url: "https://eslint.org/docs/latest/use/migrate-to-10.0.0" } },
+			],
+		})
+
+		// the package field has its note until the admin changes the package
+		expect(skillFormHarness.read().packageField?.isPackageUnconfirmed).toBe(true)
+		await act(async () => skillFormHarness.read().packageField?.setPackageName("@eslint/js"))
+		expect(skillFormHarness.read().packageField?.isPackageUnconfirmed).toBe(false)
+	} finally {
+		await skillFormHarness.close()
+	}
+})
+test("the Team field of an incomplete Skill starts empty and has its note until a team is picked", async () => {
+	const defaultTeam = { teamId: "team-coffee", name: "Coffee Break", isDefaultTeam: true }
+	const fetchTeamsSpy = spyOn(teamClient, "fetchLeaderTeams").mockResolvedValue([defaultTeam] as never)
+	const { team } = STORY_SKILL_WITHOUT_TEAM.skillDraft
+	const teamFieldHarness = await renderTestHook(() => useTopicTeamChoice(undefined, team))
+	try {
+		// the field starts empty, because the default team would hide that the Skill has no team
+		await waitForHook(() => !teamFieldHarness.read().isLoading)
+		expect(teamFieldHarness.read()).toMatchObject({ selectedTeamIds: [], isTeamMissing: true })
+		await act(async () => teamFieldHarness.read().setSelectedTeamIds(["team-coffee"]))
+		expect(teamFieldHarness.read()).toMatchObject({ selectedTeamIds: ["team-coffee"], isTeamMissing: false })
+		expect(fetchTeamsSpy).toHaveBeenCalledTimes(1)
+	} finally {
+		await teamFieldHarness.close()
+	}
+
+	// a new Skill from the menu starts on the default team, without a note
+	const menuTeamFieldHarness = await renderTestHook(() => useTopicTeamChoice(undefined))
+	try {
+		await waitForHook(() => !menuTeamFieldHarness.read().isLoading)
+		expect(menuTeamFieldHarness.read()).toMatchObject({ selectedTeamIds: ["team-coffee"], isTeamMissing: false })
+	} finally {
+		await menuTeamFieldHarness.close()
+	}
+})
+test("the shared Releases form offers no package and keeps its fixed Source", () => {
+	function Fields() {
+		const topic = { ...RELEASES_STORY_TOPIC, prompt: "New versions of https://example.com/packages" }
+		const fields = useTopicFields(topic, false, { isAdmin: true, isNewSkill: false })
+		expect(fields.packageField).toBeUndefined()
+		expect(fields.isAlwaysPublic).toBe(true)
+
+		// a url in the prompt doesn't become a Source, and the save keeps the saved Source
+		expect(fields.promptSourceUrls).toEqual([])
+		expect(toUpdateTopicPayload(fields)).toMatchObject({
+			visibility: "public",
+			frequency: "weekly",
+			maxTopicFindings: 20,
+			sources: [{ id: "package-registries" }],
+		})
 		return null
 	}
 	renderToStaticMarkup(<Fields />)
@@ -152,14 +250,15 @@ test("save a public Skill through the normal form, change the mark and clear it"
 	fields.visibility = "public"
 	fields.packageField = {
 		registry: "npm",
-		previousRegistry: "npm",
+		savedRegistry: "npm",
 		setRegistry: () => {},
-		name: " hono ",
-		previous: "",
-		required: true,
-		version: 0,
-		setName: () => {},
-		markSaved: mock(() => {}),
+		packageName: " hono ",
+		savedPackageName: "",
+		isRequired: true,
+		isPackageUnconfirmed: false,
+		skillVersion: 0,
+		setPackageName: () => {},
+		markPackageSaved: mock(() => {}),
 	}
 	const options = {
 		topic: undefined,
@@ -171,19 +270,19 @@ test("save a public Skill through the normal form, change the mark and clear it"
 	expect(create).toHaveBeenCalledWith(
 		expect.objectContaining({ visibility: "public", packageSkill: { name: "hono", registry: "npm" } }),
 	)
-	expect(fields.packageField.markSaved).toHaveBeenCalled()
-	fields.packageField = { ...fields.packageField, required: false, previous: "hono", version: 1 }
+	expect(fields.packageField.markPackageSaved).toHaveBeenCalled()
+	fields.packageField = { ...fields.packageField, isRequired: false, savedPackageName: "hono", skillVersion: 1 }
 	expect(toUpdateTopicPayload(fields).packageSkill).toBeUndefined()
 	fields.packageField.registry = "pypi"
 	expect(toUpdateTopicPayload(fields).packageSkill).toEqual({ registry: "pypi", name: "hono" })
-	fields.packageField.previousRegistry = "pypi"
-	fields.packageField.name = "HoNo"
+	fields.packageField.savedRegistry = "pypi"
+	fields.packageField.packageName = "HoNo"
 	expect(toUpdateTopicPayload(fields).packageSkill).toBeUndefined()
-	fields.packageField.previousRegistry = "npm"
+	fields.packageField.savedRegistry = "npm"
 	fields.packageField.registry = "npm"
-	fields.packageField.name = "expo"
+	fields.packageField.packageName = "expo"
 	expect(toUpdateTopicPayload(fields).packageSkill?.name).toBe("expo")
-	fields.packageField.name = ""
+	fields.packageField.packageName = ""
 	expect(toUpdateTopicPayload(fields)).toMatchObject({ packageSkill: null, expectedSkillVersion: 1 })
 })
 
@@ -197,7 +296,7 @@ test("the shared editor accepts Swift and keeps the owner when switching forks",
 		if (packageField.registry === "npm") {
 			// Exercise the same language and package handlers on web and mobile.
 			packageField.setRegistry("swift")
-			packageField.setName("https://github.com/Apple/Swift-Crypto.git")
+			packageField.setPackageName("https://github.com/Apple/Swift-Crypto.git")
 			return null
 		}
 		// Compare equivalent inputs without losing a deliberate change of owner.
@@ -205,95 +304,16 @@ test("the shared editor accepts Swift and keeps the owner when switching forks",
 			registry: "swift",
 			name: "github.com/apple/swift-crypto",
 		})
-		const saved = {
+		const savedPackageField = {
 			...packageField,
-			previousRegistry: packageField.registry,
-			previous: "github.com/apple/swift-crypto",
+			savedRegistry: packageField.registry,
+			savedPackageName: "github.com/apple/swift-crypto",
 		}
-		const edit = (name: string) => toUpdateTopicPayload({ ...fields, packageField: { ...saved, name } })
-		expect(edit("apple/swift-crypto").packageSkill).toBeUndefined()
-		expect(edit("fork/swift-crypto").packageSkill?.name).toBe("github.com/fork/swift-crypto")
+		const toPayloadWithPackage = (packageName: string): UpdateTopicPayload =>
+			toUpdateTopicPayload({ ...fields, packageField: { ...savedPackageField, packageName } })
+		expect(toPayloadWithPackage("apple/swift-crypto").packageSkill).toBeUndefined()
+		expect(toPayloadWithPackage("fork/swift-crypto").packageSkill?.name).toBe("github.com/fork/swift-crypto")
 		return <span>{packageField.registry}</span>
 	}
 	expect(renderToStaticMarkup(<Fields />)).toBe("<span>swift</span>")
-})
-
-test("render the shared Skill section in the public page with only confirmed advice", () => {
-	const packageSkill = { registry: "npm" as const, name: "hono" }
-	const ordinaryTopic = toTestTopicResponse()
-	expect(renderToStaticMarkup(<SkillTopicSection topic={ordinaryTopic} />)).toBe("")
-	const unpublishedTopic = toTestTopicResponse({ packageSkill })
-	const unpublishedPage = renderToStaticMarkup(<SkillTopicSection topic={unpublishedTopic} />)
-	expect(unpublishedPage).not.toContain("install")
-	expect(unpublishedPage).toBe("")
-	const range = ">=5.0.0 <6.0.0"
-	const folder = "https://github.com/carlnotes/skills/tree/main/skills/hono"
-	const installCommand = "bunx --bun skills add carlnotes/skills --skill hono"
-	const source = "https://hono.dev/migration"
-	const topic = toTestTopicResponse({
-		packageSkill,
-		publishedSkill: {
-			folder,
-			install: installCommand,
-			ranges: [range],
-			commit: "a".repeat(40),
-			entries: [
-				{
-					...packageSkill,
-					range,
-					source,
-					api: "json",
-					id: "a",
-					lookFor: "An undefined response",
-					why: "Throws TypeError",
-					fix: "Use null",
-					checkedThrough: "5.0.6",
-					changedAt: "5.0.0",
-					kinds: ["quality"],
-				},
-			],
-		},
-	})
-	// Hide an empty publication after the last confirmed entry is retired.
-	const topicWithNoEntries = toTestTopicResponse({
-		packageSkill,
-		publishedSkill: { folder, install: installCommand, ranges: [], commit: "a".repeat(40), entries: [] },
-	})
-	expect(renderToStaticMarkup(<SkillTopicSection topic={topicWithNoEntries} />)).toBe("")
-	const skillMarkup = renderToStaticMarkup(<SkillTopicSection topic={topic} />)
-	expect(skillMarkup).toContain('aria-expanded="true"')
-	expect(skillMarkup).toContain(">hono<")
-	expect(skillMarkup).toContain("lucide-cpu-ai")
-	expect(skillMarkup).toMatch(/View on GitHub<svg(?=[^>]*lucide-external-link)(?=[^>]*aria-hidden="true")/)
-	expect(skillMarkup).toMatch(/source<svg(?=[^>]*lucide-external-link)(?=[^>]*aria-hidden="true")/)
-	expect(skillMarkup).toContain(`href="${source}"`)
-	expect(skillMarkup).not.toContain("All versions")
-	expect(skillMarkup).not.toContain("combobox")
-	expect(skillMarkup).toContain(">Copy<")
-	expect(skillMarkup).toContain('aria-label="Copy install command"')
-	expect(skillMarkup).toContain('aria-live="polite"')
-	expect(skillMarkup).toContain(`title="${installCommand}"`)
-	expect(skillMarkup).toContain(`href="${folder}"`)
-	expect(skillMarkup).toContain("<h3")
-	expect(skillMarkup).toContain("<h4")
-	expect(skillMarkup).toContain("<strong")
-	expect(skillMarkup).toContain("<code")
-	expect(skillMarkup).toContain("sentence-link")
-	expect(skillMarkup).toContain("accordion-trigger")
-	expect(skillMarkup.indexOf(">Skill<")).toBeLessThan(skillMarkup.indexOf("lucide-cpu-ai"))
-	expect(skillMarkup.indexOf("lucide-cpu-ai")).toBeLessThan(skillMarkup.indexOf("Copy install command"))
-	expect(skillMarkup.indexOf("Copy install command")).toBeLessThan(skillMarkup.indexOf(">hono<"))
-	expect(skillMarkup.indexOf(">hono<")).toBeLessThan(skillMarkup.indexOf("View on GitHub"))
-	expect(skillMarkup.indexOf("View on GitHub")).toBeLessThan(skillMarkup.indexOf("<h4"))
-	for (const part of [
-		source,
-		folder,
-		installCommand,
-		"5.0.6",
-		"Throws TypeError",
-		"Use null",
-		"Copy install command",
-	]) {
-		expect(skillMarkup).toContain(part)
-	}
 })

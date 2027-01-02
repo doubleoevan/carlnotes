@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm"
 import { alias, type SubqueryWithSelection } from "drizzle-orm/pg-core"
 import { toActivatedAfterFilter, toActivatedScanFilter, toPlatformAdminFilter } from "./contentFilters"
 import { db, isFindingShown } from "./index"
@@ -6,6 +6,7 @@ import { toConvertedPersonalSourcesFilter } from "./personalSourcesAuthority"
 import { EMBED_DIMENSIONS, findings, resources, scans } from "./schema/scans"
 import { TOPIC_MEMORY_EMBEDDING_MODEL, topicMemories, topicMemoryFeedback } from "./schema/topicMemories"
 import { topics } from "./schema/topics"
+import { scanTopicFilter } from "./topicKindFilters"
 import {
 	toEligibleTopicMemories,
 	topicMemoryGroupingColumns,
@@ -46,7 +47,7 @@ function toTopicMemoryScope({ topicId, userId, scanId, currentFindings }: TopicM
 	)
 	return and(
 		eq(topics.id, topicId),
-		isNull(topics.inspectionKind),
+		scanTopicFilter,
 		topicAccessFilter,
 		personalSourcesFilter,
 		toCurrentFindingsFilter({ topicId, userId, currentFindings }),

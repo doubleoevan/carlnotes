@@ -7,8 +7,8 @@ const PUBLIC_TOPIC: ResolvedSocialTarget["topic"] = {
 	ownerId: "owner-1",
 	visibility: "public",
 	teamId: null,
+	topicKind: "topic",
 	name: "Coffee",
-	inspectionKind: null,
 }
 
 // a Finding on the public Topic

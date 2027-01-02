@@ -19,6 +19,7 @@ import { trackEvent } from "@carlnotes/server/analytics"
 import { and, desc, eq, inArray, isNull, max, not, type SQL, sql } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
 import { attachTopicFindingFaviconPaths } from "../favicons"
+import { toMcpUpdatesFinding } from "../mcp/findingResults"
 import { MCP_PAGE_MAX_CHARS, packPage } from "../mcp/results"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
 import { toFindingSearchTopic } from "../search/findingSearch"
@@ -26,6 +27,7 @@ import { loadViewableTopic } from "./accessibleFindings"
 import { activeSubscriptionTopicIdQuery } from "./feeds"
 import { setFindingsConsumed } from "./findingFeedback"
 import { loadTopicFindingPermissions } from "./findingPermissions"
+import { type FindingSkills, loadFindingSkills } from "./findingSkills"
 import {
 	TOPIC_FINDING_COLUMNS,
 	type TopicFindingRow,
@@ -48,8 +50,8 @@ const RECENCY_BOOST = 0.1
 // the characters that a list's Findings may fill, leaving room in the page for the recap and the more link
 const UPDATES_FINDINGS_MAX_CHARS = MCP_PAGE_MAX_CHARS - 1024
 
-// what the model's copy adds to a row: a fence of about 110 characters around each of its five untrusted texts
-const UPDATES_FINDING_FENCE_CHARS = 600
+// what the model's copy adds to a row: a fence of about 110 characters around each of its six untrusted texts
+const UPDATES_FINDING_FENCE_CHARS = 700
 
 // a built list, with each Finding's Topic once and each Topic's latest podcast episode the user may listen to
 export type BuiltUpdates = Updates & { topics: FindingSearchTopic[]; podcastEpisodes: PodcastEpisode[] }
@@ -96,15 +98,17 @@ export async function buildUpdates({
 		loadLastConsumedAt(userId, topicId),
 	])
 	const budgetRows = trimToReadingBudget(rankFindingRows(unreadRows, lastConsumedAt), minutes)
-	const budgetFindings = budgetRows.map(toUpdatesFinding)
+	const findingSkills = await loadFindingSkills(budgetRows, userId)
+	const budgetFindings = budgetRows.map((budgetRow) => toUpdatesFinding(budgetRow, findingSkills))
 	await attachTopicFindingFaviconPaths(budgetFindings)
-	const updatesFindings = packPage(
-		budgetFindings,
+	const { items: mcpFindings } = packPage(
+		budgetFindings.map(toMcpUpdatesFinding),
 		0,
 		UPDATES_FINDINGS_MAX_CHARS,
 		budgetRows.length,
 		UPDATES_FINDING_FENCE_CHARS,
-	).items
+	)
+	const updatesFindings = budgetFindings.slice(0, mcpFindings.length)
 
 	// the rows' Topics load before the consumptions, so a failed read can never lose a list
 	const updatesTopics = await loadUpdatesTopics(userId, updatesFindings)
@@ -184,7 +188,9 @@ async function loadDefaultUpdatesFindings(userId: string): Promise<UpdatesFindin
 		loadLastConsumedAt(userId, null),
 	])
 	const budgetRows = trimToReadingBudget(rankFindingRows(unreadRows, lastConsumedAt), DEFAULT_UPDATES_MINUTES)
-	return budgetRows.map(toUpdatesFinding)
+
+	// a recap says nothing about a Skill
+	return budgetRows.map((budgetRow) => toUpdatesFinding(budgetRow, new Map()))
 }
 
 // each Finding's Topic once, with whether the user may rate and bookmark its Findings, and each Topic's latest podcast
@@ -208,6 +214,7 @@ async function loadUpdatesTopics(
 			imageHash: topics.imageHash,
 			ownerId: topics.ownerId,
 			teamId: topics.teamId,
+			topicKind: topics.topicKind,
 		})
 		.from(topics)
 		.where(inArray(topics.id, topicIds))
@@ -337,9 +344,9 @@ export function trimToReadingBudget<Row extends Parameters<typeof toReadingMinut
 }
 
 // a row as the list returns it, with its Topic and the minutes it takes
-function toUpdatesFinding(unreadRow: UnreadFindingRow): UpdatesFinding {
+function toUpdatesFinding(unreadRow: UnreadFindingRow, findingSkills: FindingSkills): UpdatesFinding {
 	return {
-		...toTopicFinding(unreadRow),
+		...toTopicFinding(unreadRow, findingSkills),
 		topicId: unreadRow.topicId,
 		topicName: unreadRow.topicName,
 		topicPath: toTopicPath({ id: unreadRow.topicId, name: unreadRow.topicName }),

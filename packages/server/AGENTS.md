@@ -110,7 +110,7 @@ key budget, and daily scans cutoff, the stored object deletes, and the reset's r
 limits the weight taken at once across every caller in a process, as the bytes of the chat bodies in progress, with
 a signal that takes a waiting caller out of the wait. `createConcurrencyLimiter` is that limit at a weight of one a
 task, as a Topic Post body image's encode, and `createTurnTaker` runs the work of one key one at a time, as a user's
-large chat bodies. `retry.ts`
+large chat bodies. `timeLimitedSignal.ts` joins a caller's signal with a time limit. `retry.ts`
 tries a failed
 attempt again after a fixed wait, or after one chosen from the failure, which can also end the retries. Its callers are
 the worker's first Temporal connection, a podcast episode's publish, a film's images, the podcast episode smoke's

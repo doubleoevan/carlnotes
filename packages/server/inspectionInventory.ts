@@ -4,6 +4,7 @@ import { AssumeRoleCommand, STSClient } from "@aws-sdk/client-sts"
 import { type InventoryModel, inventoryModel, type ProviderCredential } from "@carlnotes/contracts/inspectionProviders"
 import { z } from "zod"
 import { toAuthSecretSignature } from "./hmac"
+import { toTimeLimitedSignal } from "./timeLimitedSignal"
 
 type Bedrock = Extract<ProviderCredential, { provider: "bedrock" }>
 type Vertex = Extract<ProviderCredential, { provider: "vertex" }>
@@ -28,14 +29,13 @@ const vertexPage = z.object({
 	nextPageToken: z.string().optional(),
 })
 
-// Restrict each session to the named cloud and refuse redirects before attaching any authentication.
-function inventoryTimeout(signal?: AbortSignal): AbortSignal {
-	const timeout = AbortSignal.timeout(15000)
-	return signal ? AbortSignal.any([signal, timeout]) : timeout
-}
+// how long a provider may take to list its models
+const INVENTORY_TIMEOUT_MS = 15_000
 
+// Restrict each session to the named cloud and refuse redirects before attaching any authentication.
 async function request(url: URL, options: RequestInit, signal?: AbortSignal): Promise<unknown> {
-	const response = await fetch(url, { ...options, redirect: "error", signal: inventoryTimeout(signal) })
+	const requestSignal = toTimeLimitedSignal(INVENTORY_TIMEOUT_MS, signal)
+	const response = await fetch(url, { ...options, redirect: "error", signal: requestSignal })
 	if (!response.ok) {
 		throw new Error("Provider request refused")
 	}
@@ -82,7 +82,7 @@ export async function bedrockAccess(
 				ExternalId: externalInspectionId(ownerId),
 				DurationSeconds: 900,
 			}),
-			{ abortSignal: inventoryTimeout(signal) },
+			{ abortSignal: toTimeLimitedSignal(INVENTORY_TIMEOUT_MS, signal) },
 		)
 		if (!session?.AccessKeyId || !session.SecretAccessKey || !session.SessionToken) {
 			throw new Error("Role unavailable")
@@ -157,11 +157,11 @@ async function bedrockModels(ownerId: string, credential: Bedrock, signal?: Abor
 	})
 	try {
 		const { modelSummaries } = await client.send(new ListFoundationModelsCommand({ byOutputModality: "TEXT" }), {
-			abortSignal: inventoryTimeout(signal),
+			abortSignal: toTimeLimitedSignal(INVENTORY_TIMEOUT_MS, signal),
 		})
 		return await readInventoryPages(async (nextToken) => {
 			const response = await client.send(new ListInferenceProfilesCommand({ nextToken }), {
-				abortSignal: inventoryTimeout(signal),
+				abortSignal: toTimeLimitedSignal(INVENTORY_TIMEOUT_MS, signal),
 			})
 			// collect inference profiles and available models
 			const ids = (response.inferenceProfileSummaries ?? []).map((p) => p.inferenceProfileId)

@@ -1,11 +1,12 @@
 // one Inspection Finding's popup, opened from its row in the findings list or from the podcast chapter that narrates
 // it: its title linked to its lines on GitHub, the metadata line with the chapter's pills, the reader's thumbs with the
 // words beside them, the issue, the code, the fix, and its Fix Prompt, with the actions the page read allows
-import type {
-	InspectionDismissalReason,
-	InspectionFinding,
-	InspectionFindingStatus,
-	InspectionPackageChangePage,
+import {
+	type InspectionDismissalReason,
+	type InspectionFinding,
+	type InspectionFindingStatus,
+	type InspectionPackageChangePage,
+	toInspectionIssueTitle,
 } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { FINDING_RATING_NOTE_LIMIT } from "@carlnotes/contracts/payloads"
@@ -21,7 +22,6 @@ import {
 	ISSUE_DISMISSAL_REASON_CHOICES,
 	toInspectionFindingActions,
 	toInspectionFindingCodeLabel,
-	toInspectionFindingTitle,
 	toInspectionPopupMetadata,
 } from "../lib/inspectionTopicPage"
 import { InspectionPackageChangeInfo } from "./InspectionPackageChangeInfo"
@@ -143,7 +143,11 @@ export function InspectionFindingInfo(props: InspectionFindingInfoProps | Packag
 				<Section label={source.label}>
 					<Link label={source.name} href={source.href} />
 					{finding?.skillEntries?.map((entry) => (
-						<Link key={entry.revision} href={entry.source} label={`${entry.skillName} · ${entry.api}`} />
+						<Link
+							key={`${entry.revision} ${entry.installedPackageVersion} ${entry.migrationTarget}`}
+							href={entry.source}
+							label={`${entry.skillName} · ${entry.api}`}
+						/>
 					))}
 				</Section>
 				{finding && (
@@ -169,19 +173,22 @@ function toIssueDetails(props: InspectionFindingInfoProps | PackageEvidenceProps
 	}
 
 	// A saved issue links to the verified declaration or use at the inspected commit.
-	const { finding, elements } = props
-	const texts = toInspectionPopupMetadata(finding)
-	const href = finding.permalink
-	if (finding.packageChange) {
-		const snapshot = { repository: toPermalinkRepository(href) ?? undefined, commitSha: finding.lastSeenCommitSha }
-		return toPackageDetails({ packageChange: finding.packageChange, href, snapshot, elements }, texts)
+	const { finding: inspectionFinding, elements } = props
+	const texts = toInspectionPopupMetadata(inspectionFinding)
+	const href = inspectionFinding.permalink
+	if (inspectionFinding.packageChange) {
+		const snapshot = {
+			repository: toPermalinkRepository(href) ?? undefined,
+			commitSha: inspectionFinding.lastSeenCommitSha,
+		}
+		return toPackageDetails({ packageChange: inspectionFinding.packageChange, href, snapshot, elements }, texts)
 	}
 	return {
-		title: toInspectionFindingTitle(finding),
+		title: toInspectionIssueTitle({ inspectionFinding }),
 		href,
 		texts,
-		issue: finding.title ? finding.mechanism : undefined,
-		source: { label: FINDING_INFO_COPY.code, name: toInspectionFindingCodeLabel(finding), href },
+		issue: inspectionFinding.title ? inspectionFinding.mechanism : undefined,
+		source: { label: FINDING_INFO_COPY.code, name: toInspectionFindingCodeLabel(inspectionFinding), href },
 		evidence: null,
 	}
 }

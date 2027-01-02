@@ -1,8 +1,8 @@
 // the web's popup of an Inspection Finding that a podcast chapter narrates, in the popover the chapter's row anchors
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { InspectionFindingPopup as SharedInspectionFindingPopup } from "@carlnotes/core/components/InspectionFindingPopup"
 import type { ChapterTopicFeed } from "@carlnotes/core/components/PodcastEpisodeChapters"
-import { toInspectionIssueHeading } from "@carlnotes/core/lib/inspectionTopicPage"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { FixPromptPanel } from "./FixPromptDialog"
@@ -32,7 +32,7 @@ export function InspectionFindingPopup({
 	chapter: PodcastEpisodeChapter
 }) {
 	return (
-		<InspectionFindingPopoverContent heading={toInspectionIssueHeading(topic.inspectionKind)}>
+		<InspectionFindingPopoverContent heading={toTopicKindDefinition(topic).findingLabels.popupHeading}>
 			<SharedInspectionFindingPopup
 				topicId={topic.id}
 				inspectionFindingId={inspectionFindingId}

@@ -1,14 +1,11 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionTokenCounts, ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { InspectionProvider, ProviderCredential } from "@carlnotes/contracts/inspectionProviders"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { and, eq, isNull } from "drizzle-orm"
 import { db } from "./index"
-import {
-	customerCommittedCents,
-	customerInspectionGrant,
-	loadInspectionPayer,
-	lockInspectionProvider,
-} from "./inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "./inspectionBillingPin"
+import { customerCommittedCents, lockInspectionProvider } from "./inspectionExecution"
 import { inspectionChatAttempts } from "./schema/inspectionChat"
 import { topics } from "./schema/topics"
 
@@ -32,9 +29,9 @@ export type CustomerChatRole = (typeof inspectionChatAttempts.$inferSelect)["rol
  * Pins the owner's tested selection for the lifetime of a turn or room post.
  */
 export async function loadCustomerChat(
-	inspectionTopic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "inspectionKind"> | null,
+	inspectionTopic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "topicKind" | "inspectionKind"> | null,
 ): Promise<CustomerChat | undefined> {
-	if (!inspectionTopic?.inspectionKind || (await loadInspectionPayer(inspectionTopic.ownerId)) === "platform") {
+	if (!isInspectionTopic(inspectionTopic) || (await loadInspectionPayer(inspectionTopic.ownerId)) === "platform") {
 		return undefined
 	}
 

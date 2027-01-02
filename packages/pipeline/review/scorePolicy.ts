@@ -1,5 +1,5 @@
 // Keep the existing Memory threshold, including installations with an explicit override.
-const MEMORY_SCORE_THRESHOLD = Number(Bun.env.REVIEW_PROMOTION_THRESHOLD ?? "0.6")
+export const MEMORY_SCORE_THRESHOLD = Number(Bun.env.REVIEW_PROMOTION_THRESHOLD ?? "0.6")
 
 /** Recognize a strong Finding for Topic Memories and the historical eval. */
 export function meetsMemoryScore(score: number): boolean {

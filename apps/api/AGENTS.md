@@ -856,11 +856,14 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   screens without the wait. `runManualScan` in `topic/scans.ts` returns running while the Topic's first Scan waits, and
   past the scheduled scans cutoff opens a free user's manual row without a workflow and returns started. Both read
   `@carlnotes/db/dailySpendCutoffs`, and a paid user's request reads nothing new.
-- An inspection Topic's refusals: `topic/inspectionTopicEdits.ts` holds the refusal and its words. `runManualScan`
-  refuses a manual Scan of an inspection Topic after the gate, for the route and MCP `start_scan`. `updateTopic`
-  refuses a new prompt, frequency, or max results, or any Source, through `isInspectionTopicUpdateChange`. The chat's
-  and MCP's prompt and Source tools refuse one through `loadEditableTopic`'s `isScanEdit`, and `updateTopicFields`
-  passes only its name, visibility, and tags, which also refuses the podcast switch. Each answers 409 with the words.
+- The settings that code fixes: `topic/fixedTopicSettings.ts` returns the refusal of an edit that changes one. Each
+  kind's definition in `@carlnotes/contracts/topicKinds` names those settings and holds the words. An Inspection fixes
+  its prompt, frequency, max results, Sources, and podcast switches, and Open Source Releases its visibility, frequency,
+  max results, and Source. The edit form's save, the chat's and the Team chat's edits, `edit_topic`, the schedule
+  card, and Personal sources ask it after the permission check. A refused edit writes nothing and answers 409 with the
+  words. `topic/inspectionTopicEdits.ts` holds what only an Inspection refuses: its visibility while its repository is
+  paused, a public Security Topic, and a manual Scan, which `runManualScan` refuses after the gate for the route and
+  MCP `start_scan`. `inspection/restrictedInspection.ts` says whether a Topic is an Inspection that isn't public.
 - `report/` — content reports: `report/flagContent.ts` (the `POST /api/flag-content` route, and `flagContent`, which
   it and `report_content` call: the daily limit in Redis, the stored report, the email to `SUPPORT_EMAIL` with the admin
   console link, sent after the response, and the report's events), `report/reportSubjects.ts` (what a
@@ -1077,6 +1080,14 @@ Each returns fenced json text and structured content, and no tool writes a Topic
 for a Topic Post's recording, and `mcpViewData.ts` the news view's. `podcast/playTokens.ts` signs a token for a podcast
 episode or a Topic Post, and the recording's audio route accepts it as `?play=`.
 
+`linkTopicPostImage.ts`, `storedLinkPreviews.ts` and `strictImageModeration.ts` are in `@carlnotes/pipeline`, because
+the worker's Topic Posts use them too.
+
+The explainer Topic Post, which a Scan publishes on each Skill and on Open Source Releases, shows on
+its Topic's page and at its own address alone. The home and its ranks, the news, the site search, profiles, Team pages,
+the rank dialogs, and the sitemap leave it out through `isNotExplainerTopicPost`, and its page head is
+`noindex, follow`. `topicPost/explainerTopicPost.integration.test.ts` checks each of these lists.
+
 Topic Post body images: `topicPost/topicPostImagesRoute.ts` also takes the author's upload at `POST
 /api/topic-posts/:id/body-images` (`TOPIC_POST_BODY_IMAGE_UPLOAD_PATH`, with a body limit of its own at the largest
 plan's file size), behind the per-user `topicPostBodyImageRateLimiter`, the plan's file size and count of images, the
@@ -1173,6 +1184,18 @@ route for every report.
 ## Skill Topics
 
 topic/packageSkill.ts verifies the registry and package for public admin assignments, serializes saves and starts the package's guide once the save is committed. adminConsoleRoute.ts handles retirement. Search and topicRowPages.ts filter Skills before pagination. The search and MCP results retain both identity fields.
+
+`topic/releasesTopic.ts` makes Open Source Releases with its fixed settings at `POST /api/topics/releases`, and
+`GET /api/topics/releases` returns its id. A unique index allows one, so a second tap returns the first Topic.
+
+`topic/findingSkills.ts` loads the Skill of each Finding whose package has one in one query for a whole page, and says
+whether an admin can make one. The Topic page, the feeds, the search, the news, and the MCP results read it.
+`topic/makeSkill.ts` makes a Skill from a Finding at `POST /api/topic-findings/:id/skill` through `createTopic`, so it
+refuses what the Skill form refuses. A second tap or a second admin gets the Skill that exists. `topic/skillDraft.ts`
+fills in the package, name, prompt, tags, Sources, and Team, or names the missing field, and the form then opens with
+it. `topic/skillTeam.ts` keeps the language of a Team's Skills on the Team and finds the Team of a language that an
+admin leads. `topic/topicSaveResponses.ts` has the responses to a new Topic and to an edit.
+`topic/skillTestFixtures.ts` stubs the work around a Skill's creation for the database tests.
 
 ## Topic Memory retrieval
 

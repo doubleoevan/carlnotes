@@ -1,3 +1,4 @@
+import { toTopicKind } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { HydrateSection } from "@/components/topic/HydrateSection"
 import { NewCountInfo } from "@/components/topic/Topic"
@@ -31,7 +32,7 @@ export function TopicFindings({
 					id: topic.id,
 					name: topic.name,
 					prompt: topic.prompt,
-					packageSkill: topic.packageSkill,
+					topicKind: toTopicKind(topic),
 					visibility: topic.visibility,
 					isTopicOwner: topic.isTopicOwner,
 					owner: topic.owner,

@@ -2,7 +2,7 @@
 
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { assertPersonalSourcesConverted, lockTopicWithSameOwner } from "@carlnotes/db/personalSourcesLocks"
 import { invites } from "@carlnotes/db/schema/invites"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
@@ -20,14 +20,12 @@ import { toStoredInspectionTopicName } from "../inspection/inspectionTopicNames"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
 import type { TopicSaveRejection } from "./createTopic"
+import { checkEditFormSettings, type FixedSettingRejection } from "./fixedTopicSettings"
 import { toScheduledTimeWithoutSeconds } from "./helpers"
 import {
-	checkInspectionTopicEdit,
-	type InspectionTopicRejection,
-	isInspectionTopicUpdateChange,
+	checkInspectionVisibility,
+	type InspectionVisibilityRejection,
 	isVisibilityLockedByPause,
-	type RepositoryUnavailableRejection,
-	type SecurityVisibilityRejection,
 } from "./inspectionTopicEdits"
 import { savePackageSkill, startSkillGuide, verifySkillSave } from "./packageSkill"
 import { savePromptVersion } from "./promptVersions"
@@ -35,6 +33,7 @@ import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSou
 import { toTopicSaveRejection } from "./saveTopicGate"
 import { saveEditedTopicScheduleAndPause } from "./saveTopicSchedule"
 import { reconcileTopicSources } from "./saveTopicSources"
+import { saveSkillTeamLanguage } from "./skillTeam"
 
 // the outcome of a topic edit, where a schedule saved over another writer's is a conflict
 export type UpdateTopicResult =
@@ -42,10 +41,9 @@ export type UpdateTopicResult =
 	| { status: "scheduleConflict" }
 	| { status: "forbidden" }
 	| { status: "missing" }
-	// an inspection Topic's rejections, and the text gate's
-	| InspectionTopicRejection
-	| RepositoryUnavailableRejection
-	| SecurityVisibilityRejection
+	// the rejections of a fixed setting, of an inspection Topic's visibility, and of the text gate
+	| FixedSettingRejection
+	| InspectionVisibilityRejection
 	| TopicSaveRejection
 
 /**
@@ -98,6 +96,18 @@ async function reconcileEditedTopicInvites(
 	}
 }
 
+// the refusal of a save that changes a fixed setting of the Topic, or that gives an inspection Topic a visibility it
+// can't have
+async function checkTopicSettings(
+	topic: typeof topics.$inferSelect,
+	topicPayload: UpdateTopicPayload,
+): Promise<FixedSettingRejection | InspectionVisibilityRejection | null> {
+	return (
+		(await checkEditFormSettings(topic, topicPayload)) ??
+		(await checkInspectionVisibility(topic, topicPayload.visibility))
+	)
+}
+
 /**
  * Applies the edit modal's saved fields and reconciles the invitee and source lists. Only a user who may edit the topic can save it.
  */
@@ -116,16 +126,14 @@ export async function updateTopic(
 		return { status: "forbidden" }
 	}
 
+	// refuse settings that this kind of Topic can't take
+	const settingRejection = await checkTopicSettings(topic, payload)
+	if (settingRejection) {
+		return settingRejection
+	}
+
 	// Refuse unauthorized package writes before checking remote sources.
 	await verifySkillSave(userId, payload, topic)
-	const rejection = await checkInspectionTopicEdit(
-		topic,
-		payload.visibility,
-		isInspectionTopicUpdateChange(topic, payload),
-	)
-	if (rejection) {
-		return rejection
-	}
 
 	// on a settings-only edit, keep the generated private title out of plaintext fields
 	const storedName = await toStoredInspectionTopicName(topic, payload.name)
@@ -186,8 +194,8 @@ export async function updateTopic(
 	const needsConvertedSources =
 		visibility !== "private" || inviteeCheck.newInvites.length > 0 || inviteeCheck.reinvitedEmails.length > 0
 	const removedSourceKinds = await db.transaction(async (transaction) => {
-		// serialize confirmation with publication and invitation reconciliation
-		await lockPersonalSourcesTopic(transaction, topicId)
+		// lock the Topic, and stop the save if a takeover gave the Topic another owner
+		await lockTopicWithSameOwner(transaction, topic)
 		if (await isVisibilityLockedByPause(topic, visibility, transaction)) {
 			return { status: "repositoryUnavailable" as const }
 		}
@@ -251,6 +259,9 @@ export async function updateTopic(
 		previousTopic: topic,
 		...releasedFeaturedOrders,
 	})
+
+	// store the Skill's language on its Team, if the Topic is a Skill
+	void saveSkillTeamLanguage(userId, topicId)
 
 	// check whatever url Sources this edit added, now that the rows are committed
 	startPendingSourceScreens(topicId)

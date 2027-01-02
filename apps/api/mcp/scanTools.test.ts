@@ -51,18 +51,22 @@ function callTool(toolName: string, topicId = "topic-1"): Promise<CallToolResult
 	return toToolHandler(toolName)({ topic_id: topicId })
 }
 
-test("only the running Skill view gets the Update label flag", async () => {
+test("only the view of a running Scan gets the Topic's kind", async () => {
 	// Keep the same running Scan and the same model response when a Skill is assigned.
 	stubScanReads()
-	const skillTopic = { ...TOPIC, packageSkill: { registry: "npm" as const, name: "zod" } }
+	const skillTopic = { ...TOPIC, topicKind: "skill" as const, packageSkill: { registry: "npm" as const, name: "zod" } }
 	spyOn(results, "loadVisibleTopic").mockResolvedValue(skillTopic)
 	const toolResult = await callTool("read_scan_status")
 	expect(mcpViewData.loadScanMcpViewData).toHaveBeenCalledWith(expect.anything(), {
 		...RUNNING_STATUS,
+		topicKind: "skill",
 		isSkillTopic: true,
 	})
+
+	// the model's response names neither the Topic's kind nor the Skill flag
 	expect(toolResult.structuredContent).toMatchObject(RUNNING_STATUS_FIELDS)
 	expect(toolResult.structuredContent).not.toHaveProperty("isSkillTopic")
+	expect(toolResult.structuredContent).not.toHaveProperty("topicKind")
 })
 
 test("the owner starts a Scan with no overage, and the result shows it", async () => {

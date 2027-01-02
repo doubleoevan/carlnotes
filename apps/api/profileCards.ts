@@ -11,11 +11,14 @@ import type {
 	profileRankChoicesQuery,
 } from "@carlnotes/contracts/profilePage"
 import { db, isPublicAndShown } from "@carlnotes/db"
+import { isNotExplainerTopicPost } from "@carlnotes/db/contentFilters"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "@carlnotes/db/memberTeamTopics"
-import { type ProfileReadAccess, toOwnTopicFilter } from "@carlnotes/db/profileReadAccess"
+import { type ProfileReadAccess, toAdminReadFilter, toOwnTopicFilter } from "@carlnotes/db/profileReadAccess"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, desc, eq, isNotNull, type SQL, sql } from "drizzle-orm"
+import { scanTopicFilter } from "@carlnotes/db/topicKindFilters"
+import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
+import { and, asc, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import type { z } from "zod"
 import { loadPodcastEpisodeCards, toPodcastEpisodeCardList, toTopicCards } from "./home/topicCards"
@@ -213,6 +216,7 @@ function toTopicPostRankChoicesQuery(authorUserId: string) {
 				eq(topicPosts.authorUserId, authorUserId),
 				isNotNull(topicPosts.publishedAt),
 				eq(topics.visibility, "public"),
+				isNotExplainerTopicPost,
 			),
 		)
 		.orderBy(...PROFILE_TOPIC_POST_ORDER)
@@ -248,8 +252,8 @@ type ProfileTopicPostCards = {
 
 /**
  * Loads one zero-based page of the cards of a person's published Topic Posts: the featured ones in their order, then
- * the rest newest first, with how many of them all are featured. The author's pages hold every Topic Post. Other
- * readers see Topic Posts from public topics.
+ * the rest newest first, with how many of them all are featured. The author's pages leave out a Topic Post on an
+ * inspection that the author can't open any more. Other readers see Topic Posts from public topics.
  */
 export async function loadProfileTopicPostCards(
 	authorUserId: string,
@@ -261,7 +265,10 @@ export async function loadProfileTopicPostCards(
 		position,
 		featuredCount,
 	} = await loadProfileOrderTopicPostPage(
-		and(eq(topicPosts.authorUserId, authorUserId), isAuthor ? undefined : eq(topics.visibility, "public")),
+		and(
+			eq(topicPosts.authorUserId, authorUserId),
+			isAuthor ? or(scanTopicFilter, toReadableTopicFilter(authorUserId)) : eq(topics.visibility, "public"),
+		),
 		topicPostsPage,
 	)
 	const topicPostCards = await toTopicPostCards(topicPostRows)
@@ -299,7 +306,7 @@ function toOwnProfileTopicOrder(profileUserId: string): SQL[] {
  * Returns the filter of the topics of a person's card sections: the topics they own, and the topics held by the teams
  * they lead. A reader who sees only public topics gets the shown public ones alone, as every public list does, and a
  * team's only if the team is public and shows the person's membership. A private topic another member owns stays out
- * until its Personal sources text is converted.
+ * until its Personal sources text is converted. An admin finds no inspection that isn't public.
  */
 export function toProfileCardTopicFilter({
 	profileUserId,
@@ -312,7 +319,7 @@ export function toProfileCardTopicFilter({
 		topicFilter: toOwnTopicFilter(profileUserId, profileReadAccess),
 		otherTopicFilter: toTeamTopicFilter({ teamIds: ledTeamIds, isPublicOnly }),
 	})
-	return and(ownOrTeamTopicFilter, isPublicOnly ? isPublicAndShown : undefined)
+	return and(ownOrTeamTopicFilter, isPublicOnly ? isPublicAndShown : toAdminReadFilter(profileReadAccess))
 }
 
 /**

@@ -117,11 +117,7 @@ export function ScanCalendarScheduleCard({
 						{SCAN_CALENDAR_SCHEDULE_CARD_HEADING}
 					</Text>
 					{scanCalendar &&
-						toRemainingCountTexts(
-							scanCalendar.scansLeftCount,
-							scanCalendar.inspectionsLeftCount,
-							scanCalendar.skillsLeftCount,
-						).map((countText) => (
+						toRemainingCountTexts(scanCalendar).map((countText) => (
 							<Text key={countText} className="text-muted-foreground text-sm">
 								{`· ${countText}`}
 							</Text>

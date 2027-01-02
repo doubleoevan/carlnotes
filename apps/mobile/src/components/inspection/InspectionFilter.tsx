@@ -11,8 +11,6 @@ import {
 	CalendarDays,
 	ChevronDown,
 	Clock,
-	Coffee,
-	CpuAi,
 	type LucideIcon,
 	PawPrint,
 	SlidersHorizontal,
@@ -21,10 +19,10 @@ import { type ComponentRef, useRef, useState } from "react"
 import { Pressable, View } from "react-native"
 import { FilterChoice } from "@/components/common/FilterChoice"
 import { Sheet } from "@/components/common/Sheet"
-import { InspectionIcon } from "@/components/inspection/inspectionIcon"
 import { Icon } from "@/components/primitives/icon"
 import { SELECT_TRIGGER_CLASS } from "@/components/primitives/select"
 import { Text } from "@/components/primitives/text"
+import { TOPIC_KIND_ICONS } from "@/components/topic/topicKindIcons"
 import { PLAIN_PAGE_BUTTON_CLASS, PLAIN_PAGE_BUTTON_TEXT_CLASS } from "@/pageButtonClasses"
 /** Shared inspection choices in the platform's sheet. */
 export function InspectionFilter(props: InspectionFilterProps) {
@@ -36,10 +34,8 @@ const FILTER_CHOICE_ICONS: Record<Exclude<FilterChoiceIcon, "🚀">, LucideIcon>
 	clock: Clock,
 	calendarDays: CalendarDays,
 	calendarClock: CalendarClock,
-	brews: Coffee,
-	inspection: InspectionIcon,
-	skill: CpuAi,
 	followed: PawPrint,
+	...TOPIC_KIND_ICONS,
 }
 
 // the checklist menu's sheet, divider and checked rows, which the calendar's Filters menu takes too

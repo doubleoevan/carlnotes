@@ -1,15 +1,17 @@
 import { authClient } from "@carlnotes/client/authClient"
+import type { FindingSkill } from "@carlnotes/contracts/findings"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
-import { toHostWithoutWww, toTopicPath } from "@carlnotes/contracts/seo"
+import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { CommentThreadResponse } from "@carlnotes/contracts/social"
 import { toPlainText } from "@carlnotes/contracts/spokenText"
 import { toOneLineText } from "@carlnotes/contracts/text"
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { useFindingTopic } from "@carlnotes/core/hooks/useFindingTopic"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { useTopicFindingNotePlayback } from "@carlnotes/core/hooks/useTopicScanNotePlayback"
 import { toDateLabel } from "@carlnotes/core/lib/labels"
-import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL, toTopicFindingLabels } from "@carlnotes/core/lib/topicFindingCopy"
+import { EMPTY_TOPIC_FINDING_NOTE, TOPIC_NOTE_LABEL } from "@carlnotes/core/lib/topicFindingCopy"
 import { isFindingRatedDown } from "@carlnotes/core/lib/topicFindingFilters"
 import { toNotesMarkdown, toTopicFindingNoteMarkdownOptions } from "@carlnotes/core/lib/topicScanRecap"
 import { togglePodcastEpisodeFindingPlayback } from "@carlnotes/core/stores/podcastEpisodePlayActions"
@@ -23,7 +25,6 @@ import { ReportIssueDialog } from "@/components/common/ReportIssueDialog"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { ShareMarkdownButton } from "@/components/common/ShareMarkdownButton"
 import { Sheet, type SheetProps } from "@/components/common/Sheet"
-import { PodcastEpisodePlayButton } from "@/components/podcast/PodcastEpisodePlayButton"
 import { Button, toTouchTargetHitSlop } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text as ButtonText } from "@/components/primitives/text"
@@ -32,10 +33,12 @@ import { SocialSection } from "@/components/social/SocialSection"
 import { toTypeRoleStyle } from "@/typeRoleStyles"
 import { captureVisitEvent, toPublicTopicProperties } from "@/visitAnalytics"
 import { FindingLinkPreview } from "./FindingLinkPreview"
+import { FindingSkillAction } from "./FindingSkillAction"
+import { FindingTopicRow } from "./FindingTopicRow"
 import { TopicByline } from "./TopicByline"
 import { TopicFindingRating } from "./TopicFindingRating"
 import { ResourceMetadata } from "./TopicFindingSummary"
-import { TopicImageLink } from "./TopicImageLink"
+import { TopicInfoSection } from "./TopicInfoSection"
 import type { TopicResourceProps } from "./TopicResource"
 
 // a sheet keeps the row's confirmed and pending state live. a supplied comment thread keeps stories offline
@@ -70,7 +73,7 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 	}
 	const markdown = toNotesMarkdown({ ...toTopicFindingNoteMarkdownOptions(topic, resource), origin: SITE_URL })
 	return (
-		<Sheet title={toTopicFindingLabels(topic).heading} triggerRef={triggerRef} onClose={onClose}>
+		<Sheet title={toTopicKindDefinition(topic).findingLabels.popupHeading} triggerRef={triggerRef} onClose={onClose}>
 			{/* the source title and metadata */}
 			<View className="mb-3 flex-row items-start gap-2.5">
 				{topicFindingRank != null ? (
@@ -79,18 +82,29 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 					</Text>
 				) : null}
 				<View className="flex-1 gap-1">
-					<AnchorLink
-						href={resource.url}
-						accessibilityLabel={`Open ${title}`}
-						onPress={handleTitlePress}
-						hitSlop={toTouchTargetHitSlop(44)}
-						className="min-h-11 flex-row items-center gap-1 active:opacity-75"
-					>
-						<Text style={toTypeRoleStyle("label")} className="shrink text-link">
-							{title}
-						</Text>
-						<Icon as={ExternalLink} className="size-3.5 text-link" />
-					</AnchorLink>
+					{/* the title, and the Skill of the finding's package at the far right.
+					    the title keeps a third of the row, so a wider action wraps below it, as it does with large text */}
+					<View className="flex-row flex-wrap items-start gap-x-3">
+						<View className="min-w-1/3 flex-1 items-start">
+							<AnchorLink
+								href={resource.url}
+								accessibilityLabel={`Open ${title}`}
+								onPress={handleTitlePress}
+								hitSlop={toTouchTargetHitSlop(44)}
+								className="min-h-11 flex-row items-center gap-1 active:opacity-75"
+							>
+								<Text style={toTypeRoleStyle("label")} className="shrink text-link">
+									{title}
+								</Text>
+								<Icon as={ExternalLink} className="size-3.5 text-link" />
+							</AnchorLink>
+						</View>
+						<FindingSkillAction
+							finding={resource}
+							onOpen={onClose}
+							className="ml-auto min-h-11 max-w-full justify-center"
+						/>
+					</View>
 					<ResourceMetadata resource={resource} latestPodcastEpisode={latestPodcastEpisode} />
 					{isSocialShown ? (
 						<ReactionRow
@@ -116,8 +130,9 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 					{toPlainText(resource.relevanceExplanation) || EMPTY_TOPIC_FINDING_NOTE}
 				</Text>
 			</ScrollBox>
-			{/* the topic the finding belongs to with its byline, then a divider */}
-			<FindingTopic
+			{/* the Skill of the finding's package, then the topic the finding belongs to, each over a divider */}
+			{resource.skill ? <FindingSkillSection skill={resource.skill} onClose={onClose} /> : null}
+			<FindingTopicSection
 				topic={topic}
 				latestPodcastEpisode={latestPodcastEpisode ?? null}
 				findingId={resource.findingId}
@@ -187,10 +202,28 @@ export function TopicResourceInfo(props: TopicResourceInfoProps) {
 	)
 }
 
-// the finding's topic over a divider: its image beside its name, which links to its page, the latest podcast episode's
-// play button, which starts the finding's chapter, and its byline. a caller without the byline and image has them read,
-// with the loading line in their place until the read finishes
-function FindingTopic({
+// the Skill of the finding's package over a divider, with the play button of its latest podcast episode and the button
+// of its latest film
+function FindingSkillSection({ skill, onClose }: { skill: FindingSkill; onClose: () => void }) {
+	return (
+		<TopicInfoSection
+			className="border-b border-dashed border-separator-strong pt-3 pb-3"
+			label={toTopicKindDefinition(skill).topicKindLabel}
+		>
+			<FindingTopicRow
+				topic={skill}
+				image={skill.image}
+				podcastEpisode={skill.latestPodcastEpisode}
+				topicVideoPodcastEpisode={skill.latestTopicVideoPodcastEpisode}
+				onOpen={onClose}
+			/>
+		</TopicInfoSection>
+	)
+}
+
+// the finding's topic over a divider, with its byline and a play button that starts the finding's chapter.
+// a loading mug takes the row's place while the byline and the image load
+function FindingTopicSection({
 	topic,
 	latestPodcastEpisode,
 	findingId,
@@ -207,48 +240,24 @@ function FindingTopic({
 	const { findingTopic, isLoading } = useFindingTopic({ topicId: topic.id, knownFields: topic })
 	// the byline's 44pt touch target already leaves space under the row, so the bottom padding is smaller than the top
 	return (
-		<View className="gap-1 border-b border-dashed border-separator-strong pt-3 pb-1">
-			<Text style={toTypeRoleStyle("sectionLabel")} className="text-muted-foreground">
-				Topic
-			</Text>
+		<TopicInfoSection className="border-b border-dashed border-separator-strong pt-3 pb-1" label="Topic">
 			{isLoading ? (
 				<CoffeeLoading className="min-h-12" />
 			) : (
-				<View className="flex-row items-center gap-3">
-					<TopicImageLink
-						image={findingTopic?.image ?? null}
-						size="list"
-						name={topic.name}
-						className="h-12 w-18"
-						path={toTopicPath(topic)}
-						onOpen={onClose}
-					/>
-					<View className="min-w-0 flex-1">
-						{/* the name, then the latest podcast episode's play button, as on the topic page */}
-						<View className="flex-row items-center gap-2">
-							<AnchorLink
-								href={toTopicPath(topic)}
-								accessibilityLabel={`Open ${topic.name}`}
-								onPress={onClose}
-								hitSlop={toTouchTargetHitSlop(44)}
-								className="shrink active:opacity-75"
-							>
-								<Text style={toTypeRoleStyle("label")} className="text-link">
-									{topic.name}
-								</Text>
-							</AnchorLink>
-							{latestPodcastEpisode ? (
-								<PodcastEpisodePlayButton
-									podcastEpisode={latestPodcastEpisode}
-									onPress={() => togglePodcastEpisodeFindingPlayback(latestPodcastEpisode, findingId)}
-								/>
-							) : null}
-						</View>
-						{findingTopic ? <TopicByline topic={findingTopic} isInset={false} /> : null}
-					</View>
-				</View>
+				<FindingTopicRow
+					topic={topic}
+					image={findingTopic?.image ?? null}
+					podcastEpisode={latestPodcastEpisode}
+					onPlay={
+						latestPodcastEpisode
+							? () => togglePodcastEpisodeFindingPlayback(latestPodcastEpisode, findingId)
+							: undefined
+					}
+					byline={findingTopic ? <TopicByline topic={findingTopic} isInset={false} /> : null}
+					onOpen={onClose}
+				/>
 			)}
-		</View>
+		</TopicInfoSection>
 	)
 }
 

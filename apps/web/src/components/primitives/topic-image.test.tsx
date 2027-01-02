@@ -30,8 +30,10 @@ test("Skill and Inspection pills match on full cards, compact headers and bare r
 		["thumbnail", false],
 	] as const) {
 		const props = { image, name: "Hono", size, isBadgeIconOnly }
-		const skill = renderToStaticMarkup(<TopicImage {...props} packageSkill={packageSkill} />)
-		const inspection = renderToStaticMarkup(<TopicImage {...props} inspectionKind="upgrades" />)
+		const skill = renderToStaticMarkup(<TopicImage {...props} topic={{ topicKind: "skill", packageSkill }} />)
+		const inspection = renderToStaticMarkup(
+			<TopicImage {...props} topic={{ topicKind: "inspection", inspectionKind: "upgrades" }} />,
+		)
 		const badge = /data-slot="badge" class="([^"]+)"/
 		expect(badge.test(skill)).toBe(size !== "thumbnail")
 		expect(skill.match(badge)?.[1]).toBe(inspection.match(badge)?.[1])

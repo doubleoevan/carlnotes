@@ -1,9 +1,9 @@
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import {
 	type PersonalSourceLinkElements,
 	type PersonalSourceLinkProps,
 	PersonalSourceLink as SharedPersonalSourceLink,
 } from "@carlnotes/core/components/PersonalSourceLink"
-import { TOPIC_FINDING_NOTE_TOOLTIP } from "@carlnotes/core/lib/topicFindingCopy"
 import { ExternalLink } from "lucide-react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
@@ -40,7 +40,9 @@ const ELEMENTS: PersonalSourceLinkElements = {
 						</Button>
 					</PopoverTrigger>
 				</TooltipTrigger>
-				{!isOpen && <TooltipContent side="top">{TOPIC_FINDING_NOTE_TOOLTIP}</TooltipContent>}
+				{!isOpen && (
+					<TooltipContent side="top">{TOPIC_KIND_DEFINITIONS.topic.findingLabels.noteTooltip}</TooltipContent>
+				)}
 			</Tooltip>
 			{children}
 		</Popover>

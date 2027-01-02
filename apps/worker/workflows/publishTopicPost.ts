@@ -1,5 +1,5 @@
-// the Topic Post workflows: what follows a publish, and the summary's rewrite after an edit. every step is best
-// effort, so a failed step leaves the post published as it is
+// the Topic Post workflows: what follows a publish, the summary's rewrite after an edit, and the explainer Topic Post.
+// every step after a publish is best effort, so a failed step leaves the Topic Post published as it is
 
 import { TOPIC_POST_DISCUSSION_WAIT_MS } from "@carlnotes/contracts/topicPostDiscussions"
 import { patched, proxyActivities, sleep } from "@temporalio/workflow"
@@ -31,6 +31,14 @@ const { startTopicPostImageRender, startTopicPostPublishDiscussionActivity } = p
 	retry: { maximumAttempts: START_ATTEMPTS },
 })
 
+// saving the explainer Topic Post fetches its page, judges the page and stores an image, with three attempts
+const EXPLAINER_TOPIC_POST_TIMEOUT_MS = 3 * 60 * 1000
+const EXPLAINER_TOPIC_POST_ATTEMPTS = 3
+const { saveExplainerTopicPost } = proxyActivities<typeof activities>({
+	startToCloseTimeout: EXPLAINER_TOPIC_POST_TIMEOUT_MS,
+	retry: { maximumAttempts: EXPLAINER_TOPIC_POST_ATTEMPTS },
+})
+
 // the published Topic Post
 export type TopicPostWorkflowInput = { topicPostId: string }
 
@@ -58,6 +66,16 @@ export async function summarizeTopicPostWorkflow({ topicPostId }: TopicPostWorkf
 		await sleep(SUMMARY_QUIET_MS)
 	}
 	await runBestEffort(() => writeTopicPostSummary(topicPostId))
+}
+
+/**
+ * Publishes or updates the explainer Topic Post of a Topic, then writes its summary if it has none.
+ */
+export async function publishExplainerTopicPostWorkflow(topicId: string): Promise<void> {
+	const topicPostId = await saveExplainerTopicPost(topicId)
+	if (topicPostId) {
+		await runBestEffort(() => writeTopicPostSummary(topicPostId))
+	}
 }
 
 // run one step and return what it returns, or null if it fails for good, so the workflow goes on

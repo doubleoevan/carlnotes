@@ -4,11 +4,7 @@ import type { TopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import { proposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import { type Tool, tool } from "ai"
 import { z } from "zod"
-import {
-	INSPECTION_TOPIC_EDIT_REFUSAL,
-	INSPECTION_VISIBILITY_REFUSALS,
-	isInspectionVisibilityRejection,
-} from "../topic/inspectionTopicEdits"
+import { INSPECTION_VISIBILITY_REFUSALS, isInspectionVisibilityRejection } from "../topic/inspectionTopicEdits"
 import { toYoutubeSourceRejectionMessage } from "../topic/saveHelpers"
 import type { CreateTopicFromDraftResult } from "./topicDraftTools"
 import type { addTopicSource, RemoveTopicSourceResult } from "./topicSourceTools"
@@ -121,7 +117,7 @@ export function toRemoveTopicSourceText(removeTopicSourceResult: RemoveTopicSour
 		case "webSearch":
 			return "Web search stays on the topic here. The owner can turn it off in the topic editor."
 		default:
-			return toRejectionText(removeTopicSourceResult.status)
+			return toRejectionText(removeTopicSourceResult)
 	}
 }
 
@@ -147,19 +143,19 @@ export function toAddTopicSourceText(addTopicSourceResult: Awaited<ReturnType<ty
 			return toYoutubeSourceRejectionMessage(addTopicSourceResult)
 		// the gate's rejections
 		default:
-			return toRejectionText(addTopicSourceResult.status)
+			return toRejectionText(addTopicSourceResult)
 	}
 }
 
 /**
  * Words the gate's rejections plainly.
  */
-export function toRejectionText(status: TopicToolRejection["status"]): string {
-	// an inspection Topic names what it lets change
-	if (status === "inspectionTopic") {
-		return INSPECTION_TOPIC_EDIT_REFUSAL
+export function toRejectionText(topicToolRejection: TopicToolRejection): string {
+	// the refusal of a change to a fixed setting names what can change
+	if (topicToolRejection.status === "fixedSetting") {
+		return topicToolRejection.refusalText
 	}
-	return status === "missing" ? "That topic is not there." : "The reader may not change this topic."
+	return topicToolRejection.status === "missing" ? "That topic is not there." : "The reader may not change this topic."
 }
 
 /**
@@ -180,7 +176,7 @@ export function toUpdateTopicFieldsText(
 	// explain the plan's daily limit or the gate's rejection
 	return updateTopicFieldsResult.status === "dailyFrequency"
 		? `A daily topic does not fit the plan right now. The limit is ${updateTopicFieldsResult.limit}.`
-		: toRejectionText(updateTopicFieldsResult.status)
+		: toRejectionText(updateTopicFieldsResult)
 }
 
 /**
@@ -193,12 +189,12 @@ export function toRejectionToast(action: string, rejectionReason: string): strin
 /**
  * Returns why the gate said no, in the reader's own terms.
  */
-export function toGateReason(status: TopicToolRejection["status"]): string {
-	// an inspection Topic names what it lets change
-	if (status === "inspectionTopic") {
-		return INSPECTION_TOPIC_EDIT_REFUSAL
+export function toGateReason(topicToolRejection: TopicToolRejection): string {
+	// the refusal of a change to a fixed setting names what can change
+	if (topicToolRejection.status === "fixedSetting") {
+		return topicToolRejection.refusalText
 	}
-	return status === "missing" ? "That topic isn't there." : "You may not edit this topic."
+	return topicToolRejection.status === "missing" ? "That topic isn't there." : "You may not edit this topic."
 }
 
 // a create rejection that names nothing, and the line each one shows
