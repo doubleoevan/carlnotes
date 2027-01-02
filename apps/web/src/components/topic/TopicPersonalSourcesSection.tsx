@@ -1,6 +1,6 @@
 import type { TopicDetails } from "@carlnotes/contracts/topics"
 import { TopicPersonalSourcesSection as SharedTopicPersonalSourcesSection } from "@carlnotes/core/components/TopicPersonalSourcesSection"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
 import { PERSONAL_SOURCES_ELEMENTS } from "./personalSourcesElements"
 
 /**

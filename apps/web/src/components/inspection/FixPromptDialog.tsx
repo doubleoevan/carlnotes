@@ -23,8 +23,11 @@ import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { DataTable } from "@/components/table/DataTable"
 import { TopicInfoSection } from "@/components/topic/TopicInfoSection"
+import { useIsMounted } from "@/hooks/useBrowserValue"
+import { copyToClipboard } from "@/lib/clipboard"
+import { downloadMarkdownFile, toMarkdownFile } from "@/lib/markdownFile"
+import { canShareMarkdownFile, openShareSheet } from "@/lib/shareSheet"
 import { TABLE_NARROW_FIRST_COLUMN_CLASS } from "@/lib/tableClasses"
-import { copyToClipboard, downloadTextFile } from "@/lib/utils"
 import { CommitTooltip } from "./CommitTooltip"
 
 /**
@@ -90,7 +93,7 @@ export function FixPromptPanel({
 
 /**
  * The export dialog in a browser dialog: one agent prompt for every issue the issues list shows, shown as soon as it is
- * read, with Download, which saves it as the Topic's markdown file, beside Copy.
+ * read, with Download, which saves it as the Topic's markdown file, beside Copy. A phone shares that file instead.
  */
 export function FixPromptExportDialog({
 	topicId,
@@ -106,6 +109,8 @@ export function FixPromptExportDialog({
 	requests?: FixPromptExportRequests
 	onClose: () => void
 }) {
+	// share the file if the phone's share sheet takes files. only a mounted dialog can ask the browser
+	const canShareExportFile = useIsMounted() && canShareMarkdownFile()
 	return (
 		<SharedFixPromptExportDialog
 			topicId={topicId}
@@ -114,15 +119,34 @@ export function FixPromptExportDialog({
 			initialState={initialState}
 			requests={requests}
 			copyToClipboard={copyToClipboard}
-			saveLabel={FIX_PROMPT_EXPORT_COPY.downloadAction}
-			saveText={(exportFile) => {
-				downloadTextFile(exportFile)
-				visitAction("visit_fix_prompt_exported", { action: "download" })
-			}}
+			saveLabel={canShareExportFile ? FIX_PROMPT_EXPORT_COPY.shareAction : FIX_PROMPT_EXPORT_COPY.downloadAction}
+			saveText={(exportFile) => void shareOrDownloadExportFile({ ...exportFile, canShareExportFile })}
 			onClose={onClose}
 			elements={FIX_PROMPT_DIALOG_ELEMENTS}
 		/>
 	)
+}
+
+// shares the prompt's file on a phone, or downloads the file if the share sheet can't open.
+// a finished share or download is reported
+async function shareOrDownloadExportFile({
+	text: markdownText,
+	fileName,
+	canShareExportFile,
+}: {
+	text: string
+	fileName: string
+	canShareExportFile: boolean
+}): Promise<void> {
+	const shareSheetResult = canShareExportFile
+		? await openShareSheet({ files: [toMarkdownFile({ markdownText, fileName })] })
+		: "unavailable"
+	if (shareSheetResult === "unavailable") {
+		downloadMarkdownFile({ markdownText, fileName })
+		visitAction("visit_fix_prompt_exported", { action: "download" })
+	} else if (shareSheetResult === "shared") {
+		visitAction("visit_fix_prompt_exported", { action: "share" })
+	}
 }
 
 // the Fix Prompt's markdown rendered as a chat reply is, its code blocks highlighted and bare, in the named scroll box,

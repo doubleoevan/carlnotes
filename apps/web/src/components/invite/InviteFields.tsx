@@ -9,9 +9,9 @@ import { Button } from "@/components/primitives/button"
 import { Input } from "@/components/primitives/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { TagPill } from "@/components/topic/TagPicker"
+import { copyToClipboard } from "@/lib/clipboard"
 import { toInviteUrl } from "@/lib/inviteUrl"
 import { MENU_DIVIDER_CLASS, MENU_OPTION_CLASS } from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
 
 // what the invite-by-link menu needs from its caller
 export type InviteLink = {
@@ -75,7 +75,11 @@ function InviteLinkMenu({ inviteLink }: { inviteLink: InviteLink }) {
 	// close the menu and open the email composer in a new tab with the invite link
 	const handleComposeEmail = async (emailProvider: EmailProvider): Promise<void> => {
 		setIsMenuOpen(false)
-		const emailComposer = emailProvider.opensInNewTab ? window.open("", "_blank", "noopener,noreferrer") : null
+		const emailComposer = emailProvider.opensInNewTab ? window.open("", "_blank") : null
+		// stop the composer's page from reaching this page through its opener
+		if (emailComposer) {
+			emailComposer.opener = null
+		}
 		const token = await inviteLink.createToken("compose")
 		if (!token) {
 			emailComposer?.close()
@@ -94,15 +98,12 @@ function InviteLinkMenu({ inviteLink }: { inviteLink: InviteLink }) {
 		window.location.href = composeEmailUrl
 	}
 
-	// close the menu and create a link then copy it to the clipboard
+	// close the menu, then create and copy an invite link. the copy starts within the press and waits for the link
 	const handleCopyLink = async (): Promise<void> => {
 		setIsMenuOpen(false)
-		const token = await inviteLink.createToken("copy-link")
-		if (!token) {
-			return
-		}
-		// copy the invite url, and report only a copy that landed
-		if (await copyToClipboard(toInviteUrl(token))) {
+		const inviteUrlPromise = inviteLink.createToken("copy-link").then((token) => (token ? toInviteUrl(token) : null))
+		// report only a copy that succeeded
+		if (await copyToClipboard(inviteUrlPromise)) {
 			inviteLink.onCopied?.()
 		}
 	}

@@ -22,7 +22,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { Fragment, type PropsWithChildren, type ReactNode, useSyncExternalStore } from "react"
 import { mocked, sb } from "storybook/test"
 import { create, type ThemeVars } from "storybook/theming"
+import { UncopiedTextDialog } from "@/components/common/UncopiedTextDialog"
 import { Toaster } from "@/components/primitives/sonner"
+import { saveUncopiedText } from "@/stores/uncopiedTextStore"
 import { toGuardedFetch } from "../src/nightshift/guardedFetch"
 import { toMemoryStorage } from "../src/nightshift/memoryStorage"
 import { STORY_SESSIONS, type StorySessionName } from "./fixtures"
@@ -65,6 +67,7 @@ sb.mock(import("@carlnotes/client/termsClient"))
 sb.mock(import("@carlnotes/client/topicClient"))
 sb.mock(import("@carlnotes/client/topicFindingClient"))
 sb.mock(import("@carlnotes/client/topicMemoriesClient"))
+sb.mock(import("@carlnotes/client/topicTransferClient"))
 sb.mock(import("@carlnotes/client/viewerCountsClient"))
 sb.mock(import("@carlnotes/client/voiceClient"))
 
@@ -151,6 +154,7 @@ const preview: Preview = {
 		return () => {
 			globalThis.fetch = originalFetch
 			htmlClassList.remove("scripted")
+			saveUncopiedText(null)
 		}
 	},
 	decorators: [
@@ -176,8 +180,8 @@ const preview: Preview = {
 				</Fragment>
 			)
 		},
-		// the query client, the session the story names, the surface under the story, and the toast host unless the story
-		// mounts its own
+		// the query client, the session the story names, the surface under the story, the toast host unless the story
+		// mounts its own, and the dialog for a copy that the browser refused
 		(Story, { parameters }) => {
 			const sessionName: StorySessionName = parameters.session ?? "visitor"
 			return (
@@ -187,6 +191,7 @@ const preview: Preview = {
 							<Story />
 						</StorySurface>
 						{parameters.hasToaster !== false && <Toaster />}
+						<UncopiedTextDialog />
 					</StorySessionContext.Provider>
 				</QueryClientProvider>
 			)

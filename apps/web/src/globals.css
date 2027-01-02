@@ -10,15 +10,16 @@
 /* only a browser with JavaScript */
 @custom-variant scripted (&:is(.scripted *));
 
-/* The open section already pads the area below its last pager. The next heading shares that space. */
+/* The open section already pads the area below its pager, which every paged section ends with. The next heading shares
+   that space. With :last-child inside a :has() before a sibling, Safari checks the whole page after each change of it. */
 .scripted
 	[data-slot="accordion-item"]:has(
-		> [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]:last-child
+		> [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]
 	)
 	+ [data-slot="accordion-item"],
 .scripted
 	[data-slot="accordion"]:has(
-		> :last-child > [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]:last-child
+		> [data-slot="accordion-item"] > [data-slot="accordion-content"][data-state="open"] > div > [data-slot="pagination"]
 	)
 	+ [data-slot="accordion"]
 	> [data-slot="accordion-item"]:first-child {
@@ -164,6 +165,12 @@ video::cue {
 @utility sentence-link {
 	color: var(--link);
 	@apply faint-underline;
+}
+
+/* a row's hint covers the button of the row above it, so a press goes through the hint to that button. radix's wrapper
+   around the hint takes the pointer too */
+[data-radix-popper-content-wrapper]:has(> .row-hint) {
+	pointer-events: none;
 }
 
 /* on a phone a wide info popover centers as a sheet. radix's inline position, left, and top

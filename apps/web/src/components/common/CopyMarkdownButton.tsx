@@ -9,7 +9,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, Copy } from "lucide-react"
 import { useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
 
 /**
  * The hover copy button on a notes scroll box: it copies the box's content to the clipboard as Markdown ready to paste into an AI,

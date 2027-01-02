@@ -1,7 +1,7 @@
 // the web's elements for the shared copy dialog that the topic widget and the inspection README badge open
 import type { CopyFormatsDialogElements } from "@carlnotes/core/components/CopyFormatsDialog"
 import { FIX_PROMPT_DIALOG_ELEMENTS } from "@/components/inspection/FixPromptDialog"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
 
 /**
  * The web's elements for a copy dialog: the Fix Prompt dialog's frame, tabs, row, and button, the browser clipboard,

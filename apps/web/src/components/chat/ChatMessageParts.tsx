@@ -7,7 +7,7 @@ import { CoffeeMug } from "@/components/branding/CoffeeMug"
 import { ThinkingLine } from "@/components/common/ThinkingLine"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { ANSWER_BUBBLE_CLASS } from "@/lib/chatClasses"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
 import { ChatAuthor } from "./ChatAuthor"
 
 export { toTimeAgoLabel } from "@carlnotes/core/lib/chatMessages"

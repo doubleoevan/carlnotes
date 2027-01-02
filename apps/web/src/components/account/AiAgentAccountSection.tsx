@@ -10,8 +10,8 @@ import { Button } from "@/components/primitives/button"
 import { Input } from "@/components/primitives/input"
 import { ProviderMark } from "@/components/topic/personalSourcesElements"
 import { useOrigin } from "@/hooks/useBrowserValue"
+import { copyToClipboard } from "@/lib/clipboard"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
 import { ACCOUNT_FIELD_ELEMENTS } from "./AccountFields"
 
 /**

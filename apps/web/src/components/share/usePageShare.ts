@@ -3,8 +3,8 @@
 import { useCopyFeedback } from "@carlnotes/core/hooks/useCopyFeedback"
 import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useIsMounted } from "@/hooks/useBrowserValue"
+import { copyToClipboard } from "@/lib/clipboard"
 import { canOpenShareSheet, openShareSheet } from "@/lib/shareSheet"
-import { copyToClipboard } from "@/lib/utils"
 import { COPY_PAGE_LABEL } from "./ShareOptions"
 
 // the page's title, its absolute url, and the report of an option by its channel

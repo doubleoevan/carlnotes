@@ -2,7 +2,6 @@
 import { CHAT_ATTACHMENT_ACCEPT, TOPIC_ATTACHMENT_ACCEPT } from "@carlnotes/contracts/attachmentTypes"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
 import { File, FileText, Headphones, type LucideIcon, Play } from "lucide-react"
-import { toast } from "sonner"
 
 /**
  * A path safe to send a signed-out visitor back to after login. A browser reads a backslash as a slash
@@ -44,55 +43,6 @@ export const RESOURCE_KIND_ICON: Record<TopicFinding["resourceKind"], LucideIcon
 	watch: Play,
 	listen: Headphones,
 	unknown: File,
-}
-
-/**
- * Copies text to the clipboard, through the document for a browser that rejects the clipboard api, confirms a
- * copy that succeeded in a toast when given one, and reports whether it succeeded.
- */
-export async function copyToClipboard(text: string, copiedToast?: string): Promise<boolean> {
-	const isTextCopied = await writeClipboard(text)
-	if (isTextCopied && copiedToast) {
-		toast(copiedToast)
-	}
-	return isTextCopied
-}
-
-/**
- * Downloads text as a markdown file of the name given, through a link to the text that the browser opens once.
- */
-export function downloadTextFile({ text, fileName }: { text: string; fileName: string }): void {
-	// a link to the text, opened once and let go
-	const objectUrl = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }))
-	const anchorElement = document.createElement("a")
-	anchorElement.href = objectUrl
-	anchorElement.download = fileName
-	anchorElement.click()
-	URL.revokeObjectURL(objectUrl)
-}
-
-// the clipboard api, or the document for a browser that rejects it
-async function writeClipboard(text: string): Promise<boolean> {
-	try {
-		await navigator.clipboard.writeText(text)
-		return true
-	} catch {
-		return copyWithDocument(text)
-	}
-}
-
-// the copy that predates the clipboard api: an off-screen textarea, selected and copied through the document
-function copyWithDocument(text: string): boolean {
-	const textareaElement = document.createElement("textarea")
-	textareaElement.value = text
-	// off-screen instead of hidden. a field the browser considers invisible cannot be selected
-	textareaElement.style.position = "fixed"
-	textareaElement.style.opacity = "0"
-	document.body.append(textareaElement)
-	textareaElement.select()
-	const isCopied = document.execCommand("copy")
-	textareaElement.remove()
-	return isCopied
 }
 
 /**
@@ -141,6 +91,18 @@ export function isWideScreen(): boolean {
  */
 export function isTouchScreen(): boolean {
 	return window.matchMedia("(pointer: coarse)").matches
+}
+
+/**
+ * Focuses a dropdown's search field once the dropdown is open. A dialog around the dropdown takes the focus back from a
+ * field's own autoFocus. On a touch screen the dropdown itself gets the focus, because the keyboard covers the list.
+ */
+export function focusSearchField(openEvent: Event): void {
+	openEvent.preventDefault()
+	const dropdownElement = openEvent.currentTarget as HTMLElement
+	const searchField = isTouchScreen() ? null : dropdownElement.querySelector("input")
+	const focusTarget = searchField ?? dropdownElement
+	focusTarget.focus()
 }
 
 /**

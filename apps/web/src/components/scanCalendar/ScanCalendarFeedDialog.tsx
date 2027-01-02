@@ -7,8 +7,8 @@ import { useState } from "react"
 import { podcastFeedDialogElements } from "@/components/podcast/PodcastFeedDialog"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
+import { copyToClipboard } from "@/lib/clipboard"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS } from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
 
 /**
  * Adapts the shared calendar feed dialog to the browser dialog and clipboard.

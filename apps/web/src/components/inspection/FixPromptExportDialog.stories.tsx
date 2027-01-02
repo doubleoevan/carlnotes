@@ -4,9 +4,10 @@ import {
 	FIX_PROMPT_EXPORT_STORY_SUBJECT,
 } from "@carlnotes/core/lib/fixPromptDialogStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test"
+import { expect, fn, mocked, spyOn, userEvent, waitFor, within } from "storybook/test"
 import { COPIED_FEEDBACK_MS } from "@/components/common/CopyMarkdownButton"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
+import { PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
 import { FixPromptExportDialog } from "./FixPromptDialog"
 
 // the export dialog in each state: the read under way, a read that failed, two issues, and none. its read returns at
@@ -79,6 +80,67 @@ export const Ready: Story = {
 
 		// end on the Copy label, which returns after the copied feedback, so every image shows the same button
 		await dialog.findByRole("button", { name: "Copy" }, { timeout: COPIED_FEEDBACK_MS * 2 })
+	},
+}
+
+// a phone shares the prompt's markdown file in place of Download
+export const SharedFileOnPhone: Story = {
+	args: { initialState: FIX_PROMPT_EXPORT_STORY_STATES.ready },
+	globals: PHONE_VIEWPORT_GLOBALS,
+	// the share sheet's stubs reach the whole docs page, so the docs page gives this story its own frame
+	parameters: { docs: toOwnFrameDocs(720) },
+	beforeEach: () => {
+		// stand in for a phone, whose share sheet takes files
+		const shareSheetStubs = { share: fn(async () => {}), canShare: fn(() => true) }
+		for (const [functionName, functionStub] of Object.entries(shareSheetStubs)) {
+			Object.defineProperty(navigator, functionName, { configurable: true, value: functionStub })
+		}
+		const { matchMedia } = window
+		const matchMediaSpy = spyOn(window, "matchMedia").mockImplementation((mediaQuery) =>
+			mediaQuery === "(pointer: coarse)" ? ({ matches: true } as MediaQueryList) : matchMedia.call(window, mediaQuery),
+		)
+		return () => {
+			matchMediaSpy.mockRestore()
+			Reflect.deleteProperty(navigator, "share")
+			Reflect.deleteProperty(navigator, "canShare")
+		}
+	},
+	play: async ({ canvasElement }) => {
+		const dialog = await toOpenDialog(canvasElement)
+		await expect(dialog.queryByRole("button", { name: "Download" })).toBeNull()
+		await userEvent.click(dialog.getByRole("button", { name: "Share" }))
+
+		// the sheet takes one file with the Topic's name
+		await expect(navigator.share).toHaveBeenCalledOnce()
+		const sharedFile = mocked(navigator.share).mock.calls[0]?.[0]?.files?.[0]
+		await expect(sharedFile?.name).toBe("bean-market-performance-fix-prompt.md")
+		await expect(await sharedFile?.text()).toContain("## Issue 2:")
+	},
+}
+
+// a copy that the browser refuses shows the whole prompt to copy by hand, over the export
+export const CopyRefused: Story = {
+	args: { initialState: FIX_PROMPT_EXPORT_STORY_STATES.ready },
+	parameters: { docs: toOwnFrameDocs(720) },
+	beforeEach: () => {
+		const clipboardSpy =
+			navigator.clipboard && spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Copy denied"))
+		const documentCopySpy = spyOn(document, "execCommand").mockReturnValue(false)
+		return () => {
+			clipboardSpy?.mockRestore()
+			documentCopySpy.mockRestore()
+		}
+	},
+	play: async ({ canvasElement }) => {
+		const dialog = await toOpenDialog(canvasElement)
+		await userEvent.click(dialog.getByRole("button", { name: "Copy" }))
+
+		// the text is selected, ready to copy
+		const textToCopyField = (await dialog.findByRole("textbox", { name: "Text to copy" })) as HTMLTextAreaElement
+		await waitFor(() => expect(textToCopyField).toBeVisible())
+		await expect(textToCopyField.value).toContain("## Issue 2:")
+		await expect(textToCopyField).toHaveFocus()
+		await expect(textToCopyField.selectionEnd - textToCopyField.selectionStart).toBe(textToCopyField.value.length)
 	},
 }
 

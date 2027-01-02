@@ -13,7 +13,7 @@ import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { useBrowserValue } from "@/hooks/useBrowserValue"
-import { copyToClipboard } from "@/lib/utils"
+import { copyToClipboard } from "@/lib/clipboard"
 import { captureVisitEvent, toPublicTopicProperties } from "@/lib/visitAnalytics"
 
 export const podcastFeedDialogElements: PodcastFeedDialogElements = {

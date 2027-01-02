@@ -63,6 +63,13 @@ test("openShareSheet reports a dismissal apart from a rejection", async () => {
 	expect(await openShareSheet(SHARE)).toBe("dismissed")
 })
 
+// a second tap while the sheet opens must not copy or download anything beside the open sheet
+test("openShareSheet reports a second tap on an open sheet as a dismissal", async () => {
+	const alreadyOpenError = Object.assign(new Error("an earlier share has not completed"), { name: "InvalidStateError" })
+	withBrowser({ share: () => Promise.reject(alreadyOpenError) })
+	expect(await openShareSheet(SHARE)).toBe("dismissed")
+})
+
 // a browser rejecting the gesture takes the same exit as a missing api, which is what the copy fallback covers
 test("openShareSheet reports a rejected gesture as unavailable", async () => {
 	const rejected = Object.assign(new Error("gesture"), { name: "NotAllowedError" })

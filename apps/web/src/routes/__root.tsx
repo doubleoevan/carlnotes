@@ -8,11 +8,13 @@ import { DARK_CLASS_SCRIPT } from "@carlnotes/nightshift/theme"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createRootRoute, HeadContent, Outlet, Scripts, useLocation } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useState } from "react"
+import { UncopiedTextDialog } from "@/components/common/UncopiedTextDialog"
 import { Toaster } from "@/components/primitives/sonner"
 import { HERO_DARK, HERO_LIGHT, THEME_COLOR_META_NAME } from "@/hooks/useTheme"
 import { toAppStoreBannerMeta } from "@/lib/appStoreBanner"
 import { hasSessionCookie } from "@/lib/sessionCookie"
 import { captureVisit, startVisitAnalytics } from "@/lib/visitAnalytics"
+import { saveUncopiedText } from "@/stores/uncopiedTextStore"
 import "@/globals.css"
 
 // the site-wide description, the default for a page with no head of its own
@@ -123,10 +125,20 @@ function RootPage({ userId }: { userId: string | null }) {
 			<TopicVideoDialogProvider viewerId={userId}>
 				<Outlet />
 			</TopicVideoDialogProvider>
-			{/* the toast host for every route */}
+			{/* the toast host for every route, and the dialog for a copy that the browser refused */}
 			<Toaster />
+			<UncopiedTextDialog />
+			<UncopiedTextReset />
 		</QueryClientProvider>
 	)
+}
+
+// close the dialog of a refused copy once another page opens
+function UncopiedTextReset(): null {
+	const { pathname } = useLocation()
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the path is the signal to close, not a value read here
+	useEffect(() => saveUncopiedText(null), [pathname])
+	return null
 }
 
 // report each page opened. the app navigates without a page reload, so a route change counts as a view

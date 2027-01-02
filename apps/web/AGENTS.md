@@ -89,6 +89,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   which the inspection estimate's price flashes with too. `LazyDialogFrame.tsx` is the dialog that `lib/lazyDialog.tsx`
   shows while a dialog's code loads, and with Cancel and Try again if the load fails. `InlineLazyDialogFrame` shows the
   failure in place, for content inside a popover or dialog that is already open.
+  `UncopiedTextDialog.tsx` shows the text of a copy that the browser refused, selected, to copy by hand.
   `ListEnd.tsx` is the end of a scrolling list, which asks for more items once it scrolls into view.
   `ScrollBox.tsx` is the bordered box that scrolls its overflow on the highlight scrollbar with a tab stop, and with
   `copyMarkdown` set it shows a copy button on its corner. `SourceResultsChart.tsx` is the Source footnotes bar chart
@@ -140,7 +141,10 @@ the browser bundle and renders pages through the server build, behind its own ro
   a user on premium, through `useSpokenQuestionsPausedAction` in `spokenQuestionsPaused.ts`. `chatTurns.ts` re-exports
   core's turn helpers. `chatRoomTestFixtures.ts` and `chatMessagesTestFixtures.tsx` hold the chat fixtures the chat
   tests share.
-- `lib/` — `utils.ts` and small client-side helpers that read the browser. `externalLinks.ts` opens a url in a new tab
+- `lib/` — `utils.ts` and small client-side helpers that read the browser. `clipboard.ts` is the copy behind every copy
+  control: the clipboard, then the page itself, then `stores/uncopiedTextStore.ts`, which opens the text in a dialog. A
+  text that still loads is passed as its promise, so that the copy starts within the press. `externalLinks.ts` opens a
+  url in a new tab
   with no handle back to the page. `tabStorage.ts` reads and writes the tab's session storage, where a blocked storage
   reads as empty, for the stale-bundle reload and the pending follow. `notesMarkdown.ts` writes a note's Markdown for
   the copy button with this browser's origin, apart from the scan recap's components. `toastActions.ts` builds the See
@@ -389,7 +393,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   `FixPromptPanel` core's panel inside a finding's popup. `FixPromptButton.tsx` is the Fix prompt button that opens it,
   which `PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may read fix
   prompts. The Topics feed and inspection page share the Report button.
-  The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
+  The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Download saves the
+  prompt through `downloadMarkdownFile` in `lib/markdownFile.ts`. A phone whose share sheet takes files shows Share
+  instead, which opens the sheet with the same file through `lib/shareSheet.ts`.
   `InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right corner of a graded
   inspection Topic's issues card, which opens core's report card in a browser dialog. `InspectionReportCardRow.tsx` is
   one row of it with its score badge. The takeover page shows that row too, and loads none of the report's dialogs for
@@ -509,7 +515,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   logo links to from any other page, the event the logo sends to empty the bar from the search page, and the kinds its
   Filters menu keeps off the search page, which the home, profile, and team card sections filter by),
   `pendingTopicFollowStore.ts` (the topic a signed-out visitor clicked Follow on, kept in the tab's session storage
-  until the topic page follows it on their return signed in), and the podcast
+  until the topic page follows it on their return signed in), `githubReturnPathStore.ts` (the page that sent a person to
+  GitHub, kept in the tab's session storage, because GitHub returns everybody to the Topics page),
+  `uncopiedTextStore.ts` (the text of a copy that the browser refused, shown by `UncopiedTextDialog`), and the podcast
   and spoken answer stores, which drive audio elements and the media session. `spokenAnswerStore.ts` registers the
   spoken answer audio element as core's spoken answer player: each spoken part plays as a blob url, a tap's silence
   unlocks the element, and the media session names the host, with its play and pause controls stopping the

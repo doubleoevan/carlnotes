@@ -3,9 +3,9 @@
 import { sendCreateTopicInvite } from "@carlnotes/client/topicClient"
 import { useCopyFeedback } from "@carlnotes/core/hooks/useCopyFeedback"
 import { toast } from "sonner"
+import { copyToClipboard } from "@/lib/clipboard"
 import { toInviteUrl } from "@/lib/inviteUrl"
 import { canOpenShareSheet, openShareSheet } from "@/lib/shareSheet"
-import { copyToClipboard } from "@/lib/utils"
 import { COPY_PAGE_LABEL, INVITE_LABEL } from "./ShareOptions"
 
 // what the share menu can do, and the label it shows after a copy lands
@@ -28,7 +28,7 @@ type UseShareTopicActionsOptions = {
 }
 
 /**
- * The actions to send for the share menu. Each one falls back to the clipboard when the device has no sheet to open,
+ * The actions to send for the share menu. Each one falls back to the clipboard when the device has no sheet to open.
  * A sheet the user actually shared through closes the menu.
  */
 export function useShareTopicActions({
@@ -40,9 +40,9 @@ export function useShareTopicActions({
 }: UseShareTopicActionsOptions): ShareTopicActions {
 	const { copiedLabel, markCopied } = useCopyFeedback()
 
-	// copy a link to the clipboard and show a confirmation label
-	const copyLink = async (label: string, text: string): Promise<void> => {
-		if (await copyToClipboard(text)) {
+	// copy a link, which may still load, to the clipboard and show a confirmation label
+	const copyLink = async (label: string, linkToCopy: string | Promise<string | null>): Promise<void> => {
+		if (await copyToClipboard(linkToCopy)) {
 			markCopied(label)
 		}
 	}
@@ -67,23 +67,39 @@ export function useShareTopicActions({
 		shareTopic: () => openSheet(`${sharedName} on CarlNotes`, sharedUrl, COPY_PAGE_LABEL),
 		// the invite token is created inside the click. a menu that is never used creates nothing
 		shareInvite: async () => {
-			// the invite is made first, and a failed create attempt ends in a toast instead of an empty sheet
-			let inviteResult: Awaited<ReturnType<typeof sendCreateTopicInvite>>
-			try {
-				inviteResult = await sendCreateTopicInvite(topicId, "share-sheet", topicPostId)
-			} catch (error) {
-				console.error("invite create failed", error)
-				toast.error("That invite didn't get made. Try again.")
-				return
-			}
-			// a day at the invite limit ends in a toast too
-			if (inviteResult === "limited") {
-				toast.error("Daily invite limit reached. It resets tomorrow.")
+			// a browser with no sheet copies the url. the copy starts within the press and waits for the invite
+			const inviteUrlPromise = createInviteUrl({ topicId, topicPostId })
+			if (!canOpenShareSheet()) {
+				await copyLink(INVITE_LABEL, inviteUrlPromise)
 				return
 			}
 			// the sheet offers the invite url under its own label. a post's invite follows its topic and opens the post
-			const inviteVerb = topicPostId ? "Read" : "Join"
-			await openSheet(`${inviteVerb} ${sharedName} on CarlNotes`, toInviteUrl(inviteResult.token), INVITE_LABEL)
+			const createdInviteUrl = await inviteUrlPromise
+			if (createdInviteUrl) {
+				const inviteVerb = topicPostId ? "Read" : "Join"
+				await openSheet(`${inviteVerb} ${sharedName} on CarlNotes`, createdInviteUrl, INVITE_LABEL)
+			}
 		},
+	}
+}
+
+// creates an invite and returns its url, or shows a toast with the reason and returns null
+async function createInviteUrl({
+	topicId,
+	topicPostId,
+}: Pick<UseShareTopicActionsOptions, "topicId" | "topicPostId">): Promise<string | null> {
+	try {
+		// create the invite, unless the user reached the day's invite limit
+		const createInviteResult = await sendCreateTopicInvite(topicId, "share-sheet", topicPostId)
+		if (createInviteResult === "limited") {
+			toast.error("Daily invite limit reached. It resets tomorrow.")
+			return null
+		}
+		return toInviteUrl(createInviteResult.token)
+	} catch (error) {
+		// report a request that failed
+		console.error("invite create failed", error)
+		toast.error("That invite didn't get made. Try again.")
+		return null
 	}
 }

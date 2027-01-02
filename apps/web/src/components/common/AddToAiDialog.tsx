@@ -3,6 +3,7 @@ import { Check, Code2, Copy, Link } from "lucide-react"
 import type { ComponentType } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
 import { SHARE_OPTION_CLASS, SHARE_OPTION_ICON_CLASS } from "@/components/share/ShareOptions"
+import { copyToClipboard } from "@/lib/clipboard"
 import {
 	type AiProvider,
 	type McpServer,
@@ -11,7 +12,6 @@ import {
 	toInstallDeeplink,
 } from "@/lib/installDeeplinks"
 import { MENU_DIVIDER_CLASS } from "@/lib/styleClasses"
-import { copyToClipboard } from "@/lib/utils"
 import { AnchorLink } from "./AnchorLink"
 import { BrandIcon } from "./BrandIcon"
 
