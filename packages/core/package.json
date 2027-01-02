@@ -14,7 +14,7 @@
 		"@carlnotes/nightshift": "workspace:*",
 		"@tanstack/react-query": "^5.105.3",
 		"highlight.js": "^11.12.0",
-		"htmlparser2": "10.1.0",
+		"htmlparser2": "12.0.0",
 		"markdown-to-jsx": "9.10.4"
 	},
 	"peerDependencies": {
