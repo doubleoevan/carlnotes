@@ -267,6 +267,28 @@ test("a snapshot of picked module paths holds those modules' files alone", async
 	expect([...files.keys()].toSorted()).toEqual(["packages/orders/package.json", "packages/orders/src/orders.ts"])
 })
 
+test("a fresh snapshot and a stored snapshot give the Skills an empty text for a lockfile that is too large", async () => {
+	// the picked module's lockfile is over the size limit, and the root's lockfile is not
+	reader = await commitFixtureFiles({ "packages/orders/package-lock.json": "{}".padEnd(250_000) })
+	const snapshotOptions = { ...(await toSnapshotOptions(["packages/orders"])), inspectionKind: "security" as const }
+
+	// read twice. the first read stores the snapshot, and the second read takes the snapshot from storage
+	const snapshotReads = []
+	for (let readCount = 0; readCount < 2; readCount++) {
+		const skillFiles = new Map<string, string>()
+		snapshotReads.push([await readInspectionSnapshot({ ...snapshotOptions, skillFiles }), skillFiles] as const)
+	}
+
+	// expect both reads to leave the lockfile out of the inspected files and to give the Skills an empty text
+	for (const [snapshotFiles, skillFiles] of snapshotReads) {
+		expect(snapshotFiles.has("packages/orders/src/orders.ts")).toBe(true)
+		expect(snapshotFiles.has("packages/orders/package-lock.json")).toBe(false)
+		expect(skillFiles.get("packages/orders/package-lock.json")).toBe("")
+		expect(skillFiles.get("bun.lock")).toBe("{}\n")
+	}
+	expect(storedObjects.size).toBe(1)
+})
+
 test("Tech Stack includes test-only manifests and excludes test calls after a Performance snapshot", async () => {
 	// Read the same public repository under both sets of file rules.
 	const snapshotOptions = await toSnapshotOptions(null)

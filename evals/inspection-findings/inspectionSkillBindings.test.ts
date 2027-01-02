@@ -8,6 +8,11 @@ import {
 	withSkillFiles,
 } from "@carlnotes/pipeline/inspections/inspectionSkillMetadata"
 import { entryApplies, groupSkillPairs, planSkillPairs } from "@carlnotes/pipeline/inspections/inspectionSkillPlan"
+import {
+	AWS_FOLDER,
+	CLOUDFLARE_FOLDER,
+	toServerDeploymentFiles,
+} from "@carlnotes/pipeline/inspections/nestedWorkspaceTestFixtures"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { fixtureEntries, hummingbirdFixture, skillFixtureFiles } from "./skillFixtures"
 
@@ -104,7 +109,7 @@ test("keep a user-controlled archive path from supplying a different lock", () =
 test("keep an alias in its workspace and leave similar imports and sibling workspaces alone", async () => {
 	const files = new Map([
 		["package.json", "{}"],
-		["a/package.json", "{}"],
+		["a/package.json", JSON.stringify({ dependencies: { local: "npm:zod@4.6.7" } })],
 		["a/use.ts", 'import {z} from "local/zod"'],
 		["a/other.ts", 'import {z} from "locally"'],
 		["b/package.json", "{}"],
@@ -124,6 +129,33 @@ test("keep an alias in its workspace and leave similar imports and sibling works
 		load: async () => fixtureEntries("zod"),
 	})
 	expect([...(inputs.bindings[0]?.paths ?? [])]).toEqual(["a/use.ts"])
+})
+
+test("bind a nested file to the package that the workspace above it declares", async () => {
+	// Use a server whose AWS file imports only a type. The infrastructure folder is a separate npm project.
+	const serverDeploymentFiles = toServerDeploymentFiles()
+	const skillInputs = await inspectionSkillInputs({
+		files: serverDeploymentFiles,
+		kind: "upgrades",
+		load: async () => fixtureEntries("hono"),
+	})
+	expect(skillInputs.bindings).toMatchObject([{ key: "hono", version: "5.0.5", workspace: "server" }])
+	const expectedFilePaths = ["server/app.ts", `${AWS_FOLDER}/index.ts`, `${CLOUDFLARE_FOLDER}/index.ts`]
+	expect([...(skillInputs.bindings[0]?.paths ?? [])].sort()).toEqual(expectedFilePaths)
+	// Plan a review of each of the three files with the advice for the installed release.
+	const skillPairs = planSkillPairs({
+		inputs: skillInputs,
+		files: serverDeploymentFiles,
+		scope: "test",
+		kind: "upgrades",
+	})
+	const reviewedFilePaths = new Set(
+		skillPairs.map((skillPair) => skillPair.path).filter((filePath) => filePath.endsWith(".ts")),
+	)
+	expect([...reviewedFilePaths].sort()).toEqual(expectedFilePaths)
+	expect(new Set(skillPairs.map((skillPair) => skillPair.reference.installedPackageVersion))).toEqual(
+		new Set(["5.0.5"]),
+	)
 })
 
 test("settle only checked missing names, including a subpath under a local alias", () => {

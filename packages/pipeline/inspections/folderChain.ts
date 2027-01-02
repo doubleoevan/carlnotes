@@ -21,15 +21,20 @@ export function listFolderChain(folder: string): string[] {
 }
 
 /**
- * Returns the given folders and every folder above one of them.
+ * Returns the given folders and every folder above one of the folders. The walk up from a folder ends at a last folder.
  */
-export function listFoldersAbove(folderPaths: Iterable<string>): Set<string> {
+export function listFoldersAbove(folderPaths: Iterable<string>, isLastFolder?: PathCheck): Set<string> {
 	const foldersAbove = new Set<string>()
 	for (const startFolder of folderPaths) {
-		// stop at a folder that is listed already, because the ones above it are listed too
+		// stop at a listed folder, because the walk up from this folder is done
 		let outerFolder = startFolder
 		while (!foldersAbove.has(outerFolder)) {
 			foldersAbove.add(outerFolder)
+
+			// go one folder up, unless this folder is a last folder
+			if (isLastFolder?.(outerFolder)) {
+				break
+			}
 			outerFolder = posix.dirname(outerFolder)
 		}
 	}

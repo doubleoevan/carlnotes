@@ -13,6 +13,7 @@ import { sharedExclusion, toFileSizeLimitBytes } from "./inspectionFileRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { oversizedPackageManifests } from "./measureRepository"
+import { isNpmPackageFile } from "./npmManifests"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageLockfileNames } from "./packageLockfiles"
 import {
@@ -67,9 +68,9 @@ export async function pinnedPackageChangeRead({
 	const { paths, packageMetadataGaps } = selectPackageMetadata(treeEntries, snapshotFiles, unselectedManifestPaths)
 	const metadata = await readPackageMetadata(reader, repository, commitSha, paths, packageMetadataGaps)
 	// Preserve unread package boundaries for the dependency parser without downloading the oversized file.
-	for (const path of listOversizedManifestsAbove(pathsInSnapshot, treeEntries)) {
-		metadata.set(path, "")
-		packageMetadataGaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the file size limit." })
+	for (const filePath of listOversizedManifestsAbove(pathsInSnapshot, treeEntries)) {
+		metadata.set(filePath, "")
+		packageMetadataGaps.push({ filePath, packageCoverageReason: "The manifest exceeds the file size limit." })
 	}
 
 	// note each build wrapper and each package file of Paket or Unity by its path alone. a Fix Prompt names the wrapper's
@@ -87,7 +88,7 @@ export async function pinnedPackageChangeRead({
 				JSON.stringify([
 					model,
 					journalScope,
-					pinned.ownerId,
+					pinned.billedUserId,
 					topicId,
 					repository.githubRepositoryId,
 					repository.visibility,
@@ -104,7 +105,7 @@ export async function pinnedPackageChangeRead({
 	}
 	return {
 		repositoryUrl: `${toGitHubRepositoryUrl(repository)}/blob/${commitSha}`,
-		performanceSites: () => performanceSites(topicId, pinned.ownerId, commitSha),
+		performanceSites: () => performanceSites(topicId, pinned.billedUserId, commitSha),
 		rankScope: rankHash?.digest("hex"),
 		asOf: pinned.startedAt,
 		metadata,
@@ -177,30 +178,30 @@ export async function readPackageMetadata(
 ): Promise<Map<string, string>> {
 	// handle each optional file separately so later workspaces can still be read
 	const metadata = new Map<string, string>()
-	for (const path of paths) {
+	for (const filePath of paths) {
 		try {
 			// a file GitHub does not return is a gap
-			const files = await reader.readFiles(repository, commitSha, [path])
-			const text = files.get(path)
+			const files = await reader.readFiles(repository, commitSha, [filePath])
+			const text = files.get(filePath)
 			if (text === undefined) {
 				packageMetadataGaps.push({
-					filePath: path,
+					filePath,
 					packageCoverageReason: "GitHub didn’t return this file at the inspected commit.",
 				})
 			} else {
-				metadata.set(path, text)
+				metadata.set(filePath, text)
 			}
 		} catch (error) {
 			// a failure the read can go on past is a gap, and any other stops it
-			packageMetadataGaps.push({ filePath: path, packageCoverageReason: packageMetadataFailureReason(error) })
+			packageMetadataGaps.push({ filePath, packageCoverageReason: packageMetadataFailureReason(error) })
 		}
 	}
 
-	// add an unread lock of Composer or Bundler as an empty text, so its project takes no version from a lock in a folder
-	// above
+	// add an empty text for an unread package.json or an unread lock of npm, Composer or Bundler, so the file's project
+	// takes no version from a folder above
 	const unreadPaths = packageMetadataGaps.flatMap(({ filePath }) => filePath ?? [])
 	for (const unreadPath of unreadPaths.filter(
-		(filePath) => posix.basename(filePath) === "composer.lock" || isGemLock(filePath),
+		(filePath) => isNpmPackageFile(filePath) || posix.basename(filePath) === "composer.lock" || isGemLock(filePath),
 	)) {
 		metadata.set(unreadPath, "")
 	}
@@ -268,16 +269,16 @@ function selectRootMetadata(
 		entries.reduce((total, entry) => total + (snapshot.has(entry.path) ? entry.size : 0), 0)
 	// Count every inherited manifest once, including after snapshot truncation.
 	for (const entry of entries) {
-		const { path, size } = entry
-		if (!wanted.delete(path) || snapshot.has(path) || sharedExclusion(entry)) {
+		const { path: filePath, size } = entry
+		if (!wanted.delete(filePath) || snapshot.has(filePath) || sharedExclusion(entry)) {
 			continue
 		}
 		// Reject metadata that would exceed the remaining budget.
-		if (size > remaining || size > toFileSizeLimitBytes(path)) {
-			gaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the available inspection size." })
+		if (size > remaining || size > toFileSizeLimitBytes(filePath)) {
+			gaps.push({ filePath, packageCoverageReason: "The manifest exceeds the available inspection size." })
 			continue
 		}
-		paths.push(path)
+		paths.push(filePath)
 		remaining -= size
 	}
 	// Retain preselected manifests when the caller supplied only the supplemental tree.
@@ -325,21 +326,21 @@ export function selectPackageMetadata(
 
 	// a metadata file beside a picked workspace's manifest, within the limits
 	for (const entry of entries) {
-		const { path, size } = entry
-		if (snapshotFiles.has(path) || inheritedPaths.has(path) || sharedExclusion(entry)) {
+		const { path: filePath, size } = entry
+		if (snapshotFiles.has(filePath) || inheritedPaths.has(filePath) || sharedExclusion(entry)) {
 			continue
 		}
-		const directory = posix.dirname(path)
-		const isPythonLock = pythonLockfileNames.includes(posix.basename(path)) && projects.has(directory)
-		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
+		const directory = posix.dirname(filePath)
+		const isPythonLock = pythonLockfileNames.includes(posix.basename(filePath)) && projects.has(directory)
+		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(filePath)))
 
 		// a Gradle lock, properties file or version catalog belongs to the build script of its folder
-		const isGradleMetadata = gradleFolders.has(gradleMetadataFolder(path))
+		const isGradleMetadata = gradleFolders.has(gradleMetadataFolder(filePath))
 
 		// skip a file outside the picked workspaces
-		const isSwiftLock = matchesSwiftLock(path, swiftWorkspaces)
+		const isSwiftLock = matchesSwiftLock(filePath, swiftWorkspaces)
 		const isListedMetadata =
-			isSwiftLock || isPythonLock || isGradleMetadata || dotnetLockPaths.has(path) || isGemMetadata(path)
+			isSwiftLock || isPythonLock || isGradleMetadata || dotnetLockPaths.has(filePath) || isGemMetadata(filePath)
 		if (!isListedMetadata && !hasLocalManifest(manifestPaths, directory, manifestName)) {
 			continue
 		}
@@ -347,7 +348,7 @@ export function selectPackageMetadata(
 		// GitHub returns each file in a separate request.
 		if (size >= 2_000_000 || size > remaining) {
 			packageMetadataGaps.push({
-				filePath: path,
+				filePath,
 				packageCoverageReason:
 					size >= 2_000_000
 						? "The file exceeds the metadata size limit."
@@ -355,7 +356,7 @@ export function selectPackageMetadata(
 			})
 			continue
 		}
-		paths.push(path)
+		paths.push(filePath)
 		remaining -= size
 	}
 	return { paths, packageMetadataGaps }

@@ -156,23 +156,27 @@ test("a JavaScript view can use JSX and a dependency call in one expression", ()
 })
 
 test("a child import or a re-export prevents an unverified built-in fetch replacement", () => {
-	for (const text of [
-		'import request = require("node-fetch"); request(url, {agent})',
-		'import request from "node-fetch"; request(',
-		'export * from "node-fetch"',
-		'export {default as request} from "node-fetch"',
-		'const get = require("node-fetch"); get(url, {agent})',
-	]) {
-		// Keep the root call separate from the unknown child usage.
+	for (const [childScript, callCount, isCoverageIncomplete] of [
+		['import request = require("node-fetch"); request(url, {agent})', 1, true],
+		['import request from "node-fetch"; request(', 1, true],
+		['export * from "node-fetch"', 1, true],
+		['export {default as request} from "node-fetch"', 1, true],
+		['const get = require("node-fetch"); get(url, {agent})', 2, false],
+	] as const) {
+		// the child's package.json declares no package, so the child's calls belong to the root's package
 		const project = new Map([
 			["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "2.7.0" } })],
 			["read.ts", 'import get from "node-fetch"\nget(url)'],
 			["child/package.json", "{}"],
-			["child/api.ts", text],
+			["child/api.ts", childScript],
 		])
-		const root = readTestDependencies(project).dependencies[0]
-		expect(root?.packageCallSites).toHaveLength(1)
-		expect(root?.isPackageCallCoverageIncomplete).toBe(true)
+		const [fetchDependency] = readTestDependencies(project).dependencies
+		expect(fetchDependency?.packageCallSites).toHaveLength(callCount)
+		expect(fetchDependency?.isPackageCallCoverageIncomplete ?? false).toBe(isCoverageIncomplete)
+		// expect no replacement, because a call passes an option of the library or a use is unknown
+		if (fetchDependency) {
+			expect(packageChangeCandidates(fetchDependency, source)).toEqual([])
+		}
 	}
 })
 

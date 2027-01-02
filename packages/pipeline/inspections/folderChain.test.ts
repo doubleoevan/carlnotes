@@ -8,6 +8,18 @@ test("lists each folder and every folder above it once", () => {
 	expect(listFoldersAbove([])).toEqual(new Set())
 })
 
+test("a last folder ends the walk, and each folder is checked once", () => {
+	const checkedFolders: string[] = []
+	const foldersAbove = listFoldersAbove(["server/app/a", "server/app/b", "web"], (folderPath) => {
+		checkedFolders.push(folderPath)
+		return folderPath === "server"
+	})
+
+	// expect no folder above the last folder, and one check of each folder
+	expect([...foldersAbove]).toEqual(["server/app/a", "server/app", "server", "server/app/b", "web", "."])
+	expect(checkedFolders).toEqual([...foldersAbove])
+})
+
 test("lists the folders above 40,000 deep folders with little work", () => {
 	const deepFolder = Array.from({ length: 97 }, (_, folderDepth) => `${folderDepth}`.padStart(40, "a")).join("/")
 	const deepFolders = Array.from({ length: 40_000 }, (_, folderIndex) => `${deepFolder}/${folderIndex}`)

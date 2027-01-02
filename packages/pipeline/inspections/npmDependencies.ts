@@ -1,56 +1,42 @@
 // Resolve JavaScript workspace declarations against their own runtime, lockfile and peers.
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import { z } from "zod"
+import { listFolderChain } from "./folderChain"
+import { hasNpmLockfile, type NpmManifest, parseNpmManifest, toDeclaredVersionRanges } from "./npmManifests"
 import type { PackageDependency } from "./packageDependencies"
 import { packageLockfileNames, parseExactVersion, readPackageLockfiles } from "./packageLockfiles"
 import { packageReplacementReviews } from "./packageReplacementReviews"
 
-const manifest = z.object({
-	name: z.string().optional(),
-	carlnotes: z.unknown().optional(),
-	dependencies: z.record(z.string(), z.string()).optional(),
-	devDependencies: z.record(z.string(), z.string()).optional(),
-	peerDependencies: z.record(z.string(), z.string()).optional(),
-	optionalDependencies: z.record(z.string(), z.string()).optional(),
-	scripts: z.record(z.string(), z.string()).optional(),
-	engines: z.record(z.string(), z.string()).optional(),
-	packageManager: z.string().optional(),
-})
-type Manifest = z.infer<typeof manifest>
-
-function parseManifestJson(text?: string): unknown {
-	try {
-		return JSON.parse(text ?? "{}") ?? null
-	} catch {
-		return null
-	}
+// where a workspace can say which Node or Bun version it runs on: the folders of its version files, the closest first,
+// and the manifests with an engines range
+type WorkspaceRuntimeOptions = {
+	files: Map<string, string>
+	versionFileFolders: string[]
+	runtimeManifests: NpmManifest[]
 }
 
-function getMinimumNodeVersion(
-	files: Map<string, string>,
-	workspace: string,
-	workspaceManifest: Manifest,
-	rootManifest: Manifest,
-): string | null {
+function getMinimumNodeVersion({
+	files,
+	versionFileFolders,
+	runtimeManifests,
+}: WorkspaceRuntimeOptions): string | null {
 	// check the runtime separately from the compiler target
 	if (
-		files.has(".bun-version") ||
-		files.has(posix.join(workspace, ".bun-version")) ||
-		workspaceManifest.engines?.bun ||
-		rootManifest.engines?.bun
+		readClosestVersionFile({ files, versionFileFolders, versionFileName: ".bun-version" }) !== undefined ||
+		runtimeManifests.some(({ engines }) => engines?.bun)
 	) {
 		return null
 	}
 
 	// accept only a numeric Node version selector
-	const nodeSelector = (files.get(posix.join(workspace, ".nvmrc")) ?? files.get(".nvmrc"))?.trim().replace(/^v/, "")
+	const nodeSelector = readClosestVersionFile({ files, versionFileFolders, versionFileName: ".nvmrc" })?.replace(
+		/^v/,
+		"",
+	)
 	if (nodeSelector !== undefined && !/^\d+(?:\.\d+){0,2}$/.test(nodeSelector)) {
 		return null
 	}
-	const engineRanges = [rootManifest.engines?.node, workspaceManifest.engines?.node].filter(
-		(nodeRange): nodeRange is string => !!nodeRange,
-	)
+	const engineRanges = runtimeManifests.flatMap(({ engines }) => engines?.node || [])
 	// A union's first branch may have a higher minimum than another supported branch.
 	if (!nodeSelector && engineRanges.some((range) => range.includes("||"))) {
 		return null
@@ -81,31 +67,31 @@ export function readNpmDependencies(
 	packageCoverageGaps: PackageCoverageGap[],
 ): Map<string, PackageDependency> {
 	// index only selected manifests
-	const manifests = new Map<string, Manifest>()
+	const manifests = new Map<string, NpmManifest>()
 
 	// collect package manifests across workspaces
-	for (const [path, text] of files) {
-		if (posix.basename(path) !== "package.json") {
+	for (const [filePath, text] of files) {
+		if (posix.basename(filePath) !== "package.json") {
 			continue
 		}
 
 		// record unreadable manifests as coverage gaps
-		const parsed = manifest.safeParse(parseManifestJson(text))
-		if (parsed.success) {
-			manifests.set(posix.dirname(path), parsed.data)
+		const npmManifest = parseNpmManifest(text)
+		if (npmManifest) {
+			manifests.set(posix.dirname(filePath), npmManifest)
 		} else {
-			packageCoverageGaps.push({ filePath: path, packageCoverageReason: MANIFEST_PARSE_FAILURE_REASON })
+			packageCoverageGaps.push({ filePath, packageCoverageReason: MANIFEST_PARSE_FAILURE_REASON })
 		}
 	}
 
-	// prepare the shared dependency index and root lockfiles
+	// prepare the shared dependency index and a cache of each folder's lockfiles
 	const rootManifest = manifests.get(".") ?? {}
 	const dependencies = new Map<string, PackageDependency>()
-	const rootLocks = readPackageLockfiles(files)
+	const lockfilesByFolder = new Map<string, FolderLockfiles>()
 
 	// resolve each workspace against its applicable lockfiles
 	for (const [workspace, workspaceManifest] of manifests) {
-		const locks = resolveWorkspaceLocks(files, workspace, workspaceManifest, rootManifest, rootLocks)
+		const locks = resolveWorkspaceLocks({ files, workspace, manifests, lockfilesByFolder })
 		resolveWorkspace(files, workspace, workspaceManifest, rootManifest, dependencies, locks, packageCoverageGaps)
 	}
 	return dependencies
@@ -125,80 +111,95 @@ function registryDeclaration(name: string, range: string): "tag" | "range" | und
 	return /^([~^>=<*]|\d)/.test(range) ? "range" : undefined
 }
 
-function workspaceLocks(files: Map<string, string>, workspace: string): Map<string, string> | undefined {
-	if (workspace === ".") {
-		return
-	}
+// the texts of a folder's lockfiles by name, and the resolver of the versions that the lockfiles install
+type FolderLockfiles = { lockfileTexts: Map<string, string>; locks: ReturnType<typeof readPackageLockfiles> }
 
-	// collect lockfiles stored inside the workspace
-	const locks = new Map<string, string>()
+function readFolderLockfiles(files: Map<string, string>, folderPath: string): FolderLockfiles {
+	// collect the folder's lockfiles by name
+	const lockfileTexts = new Map<string, string>()
 	for (const name of packageLockfileNames) {
-		const lock = files.get(posix.join(workspace, name))
-		if (lock !== undefined) {
-			locks.set(name, lock)
+		const lockfileText = files.get(posix.join(folderPath, name))
+		if (lockfileText !== undefined) {
+			lockfileTexts.set(name, lockfileText)
 		}
 	}
 
-	// fall back to the root lockfiles for an empty workspace
-	return locks.size ? locks : undefined
+	// resolve installed versions from these lockfiles alone
+	return { lockfileTexts, locks: readPackageLockfiles(lockfileTexts) }
 }
 
 type WorkspaceLocks = {
 	packageManager: string
-	locks: ReturnType<typeof readPackageLockfiles>
+	locks: FolderLockfiles["locks"]
+	// the folder of the lockfiles, its package.json and the workspace's path relative to the folder
+	lockfileFolder: string
+	lockfileFolderManifest: NpmManifest
 	lockWorkspace: string
 }
 
-// A workspace with its own lock resolves entries relative to its own manifest.
-function resolveWorkspaceLocks(
-	files: Map<string, string>,
-	workspace: string,
-	manifest: Manifest,
-	root: Manifest,
-	rootLocks: WorkspaceLocks["locks"],
-): WorkspaceLocks {
-	const local = workspaceLocks(files, workspace)
-	if (local) {
-		return {
-			packageManager: managerName(local, manifest.packageManager),
-			locks: readPackageLockfiles(local),
-			lockWorkspace: ".",
-		}
-	}
-	return {
-		packageManager: managerName(files, manifest.packageManager ?? root.packageManager),
-		locks: rootLocks,
-		lockWorkspace: workspace,
-	}
+type ResolveWorkspaceLocksOptions = {
+	files: Map<string, string>
+	workspace: string
+	manifests: ReadonlyMap<string, NpmManifest>
+	lockfilesByFolder: Map<string, FolderLockfiles>
 }
 
-function declarationsFor(manifest: Manifest): Record<string, string> {
-	return {
-		...manifest.peerDependencies,
-		...manifest.devDependencies,
-		...manifest.dependencies,
-		...manifest.optionalDependencies,
-	}
-}
-
-// A runtime pin must satisfy both the repository and the selected workspace.
-function bunVersion(
-	files: Map<string, string>,
-	workspace: string,
-	manifest: Manifest,
-	root: Manifest,
-): string | undefined {
-	const pin = parseExactVersion(
-		files.get(posix.join(workspace, ".bun-version"))?.trim() ?? files.get(".bun-version")?.trim(),
+// Take the nearest lockfiles in or above a workspace. The paths in a lockfile start at the lockfile's folder.
+function resolveWorkspaceLocks({
+	files,
+	workspace,
+	manifests,
+	lockfilesByFolder,
+}: ResolveWorkspaceLocksOptions): WorkspaceLocks {
+	const lockfileFolder = listFolderChain(workspace).find((folderPath) => hasNpmLockfile(files, folderPath)) ?? "."
+	const { lockfileTexts, locks } = lockfilesByFolder.getOrInsertComputed(lockfileFolder, () =>
+		readFolderLockfiles(files, lockfileFolder),
 	)
-	const ranges = [root.engines?.bun, manifest.engines?.bun]
-	return pin && ranges.every((range) => !range || Bun.semver.satisfies(pin, range)) ? pin : undefined
+
+	// prefer the package manager that the workspace declares over the lockfile folder's package manager
+	const lockfileFolderManifest = manifests.get(lockfileFolder) ?? {}
+	const declaredPackageManager = manifests.get(workspace)?.packageManager ?? lockfileFolderManifest.packageManager
+	return {
+		packageManager: managerName(lockfileTexts, declaredPackageManager),
+		locks,
+		lockfileFolder,
+		lockfileFolderManifest,
+		lockWorkspace: posix.relative(lockfileFolder, workspace) || ".",
+	}
+}
+
+// A runtime pin must satisfy the repository, the folder of the lockfile and the selected workspace.
+function bunVersion({ files, versionFileFolders, runtimeManifests }: WorkspaceRuntimeOptions): string | undefined {
+	const pinnedBunVersion = parseExactVersion(
+		readClosestVersionFile({ files, versionFileFolders, versionFileName: ".bun-version" }),
+	)
+	const bunVersionRanges = runtimeManifests.flatMap(({ engines }) => engines?.bun || [])
+	return pinnedBunVersion &&
+		bunVersionRanges.every((bunVersionRange) => Bun.semver.satisfies(pinnedBunVersion, bunVersionRange))
+		? pinnedBunVersion
+		: undefined
+}
+
+type ReadClosestVersionFileOptions = Pick<WorkspaceRuntimeOptions, "files" | "versionFileFolders"> & {
+	versionFileName: ".nvmrc" | ".bun-version"
+}
+
+// Read the version file of the first folder that has one.
+function readClosestVersionFile({
+	files,
+	versionFileFolders,
+	versionFileName,
+}: ReadClosestVersionFileOptions): string | undefined {
+	const versionFilePath = versionFileFolders
+		.map((folder) => posix.join(folder, versionFileName))
+		.find((path) => files.has(path))
+	return versionFilePath && files.get(versionFilePath)?.trim()
 }
 
 function checkWorkspaceMetadata(
 	workspace: string,
 	packageManager: string,
-	lockWorkspace: string,
+	lockfileFolder: string,
 	unreadableLockfileNames: string[],
 	packageCoverageGaps: PackageCoverageGap[],
 ): boolean {
@@ -211,7 +212,7 @@ function checkWorkspaceMetadata(
 	// report an inherited lock only once, under its own path
 	for (const name of unreadableLockfileNames) {
 		packageCoverageGaps.push({
-			filePath: lockWorkspace === "." ? posix.join(workspace, name) : name,
+			filePath: posix.join(lockfileFolder, name),
 			packageCoverageReason: "Couldn’t parse the lockfile.",
 		})
 	}
@@ -222,13 +223,21 @@ function checkWorkspaceMetadata(
 function resolveWorkspace(
 	files: Map<string, string>,
 	workspace: string,
-	workspaceManifest: Manifest,
-	rootManifest: Manifest,
+	workspaceManifest: NpmManifest,
+	rootManifest: NpmManifest,
 	dependencies: Map<string, PackageDependency>,
-	{ packageManager, locks: { resolve: lockVersion, unreadableLockfileNames }, lockWorkspace }: WorkspaceLocks,
+	{
+		packageManager,
+		locks: { resolve: lockVersion, unreadableLockfileNames },
+		lockfileFolder,
+		lockfileFolderManifest,
+		lockWorkspace,
+	}: WorkspaceLocks,
 	packageCoverageGaps: PackageCoverageGap[],
 ): void {
-	if (!checkWorkspaceMetadata(workspace, packageManager, lockWorkspace, unreadableLockfileNames, packageCoverageGaps)) {
+	if (
+		!checkWorkspaceMetadata(workspace, packageManager, lockfileFolder, unreadableLockfileNames, packageCoverageGaps)
+	) {
 		return
 	}
 
@@ -237,24 +246,29 @@ function resolveWorkspace(
 	const workspaceCheckCommands = ["test", "typecheck", "build"]
 		.filter((key) => workspaceManifest.scripts?.[key])
 		.map((key) => `${packageManager} run ${key}`)
-	const declarations = declarationsFor(workspaceManifest)
+	const declaredVersionRanges = toDeclaredVersionRanges(workspaceManifest)
 	// Resolve the declared runtime once for every package in the workspace.
-	const node = getMinimumNodeVersion(files, workspace, workspaceManifest, rootManifest)
-	const bun = bunVersion(files, workspace, workspaceManifest, rootManifest)
+	const workspaceRuntime: WorkspaceRuntimeOptions = {
+		files,
+		versionFileFolders: [workspace, lockfileFolder, "."],
+		runtimeManifests: [rootManifest, lockfileFolderManifest, workspaceManifest],
+	}
+	const node = getMinimumNodeVersion(workspaceRuntime)
+	const bun = bunVersion(workspaceRuntime)
 	const isRuntimeUnknown = !(node ?? bun)
 
 	const reviews = packageReplacementReviews(workspaceManifest.carlnotes)
 	const peers: Record<string, string> = {}
-	const unresolvedPeers = new Set(Object.keys(declarations))
+	const unresolvedPeers = new Set(Object.keys(declaredVersionRanges))
 	// Read a hoisted peer only when the importer has no direct pin.
 	const readInstalledPeer = createPeerVersionReader(
 		packageManager,
 		lockWorkspace,
-		rootManifest,
+		lockfileFolderManifest,
 		workspaceManifest,
 		lockVersion,
 	)
-	for (const [packageName, declared] of Object.entries(declarations)) {
+	for (const [packageName, declared] of Object.entries(declaredVersionRanges)) {
 		const { versionRange, registryPackageName, lockfileSpec } = parsePackageSpec(packageManager, declared)
 		const declaration = registryDeclaration(packageName, versionRange)
 		if (!declaration) {
@@ -325,25 +339,26 @@ function parsePackageSpec(
 function createPeerVersionReader(
 	packageManager: string,
 	lockWorkspace: string,
-	rootManifest: Manifest,
-	workspaceManifest: Manifest,
+	lockfileFolderManifest: NpmManifest,
+	workspaceManifest: NpmManifest,
 	lockVersion: WorkspaceLocks["locks"]["resolve"],
 ): NonNullable<PackageDependency["readInstalledPeer"]> {
-	const rootDependencies = lockWorkspace !== "." ? declarationsFor(rootManifest) : undefined
+	const lockfileFolderDependencies = lockWorkspace !== "." ? toDeclaredVersionRanges(lockfileFolderManifest) : undefined
 	// An undeclared peer may still resolve from an enclosing workspace. A local link has no verifiable version.
 	return (peerName) => {
-		const rootVersionRange = packageManager === "yarn" ? rootDependencies?.[peerName] : undefined
+		const lockfileFolderVersionRange = packageManager === "yarn" ? lockfileFolderDependencies?.[peerName] : undefined
 		const peerResolution = lockVersion(
 			packageManager,
 			lockWorkspace,
 			peerName,
-			rootVersionRange ?? "",
+			lockfileFolderVersionRange ?? "",
 			workspaceManifest.name,
 		)
 
 		// check whether the project declares the peer
 		const hasDeclaredPeer =
-			rootVersionRange !== undefined || (packageManager === "pnpm" && rootDependencies?.[peerName] !== undefined)
+			lockfileFolderVersionRange !== undefined ||
+			(packageManager === "pnpm" && lockfileFolderDependencies?.[peerName] !== undefined)
 
 		// exclude local and unresolved declared peers
 		if (peerResolution.local || (hasDeclaredPeer && !peerResolution.installedPackageVersion)) {

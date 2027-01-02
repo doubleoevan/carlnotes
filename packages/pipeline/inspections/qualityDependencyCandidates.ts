@@ -7,6 +7,7 @@ import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import { createNpmPackageFinder } from "./npmManifests"
 import { readDependencies } from "./packageDependencies"
 import {
 	findPythonManifestPaths,
@@ -37,7 +38,7 @@ export function addDependencyCandidates(
 	const collectMemory = createMemoryCollection()
 	const { dependencies } = readDependencies(packageFiles, sourceRead)
 	collectMemory()
-	const importsByWorkspace = importedPackages(packageFiles, sourceRead.map, dependencies)
+	const importedPackageNamesByWorkspace = importedPackages(packageFiles, sourceRead.map, dependencies)
 	collectMemory()
 
 	// compare each package.json's declarations against the imports of its workspace in the snapshot's order
@@ -47,7 +48,7 @@ export function addDependencyCandidates(
 	for (const filePath of packageFiles.keys()) {
 		const packageManifest = manifestsByPath.get(filePath)
 		if (packageManifest?.manifestKind === "packageJson") {
-			const importedPackageNames = importsByWorkspace.get(posix.dirname(filePath)) ?? new Set()
+			const importedPackageNames = importedPackageNamesByWorkspace.get(posix.dirname(filePath)) ?? new Set()
 			addPackageJsonCandidates(
 				qualityInspectionFindingCandidates,
 				packageManifest,
@@ -314,7 +315,37 @@ function importedPackages(
 	repositoryMap: InspectionRepositoryMap,
 	dependencies: ReturnType<typeof readDependencies>["dependencies"],
 ): Map<string, Set<string>> {
-	// credit a static import only to the package containing its source file
+	// credit each package to the workspace that declares the package, which can be above the importing workspace
+	const importedPackageNamesByWorkspace = new Map<string, Set<string>>()
+	const { findDeclaringWorkspace } = createNpmPackageFinder(packageFiles)
+	for (const [workspacePath, importSpecifiers] of collectImportSpecifiers(packageFiles, repositoryMap)) {
+		// name the package of each specifier once. thousands of files repeat the same few specifiers
+		for (const packageName of [...importSpecifiers].flatMap(toImportedPackageNames)) {
+			const declaringWorkspace = findDeclaringWorkspace({ workspace: workspacePath, packageName })
+			if (declaringWorkspace) {
+				importedPackageNamesByWorkspace.getOrInsertComputed(declaringWorkspace, () => new Set()).add(packageName)
+			}
+		}
+	}
+
+	// add confirmed package call sites
+	for (const dependency of dependencies) {
+		if (dependency.packageCallSites.length) {
+			const importedPackageNames = importedPackageNamesByWorkspace.getOrInsertComputed(
+				dependency.workspace,
+				() => new Set(),
+			)
+			importedPackageNames.add(dependency.declaredPackageName ?? dependency.packageName)
+		}
+	}
+	return importedPackageNamesByWorkspace
+}
+
+// returns the import specifiers of each workspace's files, by workspace path
+function collectImportSpecifiers(
+	packageFiles: Map<string, string>,
+	repositoryMap: InspectionRepositoryMap,
+): Map<string, Set<string>> {
 	const specifiersByWorkspace = new Map<string, Set<string>>()
 	for (const mapFile of repositoryMap.files.filter(({ path }) => !isGoPath(path))) {
 		// skip a file that imports no package. the search for its workspace tries every folder above the file
@@ -330,20 +361,7 @@ function importedPackages(
 			importSpecifiers.add(importSpecifier)
 		}
 	}
-
-	// name the package of each specifier once. thousands of files repeat the same few specifiers
-	const importsByWorkspace = new Map<string, Set<string>>()
-	for (const [workspacePath, importSpecifiers] of specifiersByWorkspace) {
-		importsByWorkspace.set(workspacePath, new Set([...importSpecifiers].flatMap(toImportedPackageNames)))
-	}
-	// add confirmed package call sites
-	for (const dependency of dependencies) {
-		if (dependency.packageCallSites.length) {
-			const importedPackageNames = importsByWorkspace.getOrInsertComputed(dependency.workspace, () => new Set())
-			importedPackageNames.add(dependency.declaredPackageName ?? dependency.packageName)
-		}
-	}
-	return importsByWorkspace
+	return specifiersByWorkspace
 }
 
 // the package that an import uses and the types of the runtime's own modules

@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import type { InspectionModel } from "@carlnotes/contracts/enums"
 import * as proxy from "@carlnotes/models/litellmProxy"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
 import { UNKNOWN_CLASSES_REASON } from "@carlnotes/pipeline/inspections/phpDependencies"
@@ -6,14 +7,18 @@ import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspecti
 import { UNLISTED_GEM_REASON } from "@carlnotes/pipeline/inspections/rubyDependencies"
 import { UNVERIFIED_CRATE_REASON } from "@carlnotes/pipeline/inspections/rustDependencies"
 import * as inspectionEvalSpend from "./inspectionEvalSpend"
+import { MODEL_SWITCHES } from "./modelSwitchEval"
 import { runTechStackEval } from "./techStackEval"
-import { TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackFixtures"
+import { readStackFixture, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackFixtures"
 
 afterEach(() => {
 	mock.restore()
 })
 
-async function readOffline(fixtureName: TechStackFixtureName): ReturnType<typeof runTechStackEval> {
+async function readOffline(
+	fixtureName: TechStackFixtureName,
+	modelSwitch?: { baselineInspectionModel: InspectionModel; inspectionModel: InspectionModel },
+): ReturnType<typeof runTechStackEval> {
 	// Keep offline fixture checks out of the ledger and block network requests.
 	spyOn(proxy, "configuredModelId").mockReturnValue("claude-opus-5-6")
 	spyOn(inspectionEvalSpend, "recordEvalSpend").mockResolvedValue(undefined)
@@ -21,7 +26,12 @@ async function readOffline(fixtureName: TechStackFixtureName): ReturnType<typeof
 		throw new Error("The eval sent a request")
 	}) as never)
 	// Verify the runner never leaves the fixture.
-	const result = await runTechStackEval(undefined, "full", fixtureName)
+	const result = await runTechStackEval(
+		modelSwitch?.inspectionModel,
+		modelSwitch ? "incremental" : "full",
+		fixtureName,
+		modelSwitch && { baselineInspectionModel: modelSwitch.baselineInspectionModel },
+	)
 	expect(fetchSpy).not.toHaveBeenCalled()
 	return result
 }
@@ -108,6 +118,21 @@ test.each<[TechStackFixtureName, number, number]>([
 		isBarMet: true,
 	})
 })
+
+test.each(MODEL_SWITCHES)(
+	"an incremental read after a $baselineInspectionModel baseline finds every package change on $inspectionModel",
+	async ({ baselineInspectionModel, inspectionModel }) => {
+		refuseRankingAlone()
+		const { report } = await readOffline("tech-stack", { baselineInspectionModel, inspectionModel })
+		const { planted } = await readStackFixture("tech-stack")
+		expect(report).toMatchObject({
+			readMode: "incremental",
+			passEnding: "finished",
+			foundPlantedPaths: planted,
+			lostInspectionFindings: [],
+		})
+	},
+)
 
 test("the Rust fixture reports its three actions in order and a gap for the crate that no call could join", async () => {
 	refuseRankingAlone()

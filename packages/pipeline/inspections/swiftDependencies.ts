@@ -142,11 +142,11 @@ function nonPublicPods(lock: string) {
 }
 
 function podDependencies(
-	{ path, pods, isIncomplete }: Extract<SourceReaderPackageManifest, { manifestKind: "podfile" }>,
+	{ path: filePath, pods, isIncomplete }: Extract<SourceReaderPackageManifest, { manifestKind: "podfile" }>,
 	files: Map<string, string>,
 	gaps: PackageCoverageGap[],
 ): PackageDependency[] {
-	const workspace = posix.dirname(path)
+	const workspace = posix.dirname(filePath)
 	const lock = files.get(posix.join(workspace, "Podfile.lock"))
 	const versions = podVersions(lock ?? "")
 	const excluded = nonPublicPods(lock ?? "")
@@ -168,11 +168,11 @@ function podDependencies(
 			continue
 		}
 		// Retain the original subspec and line.
-		dependencies.push(swiftDependency("cocoapods", name, version, workspace, path, line))
+		dependencies.push(swiftDependency("cocoapods", name, version, workspace, filePath, line))
 	}
 	if (isIncomplete) {
 		gaps.push({
-			filePath: path,
+			filePath,
 			packageCoverageReason: "A pod lacks a verified public release or literal declaration.",
 		})
 	}
@@ -211,15 +211,15 @@ function satisfiesPod(version: string, requirement: string) {
 // Keep conflicting pins and unreadable workspace locks from falling back to a manifest version.
 function addWorkspaceLock(
 	locks: Map<string, SwiftPins | null>,
-	path: string,
+	filePath: string,
 	text: string,
 	gaps: PackageCoverageGap[],
 ) {
 	const pins = readSwiftPins(text)
-	const folder = swiftLockFolder(path)
+	const folder = swiftLockFolder(filePath)
 	if (!pins) {
 		locks.set(folder, null)
-		gaps.push({ filePath: path, packageCoverageReason: "Unreadable Swift package lock." })
+		gaps.push({ filePath, packageCoverageReason: "Unreadable Swift package lock." })
 		return
 	}
 	// Merge the packages of Xcode workspaces in this folder.
@@ -249,10 +249,10 @@ export function readSwiftDependencies(
 	const locks = swiftWorkspaceLocks(files, gaps)
 	const dependencies: PackageDependency[] = []
 	const manifests = new Map(usage.packageManifests.map((manifest) => [manifest.path, manifest]))
-	for (const path of files.keys()) {
+	for (const filePath of files.keys()) {
 		// Keep other readable projects when a manifest has no literal declaration.
-		if ((swiftProjectPattern.test(path) || posix.basename(path) === "Podfile") && !manifests.has(path)) {
-			gaps.push({ filePath: path, packageCoverageReason: "Could not read the Swift project." })
+		if ((swiftProjectPattern.test(filePath) || posix.basename(filePath) === "Podfile") && !manifests.has(filePath)) {
+			gaps.push({ filePath, packageCoverageReason: "Could not read the Swift project." })
 		}
 	}
 	// Join declared constraints to the selected lock.

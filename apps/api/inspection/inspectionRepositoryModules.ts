@@ -8,12 +8,12 @@ import type {
 	InspectionRepositoryModulesResponse,
 } from "@carlnotes/contracts/inspectionRepositories"
 import type { InspectionPauseReason, RepositoryModule } from "@carlnotes/contracts/inspections"
-import { type DbHandle, db } from "@carlnotes/db"
+import { db } from "@carlnotes/db"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { loadSucceededInspectionCosts } from "@carlnotes/db/inspectionEstimates"
-import { loadInspectionPayer, lockInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import { lockInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { decodeReadEvidence } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
 import { readRepositoryOrPauseReason } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import {
@@ -22,7 +22,7 @@ import {
 	toStoredModulePaths,
 } from "@carlnotes/pipeline/inspections/measureRepository"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 
 // the Inspection Repository a pick reads: its Topic, GitHub's repository id, its module paths, and its pause
 export type PickedInspectionRepository = {
@@ -60,7 +60,10 @@ export async function readInspectionRepositoryModules(
 		return measure
 	}
 	const { modules, inspectableBytes } = measure
-	const succeededInspectionCosts = await loadSucceededInspectionCosts(inspectionRepository.topicId)
+	// leave out what a former owner paid
+	const succeededInspectionCosts = await loadSucceededInspectionCosts(inspectionRepository.topicId, {
+		isOnlyPaidByOwner: true,
+	})
 	return {
 		status: "read",
 		modules,
@@ -70,24 +73,6 @@ export async function readInspectionRepositoryModules(
 		...(measure.omittedPaths?.length ? { omittedFileCount: measure.omittedPaths.length } : {}),
 		succeededInspectionCosts,
 	}
-}
-
-// Keep the old comparison available only to the run that is already using it.
-async function baselineAfterModelChange(transaction: DbHandle, topicId: string): Promise<unknown> {
-	const [active] = await transaction
-		.select({
-			inspectionId: inspections.id,
-			baseline: sql<unknown>`${inspectionRepositories.readBaseline}`,
-		})
-		.from(inspections)
-		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.where(and(eq(inspections.topicId, topicId), eq(inspections.status, "running")))
-	// Drop prior evidence once no active Inspection depends on it.
-	if (!active) {
-		return { modelChanged: true }
-	}
-	const previous = decodeReadEvidence(active.baseline, topicId, active.inspectionId)
-	return { ...previous.evidence, modelChanged: true, activeInspectionId: active.inspectionId }
 }
 
 function canSaveModel(
@@ -141,8 +126,13 @@ export async function saveInspectionSelection(
 		// Serialize a model change with admission, ownership changes and the customer's key.
 		const matchesTopic = eq(inspectionRepositories.topicId, topicId)
 		if (!inspectionModel) {
-			await transaction.update(inspectionRepositories).set(workspaceChanges).where(matchesTopic)
-			return true
+			// Save the workspaces only if the Inspection still has the owner that the form was read with.
+			const savedRepositories = await transaction
+				.update(inspectionRepositories)
+				.set(workspaceChanges)
+				.where(and(matchesTopic, eq(inspectionRepositories.ownerId, repository.ownerId)))
+				.returning({ topicId: inspectionRepositories.topicId })
+			return savedRepositories.length > 0
 		}
 		// Lock the repository only if its owner and kind still match the form.
 		const [lockedRepository] = await transaction
@@ -161,8 +151,8 @@ export async function saveInspectionSelection(
 		if (!lockedRepository || (await loadInspectionPayer(userId, transaction)) !== "platform") {
 			return false
 		}
-		const modelChanged = lockedRepository.inspectionModel !== inspectionModel
-		if (modelChanged) {
+		const hasInspectionModelChanged = lockedRepository.inspectionModel !== inspectionModel
+		if (hasInspectionModelChanged) {
 			// Preserve the starting model of a legacy run without a pin.
 			await transaction
 				.update(inspections)
@@ -176,16 +166,11 @@ export async function saveInspectionSelection(
 				)
 		}
 
-		// Mark a full read without changing history, scheduling, or the last inspected commit.
-		if (modelChanged || measure) {
+		// Save the workspaces and the model. The last read stays the baseline of the next read.
+		if (hasInspectionModelChanged || measure) {
 			await transaction
 				.update(inspectionRepositories)
-				.set({
-					...workspaceChanges,
-					...(modelChanged
-						? { inspectionModel, readBaseline: await baselineAfterModelChange(transaction, topicId) }
-						: {}),
-				})
+				.set({ ...workspaceChanges, inspectionModel })
 				.where(matchesTopic)
 		}
 		return true

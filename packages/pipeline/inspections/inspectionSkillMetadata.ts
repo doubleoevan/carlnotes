@@ -1,5 +1,8 @@
+import { posix } from "node:path"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { listFoldersAbove } from "./folderChain"
 import { sharedExclusion, toFileSizeLimitBytes } from "./inspectionFileRules"
+import { isNpmPackageFile } from "./npmManifests"
 import { findRootManifestPaths, isPackageManifestPath } from "./packageManifestPaths"
 import { selectPackageMetadata } from "./pinnedPackageChangeRead"
 import type { RepositoryTreeEntry } from "./repositoryReader"
@@ -35,6 +38,21 @@ export function withSkillFiles(files: Map<string, string>, metadata: Map<string,
 	return packed
 }
 
+/**
+ * Returns the path of each unread package.json and npm lockfile above the read files, such as a large lockfile. The
+ * search for a package ends at such a file.
+ */
+export function listUnreadNpmFiles(treeEntries: RepositoryTreeEntry[], readFilePaths: string[]): string[] {
+	const knownFilePaths = new Set(readFilePaths)
+	const foldersAbove = listFoldersAbove(readFilePaths.map((readFilePath) => posix.dirname(readFilePath)))
+	return treeEntries
+		.map((treeEntry) => treeEntry.path)
+		.filter(
+			(filePath) =>
+				isNpmPackageFile(filePath) && !knownFilePaths.has(filePath) && foldersAbove.has(posix.dirname(filePath)),
+		)
+}
+
 export function skillMetadataPaths(tree: RepositoryTreeEntry[], paths: string[]) {
 	const selectedPaths = new Set(paths)
 	const manifests = findRootManifestPaths(paths, tree).filter((path) => !selectedPaths.has(path))
@@ -49,6 +67,7 @@ export function skillMetadataPaths(tree: RepositoryTreeEntry[], paths: string[])
 		}
 	}
 	// Include runtime evidence and workspace declarations inside the same selection and archive ceiling.
+	const selectedFolders = listFoldersAbove(paths.map((selectedPath) => posix.dirname(selectedPath)))
 	const extraPaths: string[] = []
 	for (const { path, size, linguistExcluded, isAttributeScopeMissing } of tree) {
 		// Check existing archive exclusions before adding evidence.
@@ -77,14 +96,9 @@ export function skillMetadataPaths(tree: RepositoryTreeEntry[], paths: string[])
 		// A selected Swift project can store its lock inside a sibling Xcode workspace.
 		const swiftMetadata = metadataPaths.has(path) && (swiftProjectPattern.test(path) || swiftMetadataPattern.test(path))
 		// Require all other project files to share a folder with selected source.
-		const folder = path.slice(0, path.lastIndexOf("/") + 1)
-		if (
-			folder &&
-			!swiftMetadata &&
-			!path.startsWith(".github/workflows/") &&
-			// Restrict inherited evidence to the selected module.
-			!paths.some((selectedPath) => selectedPath.startsWith(folder))
-		) {
+		// Restrict inherited evidence to the selected module.
+		const folder = posix.dirname(path)
+		if (folder !== "." && !swiftMetadata && !path.startsWith(".github/workflows/") && !selectedFolders.has(folder)) {
 			continue
 		}
 		// Charge the remaining space for this file.

@@ -1,11 +1,12 @@
-import { posix } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { packageSkill, skillPackageKey } from "@carlnotes/contracts/packageSkills"
 import { loadInspectionEntries, type PublishedInspectionEntry } from "@carlnotes/db/packageSkills"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { bindJvmCallSites } from "./jvmCallSites"
 import { readJvmDependencies } from "./mavenPackageChanges"
+import { createNpmPackageFinder } from "./npmManifests"
 import { type PackageDependency, readDependencies } from "./packageDependencies"
+import { workspaceForFile } from "./packageManifestPaths"
 import { toVersionRules } from "./packageVersions"
 import { readSnapshotSource } from "./readAvailableSource"
 import { swiftImportPaths } from "./swiftCalls"
@@ -75,23 +76,6 @@ async function readLocalDependencies(files: Map<string, string>, packageUsage: I
 	return { dependencies: [...dependencies, ...jvmDependencies.dependencies.values()], unknownVersions }
 }
 
-// Require the nearest workspace for an import even if an ancestor also declares that package.
-function owningWorkspace(path: string, files: Map<string, string>) {
-	let folder = posix.dirname(path)
-	while (folder !== ".") {
-		if (files.has(posix.join(folder, "package.json"))) {
-			return folder
-		}
-		// Stop on a path that has no repository parent.
-		const parent = posix.dirname(folder)
-		if (parent === folder) {
-			return
-		}
-		folder = parent
-	}
-	return "."
-}
-
 const scriptPath = /\.(?:[cm]?[jt]sx?|vue|svelte)$/
 
 // Bind imported package paths even when a removed subpath leaves no callable symbol.
@@ -99,19 +83,24 @@ function includeImports(files: Map<string, string>, usage: InspectionSourceRead,
 	if (!aliases.size) {
 		return
 	}
+	// Check every file that can import an npm package.
+	const { findDeclaringWorkspace } = createNpmPackageFinder(files)
 	for (const file of usage.map.files) {
 		if (!scriptPath.test(file.path)) {
 			continue
 		}
 		// Require the nearest declaring workspace and the complete import scope.
-		const workspace = owningWorkspace(file.path, files)
+		const workspace = workspaceForFile(files, file.path)
 		for (const specifier of [...(file.resolvedPackages ?? []), ...file.unresolved]) {
 			// Drop the import subpath while preserving the npm scope.
-			const name = specifier
+			const packageName = specifier
 				.split("/")
 				.slice(0, specifier.startsWith("@") ? 2 : 1)
 				.join("/")
-			aliases.get(JSON.stringify([workspace, name]))?.paths.add(file.path)
+
+			// Tie the file to the Skill of the workspace that declares the package.
+			const declaringWorkspace = findDeclaringWorkspace({ workspace, packageName })
+			aliases.get(JSON.stringify([declaringWorkspace, packageName]))?.paths.add(file.path)
 		}
 	}
 }

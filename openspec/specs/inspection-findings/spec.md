@@ -2938,15 +2938,17 @@ After bounded comparison retries the Inspection SHALL write verified reports onc
 ### Requirement: Owner retries can resume compatible interrupted work
 
 An owner retry, including Full in the Inspect dialog, after failure or error-partial publication SHALL reuse compatible
-progress only within the same Topic, repository, kind, commit, selection and policy. Validate predecessor identity,
-access and payer. Record once what the earlier Inspections spent. Count and charge only the new steps, under the new
-Inspection's own limits. A full read SHALL be continued on its own commit for seven days after its start, even if the
-branch has a newer commit, if it failed, if its report has a gap for an error or a provider outage, or if the only gap
-is `recheck`, for missed checks of its findings. A report whose read became the baseline is not continued: the next
-Inspection reads the newest commit and makes the missed checks. A start that ended before its first saved step SHALL NOT
-hide the read before it. The new Inspection SHALL make each second check that has no saved answer and SHALL use a saved
-answer to the same request again without a charge. Its report SHALL have the gap for missing fix guidance only if one
-of these checks still gives none.
+progress only within the same Topic, repository, kind, commit and selection, and under the same versions of the scopes,
+the file rules and the source reader. Another version of a scanner SHALL keep the progress, because the new Inspection
+runs the scanners again. Validate predecessor identity, access and the kind of payer, the platform or an own key.
+Another person may have paid for the predecessor, but no Inspection SHALL go on with one from before a takeover. Record
+once what the earlier Inspections spent. Count and charge only the new steps, under the new Inspection's own limits. A
+full read SHALL be continued on its own commit for seven days after its start, even if the branch has a newer commit, if
+it failed, if its report has a gap for an error or a provider outage, or if the only gap is `recheck`, for missed checks
+of its findings. A report whose read became the baseline is not continued: the next Inspection reads the newest commit
+and makes the missed checks. A start that ended before its first saved step SHALL NOT hide the read before it. The new
+Inspection SHALL make each second check that has no saved answer and SHALL use a saved answer to the same request again
+without a charge. Its report SHALL have the gap for missing fix guidance only if one of these checks still gives none.
 
 #### Scenario: Full with a pre-change checkpoint
 
@@ -2961,6 +2963,25 @@ of these checks still gives none.
 - **THEN** load this predecessor’s private Postgres findings and compatible checkpoint, reconcile paid steps and retry
   only unfinished work
 
+#### Scenario: Another person goes on with it
+
+- **GIVEN** an interrupted full read with 30 saved steps that the owner paid for
+- **WHEN** a teammate starts a full Inspection on the platform's models
+- **THEN** go on after step 30, and charge the teammate only for the new steps
+
+#### Scenario: A release raises the version of a scanner
+
+- **GIVEN** a Code Quality read that an error ended between its verdicts, and a release that changes only the Cleanup
+  scanner
+- **WHEN** the owner starts a full read within seven days
+- **THEN** continue it on its commit and run the scanners again
+- **AND** judge only the leads that are new or have other evidence
+
+#### Scenario: A release changes which files are read or how they are parsed
+
+- **WHEN** the scopes, the file rules or the source reader of the interrupted read had another version
+- **THEN** read the newest commit without the saved progress
+
 #### Scenario: No checkpoint survives the rerun
 
 - **WHEN** an owner retries eligible failed work with stored findings and no checkpoint
@@ -2968,7 +2989,8 @@ of these checks still gives none.
 
 #### Scenario: A different Topic or selection
 
-- **WHEN** a matching repository is inspected in another Topic, or kind, model, payer or selection changes
+- **WHEN** a matching repository is inspected in another Topic, the kind, the model or the selection changes, or the
+  owner's own key pays in place of the platform or the other way round
 - **THEN** start independently without using earlier messages, findings or charges
 
 #### Scenario: Ineligible endings

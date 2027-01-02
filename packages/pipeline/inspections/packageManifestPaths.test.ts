@@ -29,8 +29,16 @@ test("a Go module with its own go.mod never inherits the root module", () => {
 	expect(findRootManifestPaths(["cmd/main.go", "scripts/build.py"], treeEntries)).toEqual(["go.mod"])
 
 	// an npm workspace reads the shared settings of the root package.json
-	expect(findRootManifestPaths(["web/src/app.tsx"], treeEntries)).toEqual(["package.json"])
+	expect(findRootManifestPaths(["web/src/app.tsx"], treeEntries)).toEqual(["package.json", "web/package.json"])
 	expect(findRootManifestPaths(["cmd/main.go"], [{ path: "go.mod", size: 10_000_000 }])).toEqual([])
+})
+
+test("listing the package.json files above 40,000 deeply nested scripts takes less than two seconds", () => {
+	const deepFolder = Array.from({ length: 60 }, (_, folderDepth) => `folder-${folderDepth}`).join("/")
+	const scriptPaths = Array.from({ length: 40_000 }, (_, fileIndex) => `${deepFolder}/${fileIndex}/index.ts`)
+	const startedAt = performance.now()
+	expect(findRootManifestPaths(scriptPaths, treeEntries)).toEqual(["package.json"])
+	expect(performance.now() - startedAt).toBeLessThan(2_000)
 })
 
 test("a Rust file belongs to the nearest Cargo.toml and reads the manifest of each folder above it", () => {

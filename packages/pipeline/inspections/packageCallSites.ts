@@ -1,10 +1,11 @@
-// bind each call that the source reader found to the dependency that its nearest package manifest declares
+// bind each call that the source reader found to the dependency that a package manifest declares for the calling file
 import { posix } from "node:path"
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageCallSite } from "@carlnotes/contracts/sourceReader"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReaderManifests"
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { createNpmPackageFinder } from "./npmManifests"
 import type { PackageDependency } from "./packageDependencies"
 import {
 	findPythonManifestPaths,
@@ -66,8 +67,9 @@ export function bindPackageCallSites({
 	dependencies,
 	onUnreadableFile,
 }: BindPackageCallSitesOptions): Set<string> {
-	// attach each call to its dependency if the file's own workspace declares the package
+	// attach each call to its dependency if a workspace declares the package for the file
 	const workspace = workspaceResolver(files)
+	const { findDeclaringWorkspace, listImportablePackages } = createNpmPackageFinder(files)
 	const requiredModulePaths = toRequiredModulePaths(packageUsage.packageManifests)
 	// Bind verified uses to the declaring project.
 	for (const packageCallSite of packageUsage.packageCallSites) {
@@ -75,13 +77,17 @@ export function bindPackageCallSites({
 		if (SEPARATELY_BOUND_ECOSYSTEMS.includes(ecosystem) || !files.has(filePath)) {
 			continue
 		}
-		// look the package up where the file's workspace declares it
+		// find the file's workspace, and the declared name of the imported package
 		const workspaceDirectory = workspace(filePath)
 		const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
+		// a workspace above the file's workspace can declare an npm package
+		const declaringWorkspace =
+			(ecosystem === "npm" && findDeclaringWorkspace({ workspace: workspaceDirectory, packageName })) ||
+			workspaceDirectory
 		const dependency = dependencies.get(
-			toWorkspacePackageKey({ ecosystem, workspace: workspaceDirectory, packageName }),
+			toWorkspacePackageKey({ ecosystem, workspace: declaringWorkspace, packageName }),
 		)
-		// Attach the call only to the dependency in this workspace.
+		// Attach the call only to the dependency of the declaring workspace.
 		if (dependency) {
 			attachCall(dependency, packageCallSite, packageName)
 		} else if (packageName === "node-fetch") {
@@ -105,8 +111,15 @@ export function bindPackageCallSites({
 		workspacesWithUnreadableFiles.add(workspaceDirectory)
 		onUnreadableFile?.(unreadPath)
 	}
+
+	// mark every package that an unread script can import, also from the workspaces above the script
+	const workspacesWithUnreadScripts = new Set(packageUsage.unreadPaths.filter(isScriptPath).map(workspace))
+	for (const importablePackage of listImportablePackages(workspacesWithUnreadScripts)) {
+		markDependencyIncomplete(dependencies, { ecosystem: "npm", ...importablePackage })
+	}
 	return workspacesWithUnreadableFiles
 }
+
 // Resolve Python roots independently of npm and Go folders.
 function workspaceResolver(files: Map<string, string>): (path: string) => string {
 	const projects = pythonManifestPathsByProject(files.keys())
@@ -134,12 +147,7 @@ function recordIncompleteCalls(
 			const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
 			// Mark only the matching ecosystem's evidence as incomplete. Neither a distribution nor a crate is hoisted.
 			if (ecosystem === "pypi" || ecosystem === "cargo") {
-				const dependency = dependencies.get(
-					toWorkspacePackageKey({ ecosystem, workspace: workspaceDirectory, packageName }),
-				)
-				if (dependency) {
-					dependency.isPackageCallCoverageIncomplete = true
-				}
+				markDependencyIncomplete(dependencies, { ecosystem, workspace: workspaceDirectory, packageName })
 			} else {
 				// Retain the existing parent lookup for hoisted dependencies.
 				markPackageIncomplete(dependencies, workspaceDirectory, packageName)
@@ -171,8 +179,23 @@ function toDeclaredName(ecosystem: PackageEcosystem, importedName: string, modul
 }
 
 function canContainPackageCalls(path: string): boolean {
-	const isScript = /\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(path) && !/\.d\.[cm]?ts$/.test(path)
-	return /\.py$/i.test(path) || isGoPath(path) || isRustPath(path) || isScript
+	return /\.py$/i.test(path) || isGoPath(path) || isRustPath(path) || isScriptPath(path)
+}
+
+// checks whether a file can import an npm package. a declaration file imports nothing that runs
+function isScriptPath(filePath: string): boolean {
+	return /\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(filePath) && !/\.d\.[cm]?ts$/.test(filePath)
+}
+
+// marks the call coverage of a workspace's dependency as incomplete, if the workspace has the dependency
+function markDependencyIncomplete(
+	dependencies: Map<string, PackageDependency>,
+	workspacePackage: Parameters<typeof toWorkspacePackageKey>[0],
+): void {
+	const dependency = dependencies.get(toWorkspacePackageKey(workspacePackage))
+	if (dependency) {
+		dependency.isPackageCallCoverageIncomplete = true
+	}
 }
 
 // An undeclared import might resolve to a hoisted package. Keep the call out of the parent's evidence.

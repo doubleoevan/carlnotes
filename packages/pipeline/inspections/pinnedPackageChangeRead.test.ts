@@ -54,12 +54,13 @@ test("a temporary failure keeps metadata on both sides, but losing repository ac
 			return new Map([[path, "ok"]])
 		},
 	}
-	// keep both files surrounding the failure
+	// expect both files around the failure, and an empty text for the unread lockfile
 	const packageCoverageGaps: { packageCoverageReason: string; filePath?: string }[] = []
-	expect([...(await readPackageMetadata(reader, repository, "abc", paths, packageCoverageGaps)).keys()]).toEqual([
-		".bun-version",
-		"ui/package-lock.json",
-	])
+	expect(Object.fromEntries(await readPackageMetadata(reader, repository, "abc", paths, packageCoverageGaps))).toEqual({
+		".bun-version": "ok",
+		"ui/package-lock.json": "ok",
+		"app/package-lock.json": "",
+	})
 	expect(packageCoverageGaps).toMatchObject([{ filePath: "app/package-lock.json" }])
 
 	// give an unread composer.lock an empty text, so its project takes no version from a lock in a folder above

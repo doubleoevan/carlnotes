@@ -528,6 +528,27 @@ and unsupported sources as gaps. A gap for one package must leave all other evid
 private address in the gap. `swiftPackages.test.ts` and `swiftSupport.test.ts` cover the joins, calls, scope and
 masking. Run `bun run eval:inspection-findings:swift-release --plan` before a paid release run.
 
+### npm packages
+
+**The package of an import.** One rule says which `package.json` an npm import belongs to:
+`findDeclaringWorkspace` of `createNpmPackageFinder` in `npmManifests.ts`. It starts at the file's nearest
+`package.json` and goes up. The nearest one that declares the package wins, under the name that the code imports. The
+search ends after a folder with a lockfile and at a `package.json` that can't be read. An import that nothing declares
+stays unbound. Never bind it by a similar name or through the lockfile. Skills, the call sites of every kind and the
+unused packages of Cleanup ask this function, so change it in one place. The finder parses each `package.json` once and
+keeps one set of names for each folder, because a repository can have thousands of workspaces below one large root.
+
+**The version.** `npmDependencies.ts` takes the nearest lockfile at or above a workspace. The Node and Bun ranges of the
+`package.json` beside the lockfile count for each workspace below.
+
+**A file that can't be read.** A `package.json` or an npm lockfile that is too large, or whose request failed, stays in
+the metadata as an empty text. The search ends there, so the project takes no version from a folder above.
+`listUnreadNpmFiles` in `inspectionSkillMetadata.ts` does the same for the files of the Skills.
+
+A finding keeps the workspace of its file and names the `package.json` that declares the package. A picked folder brings
+each `package.json` above it, up to the nearest lockfile, and the root's. `nestedWorkspacePackages.test.ts` checks all
+of this on the layout of `qoomon/actions--access-token`, whose deployments take Hono from `server/package.json`.
+
 ### Maven and Gradle packages
 
 The source reader returns the rows of each build file, and nothing in TypeScript parses a `pom.xml`, a Gradle script or

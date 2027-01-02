@@ -4,6 +4,7 @@ import { findDotnetProjectPath, isDotnetBuildFile, isDotnetProject, listDotnetCa
 import { findNearestFile, listFolderChain, listFoldersAbove, listProjectFolders } from "./folderChain"
 import { isGoPath } from "./goModules"
 import { isCsharpPath, isPhpPath, sharedExclusion, toFileSizeLimitBytes } from "./inspectionFileRules"
+import { hasNpmLockfile, isNpmPackageFile } from "./npmManifests"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { isGemManifest, isRubySourcePath, listGemManifestPaths } from "./rubyFilePaths"
 import { swiftProjectPattern } from "./swiftPaths"
@@ -308,6 +309,23 @@ function listCargoRootCandidates(selectedPaths: string[]): string[] {
 	return [...listFoldersAbove(rustFolders)].map((outerFolder) => posix.join(outerFolder, "Cargo.toml"))
 }
 
+// lists the package.json files that the picked scripts need: each package.json up to the npm project's lockfile, and
+// the root package.json, which can name the runtime
+function listNpmCandidates(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
+	const scriptPaths = selectedPaths.filter((selectedPath) => toPackageManifestName(selectedPath) === "package.json")
+	if (!scriptPaths.length) {
+		return []
+	}
+
+	// list each folder of the scripts' npm projects once. the folder with the lockfile is the last one
+	const npmPackageFilePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path).filter(isNpmPackageFile))
+	const scriptFolders = scriptPaths.map((scriptPath) => posix.dirname(scriptPath))
+	const projectFolders = listFoldersAbove(scriptFolders, (folderPath) =>
+		hasNpmLockfile(npmPackageFilePaths, folderPath),
+	)
+	return [...new Set([".", ...projectFolders])].map((folderPath) => posix.join(folderPath, "package.json"))
+}
+
 /**
  * Lists the composer.json files whose packages the PHP files of a folder can use, nearest first. A nested composer.json
  * with no lock, such as a Laravel module's, shares the packages of each one above it up to the first with a lock.
@@ -336,8 +354,9 @@ function listComposerCandidates(selectedPaths: string[], treeEntries: Repository
 }
 
 /**
- * Returns the root manifests that the selected files read, so a picked folder keeps the packages that it inherits.
- * A Rust file reads the `Cargo.toml` of each folder above it, because any of them can be its workspace root.
+ * Returns the manifests that the selected files need from the folders above, so a picked folder keeps its inherited
+ * packages. A Rust file needs each `Cargo.toml` above it, because each `Cargo.toml` can be the workspace root. A script
+ * needs each `package.json` up to the nearest lockfile.
  */
 export function findRootManifestPaths(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
 	// Keep unread manifests as ownership boundaries without fetching excluded paths.
@@ -350,6 +369,7 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 	const rootManifestPaths = new Set([
 		...listSwiftProjects(selectedPaths, manifestPaths),
 		...listCargoRootCandidates(selectedPaths),
+		...listNpmCandidates(selectedPaths, treeEntries),
 		...listComposerCandidates(selectedPaths, treeEntries),
 		...listDotnetCandidates(selectedPaths, manifestPaths),
 		...listGemManifestPaths(
@@ -361,18 +381,17 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 	const rootDeclarations = projects.get(".")
 	let hasRootPython = false
 
-	// a script always needs the root package.json. a Go file needs the root go.mod only if that go.mod governs the file
+	// add the root's manifest for a Python or Go file only if the manifest governs the file
 	for (const selectedPath of selectedPaths) {
 		const manifestName = toPackageManifestName(selectedPath)
+
+		// remember whether a file uses the root's Python declarations, which are added after the loop
 		if (manifestName === "pyproject.toml") {
 			hasRootPython ||= !!rootDeclarations && findPythonManifestPaths(selectedPath, projects) === rootDeclarations
-		} else if (manifestName === "package.json") {
-			// Keep the root manifest for inherited workspaces.
-			rootManifestPaths.add(manifestName)
-		} else if (
-			manifestName === "go.mod" &&
-			findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName
-		) {
+		}
+
+		// add the root go.mod for a file without a nested go.mod above it
+		if (manifestName === "go.mod" && findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName) {
 			rootManifestPaths.add(manifestName)
 		}
 	}

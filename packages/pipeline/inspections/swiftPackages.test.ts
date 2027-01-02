@@ -16,7 +16,7 @@ import { readSwiftDependencies } from "./swiftDependencies"
 import { readSwiftPins } from "./swiftPins"
 import { createSwiftRegistry, swiftReleaseEvidence, swiftTags } from "./swiftRegistry"
 
-const name = "github.com/vapor/vapor"
+const VAPOR_PACKAGE_NAME = "github.com/vapor/vapor"
 const link = "https://github.com/Vapor/Vapor.git"
 const rev = "a".repeat(40)
 const pin = { location: link, state: { version: "4.0.0", revision: rev } }
@@ -50,18 +50,18 @@ function loadPackages(pins: unknown[], source = manifest, otherLock?: string) {
 }
 
 test("Swift locks match full addresses, versions, revisions and a unique module", () => {
-	expect(swiftRepository(link)).toBe(name)
-	expect(swiftRepository("fork/vapor")).not.toBe(name)
+	expect(swiftRepository(link)).toBe(VAPOR_PACKAGE_NAME)
+	expect(swiftRepository("fork/vapor")).not.toBe(VAPOR_PACKAGE_NAME)
 	for (const bad of ["https://x@github.com/org/repo", "github.com/a/b/c", "a/..", "a/b?token=x"]) {
 		expect(swiftRepository(bad)).toBeUndefined()
 	}
 	// Preserve v1 pins and reject head-only entries even with the right repository name.
 	const legacy = JSON.stringify({ version: 1, object: { pins: [{ repositoryURL: link, state: pin.state }] } })
-	expect(readSwiftPins(legacy)?.get(name)?.version).toBe("4.0.0")
-	expect(swiftModules(name)).toContain("Vapor")
+	expect(readSwiftPins(legacy)?.get(VAPOR_PACKAGE_NAME)?.version).toBe("4.0.0")
+	expect(swiftModules(VAPOR_PACKAGE_NAME)).toContain("Vapor")
 	const { dependencies, gaps } = loadPackages([pin])
 	expect(gaps).toEqual([])
-	expect(dependencies[0]).toMatchObject({ packageName: name, lockCommit: rev, declarationLine: 2 })
+	expect(dependencies[0]).toMatchObject({ packageName: VAPOR_PACKAGE_NAME, lockCommit: rev, declarationLine: 2 })
 	expect(dependencies[0]?.packageCallSites).toContainEqual(expect.objectContaining({ api: "Client.fetch", line: 2 }))
 })
 
@@ -99,7 +99,7 @@ test("tag aliases must agree and pod metadata must identify its release", () => 
 	expect(swiftVersion(rev)).toBeUndefined()
 	const spec = JSON.stringify({ name: "Widget", version: "2.0.0", source: { git: link, tag: "v2.0.0" } })
 	// Require the verified podspec source.
-	expect(verifiedPodSource("Widget", "2.0.0", spec)?.repository).toBe(name)
+	expect(verifiedPodSource("Widget", "2.0.0", spec)?.repository).toBe(VAPOR_PACKAGE_NAME)
 	expect(verifiedPodSource("Other", "2.0.0", spec)).toBeUndefined()
 })
 
@@ -113,7 +113,7 @@ test("private reads skip unknown coordinates and continue after a public outage"
 		save: async () => {},
 		loadSwiftEvidence: async (packageName) => {
 			calls.push(packageName)
-			if (packageName === name) {
+			if (packageName === VAPOR_PACKAGE_NAME) {
 				throw Error("Unavailable")
 			}
 			return {
@@ -129,14 +129,14 @@ test("private reads skip unknown coordinates and continue after a public outage"
 	}
 	// Neither a private fork nor its identity can reach the outside.
 	const packageCoverageGaps: PackageCoverageGap[] = []
-	const names = [name, "github.com/hidden-org/vapor", "github.com/apple/swift-nio"]
+	const names = [VAPOR_PACKAGE_NAME, "github.com/hidden-org/vapor", "github.com/apple/swift-nio"]
 	const result = await loadRegistryPackageChanges({
 		packageRegistry: createSwiftRegistry(packageChangeRead),
 		packageChangeRead,
 		dependencies: names.map((packageName) => ({ ...known, packageName })),
 		packageCoverageGaps,
 	})
-	expect(calls.sort()).toEqual([names[2]!, name])
+	expect(calls.sort()).toEqual([names[2]!, VAPOR_PACKAGE_NAME])
 	expect(result.hasEvidence).toBeTrue()
 	expect(JSON.stringify(packageCoverageGaps)).not.toContain("hidden-org")
 })
@@ -151,12 +151,12 @@ test("a tag redirect cannot name an unproved fork and cancellation stops the fir
 	const token = spyOn(githubSettings, "readGitHubPublicToken").mockReturnValue("test")
 	try {
 		const read: PackageChangeRead = { metadata: new Map(), isPrivate: true, save: async () => {} }
-		await expect(createSwiftRegistry(read).readEvidence(name, [])).rejects.toThrow()
+		await expect(createSwiftRegistry(read).readEvidence(VAPOR_PACKAGE_NAME, [])).rejects.toThrow()
 		expect(calls.length).toBeGreaterThan(0)
 		expect(new Set(calls)).toEqual(new Set(["/repos/vapor/vapor/tags"]))
 		// Refuse cancellation and unlisted private packages before sending even a single page.
 		calls.length = 0
-		await expect(createSwiftRegistry(read, AbortSignal.abort()).readEvidence(name, [])).rejects.toThrow()
+		await expect(createSwiftRegistry(read, AbortSignal.abort()).readEvidence(VAPOR_PACKAGE_NAME, [])).rejects.toThrow()
 		await expect(createSwiftRegistry(read).readEvidence("github.com/other/vapor", [])).rejects.toThrow()
 		expect(calls).toEqual([])
 	} finally {
@@ -209,8 +209,8 @@ test("tag, release and changelog reads use one verified GitHub coordinate", asyn
 		},
 	})
 	const evidence = await swiftReleaseEvidence({
-		name,
-		coordinate: name,
+		name: VAPOR_PACKAGE_NAME,
+		coordinate: VAPOR_PACKAGE_NAME,
 		ecosystem: "swift",
 		reader,
 		asOf: new Date("2026-12-01"),
@@ -218,8 +218,8 @@ test("tag, release and changelog reads use one verified GitHub coordinate", asyn
 	expect(evidence.changes.map((note) => note.version)).toContain("4.2.0")
 	// Withhold an upgrade when every release is undated or newer than the read.
 	const historical = await swiftReleaseEvidence({
-		name,
-		coordinate: name,
+		name: VAPOR_PACKAGE_NAME,
+		coordinate: VAPOR_PACKAGE_NAME,
 		ecosystem: "swift",
 		reader,
 		asOf: new Date("2026-01-01"),
@@ -293,8 +293,8 @@ test("conflicting Swift pins never select a version by file order", () => {
 		[original, other, original],
 	]) {
 		const resolved = readSwiftPins(JSON.stringify({ version: 3, pins }))
-		expect(resolved?.has(name)).toBeTrue()
-		expect(resolved?.get(name)).toBeUndefined()
+		expect(resolved?.has(VAPOR_PACKAGE_NAME)).toBeTrue()
+		expect(resolved?.get(VAPOR_PACKAGE_NAME)).toBeUndefined()
 	}
 })
 

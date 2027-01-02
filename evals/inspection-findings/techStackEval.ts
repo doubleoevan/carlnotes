@@ -8,7 +8,9 @@ import type { FixtureEvidence } from "@carlnotes/pipeline/inspections/inspection
 import { toMavenPackageName } from "@carlnotes/pipeline/inspections/mavenRegistry"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
-import { fixtureReadPlan } from "./inspectionEvalPolicy"
+import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
+import { listLostInspectionFindings } from "./evaluateInspectionFixture"
+import { canUseFileNotes, fixtureReadPlan } from "./inspectionEvalPolicy"
 import { proofAnalyzer, recordEvalSpend } from "./inspectionEvalSpend"
 import { fixtureReadOutcome } from "./inspectionFixtures"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
@@ -25,6 +27,7 @@ const fixtureFindingTypes = new Map([
 	["review", "reviewPackageChange"],
 ])
 
+type TechStackRead = { inspectionModel: InspectionModel | undefined; shouldUseFileNotes: boolean }
 type PackageSave = import("@carlnotes/pipeline/inspections/packageChangeFinder").PackageChangeRead["save"]
 type PackageDecisions = Awaited<ReturnType<typeof findInspectionFindings>>["decisions"]
 type TechStackBaseline = {
@@ -32,18 +35,19 @@ type TechStackBaseline = {
 	decisions?: PackageDecisions
 	setupDollars: number
 	packages?: Parameters<PackageSave>[0]
+	inspectionFindings: VerifiedInspectionFinding[]
 }
 async function packageBaseline(
 	fixture: TechStackFixture,
 	pairedRead: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined,
-	inspectionModel?: InspectionModel,
+	{ inspectionModel, shouldUseFileNotes }: TechStackRead,
 ): Promise<TechStackBaseline> {
 	if (!pairedRead) {
-		return { setupDollars: 0 }
+		return { setupDollars: 0, inspectionFindings: [] }
 	}
 	// Keep the predecessor's verified package evidence independent of the target's scores.
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	const priorRead: TechStackBaseline = { setupDollars: 0, fixturePair: { notes: new Map() } }
+	const priorRead: TechStackBaseline = { setupDollars: 0, fixturePair: { notes: new Map() }, inspectionFindings: [] }
 	const predecessorStore = createMemoryCheckpointStore()
 	const predecessorResult = await withInspectionCalls(
 		"tech-stack-before",
@@ -53,6 +57,7 @@ async function packageBaseline(
 				fixture,
 				snapshotFiles: pairedRead.predecessor,
 				fixturePair: priorRead.fixturePair,
+				shouldUseFileNotes,
 				checkpointStore: predecessorStore,
 				readMode: "full",
 				rankScope: JSON.stringify([inspectionModel, "before", pairedRead.previous.map.digest]),
@@ -73,6 +78,7 @@ async function packageBaseline(
 		throw new Error("Incomplete Tech Stack predecessor")
 	}
 	priorRead.decisions = predecessorResult.decisions
+	priorRead.inspectionFindings = predecessorResult.inspectionFindings
 	priorRead.setupDollars = [...modelAttempts.values()].reduce(
 		(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),
 		0,
@@ -98,15 +104,17 @@ async function packageBaseline(
 
 /**
  * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
- * bound platform model if one is given.
+ * bound platform model if one is given. An incremental read starts from a read of the same model. A comparison can name
+ * another baseline model. Both reads then use file notes only where an Inspection does.
  */
 export async function runTechStackEval(
 	inspectionModel?: InspectionModel,
 	readMode: "full" | "incremental" = "full",
 	fixtureName: TechStackFixtureName = "tech-stack",
 	comparison?: {
-		fixtureAnalyzer: InspectionModel
-		frozenRead: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
+		fixtureAnalyzer?: InspectionModel
+		frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
+		baselineInspectionModel?: InspectionModel
 	},
 ): Promise<{
 	report: {
@@ -123,6 +131,9 @@ export async function runTechStackEval(
 		digest: string
 		unsupported: number
 		found: number
+		foundPlantedPaths: string[]
+		// the baseline's findings that this read closed, without the findings in the changed file
+		lostInspectionFindings: string[]
 		flagged: number
 		extra: number
 		// the units, those passed, and whether the bar is met
@@ -148,6 +159,10 @@ export async function runTechStackEval(
 	result: Awaited<ReturnType<typeof findInspectionFindings>>
 }> {
 	const binding = stackBinding(inspectionModel, comparison?.fixtureAnalyzer, readMode)
+	const { baselineRead, shouldUseFileNotes } = toTechStackReads({
+		inspectionModel,
+		baselineInspectionModel: comparison?.baselineInspectionModel,
+	})
 	// read the named fixture
 	const { digest, minimumFoundCount, maximumExtraCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
 	const fixture = await readStackFixture(fixtureName)
@@ -157,16 +172,15 @@ export async function runTechStackEval(
 	const attempts = new Map<string, InspectionModelAttempt>()
 	// Recreate the predecessor package list and refresh all packages against the new usage.
 	const pairedRead =
-		readMode === "incremental"
-			? await fixtureReadPlan(fixtureName, snapshotFiles, "upgrades", inspectionModel)
-			: undefined
+		readMode === "incremental" ? await fixtureReadPlan(fixtureName, snapshotFiles, "upgrades") : undefined
 	const rankScope = JSON.stringify([inspectionModel, readMode, pairedRead?.target ?? digest])
 	const {
 		setupDollars,
 		fixturePair,
 		packages: previousPackages,
 		decisions: predecessorDecisions,
-	} = await packageBaseline(fixture, pairedRead, inspectionModel)
+		inspectionFindings: earlierInspectionFindings,
+	} = await packageBaseline(fixture, pairedRead, baselineRead)
 	const comparedPackages = new Set(previousPackages?.map((packageRow) => packageRow.packageName))
 	let packageCoverageGaps: Parameters<PackageSave>[3] = []
 	const findInspectionFindingsResult = await withInspectionCalls(
@@ -177,6 +191,7 @@ export async function runTechStackEval(
 				fixture,
 				snapshotFiles,
 				fixturePair,
+				shouldUseFileNotes,
 				frozenRead: comparison?.frozenRead,
 				checkpointStore,
 				readMode,
@@ -219,7 +234,8 @@ export async function runTechStackEval(
 	}
 
 	// the planted paths found, the clean paths flagged, and the findings on neither
-	const foundCount = fixture.planted.filter((path) => verifiedPaths.has(path)).length
+	const foundPlantedPaths = fixture.planted.filter((path) => verifiedPaths.has(path))
+	const foundCount = foundPlantedPaths.length
 	const flaggedCount = fixture.clean.filter((path) => inspectionFindingPaths.has(path)).length
 	const extraCount = findInspectionFindingsResult.inspectionFindings.filter(
 		(row) => !fixture.planted.includes(row.filePath) && !fixture.clean.includes(row.filePath),
@@ -257,6 +273,11 @@ export async function runTechStackEval(
 		digest,
 		unsupported: unsupportedCount,
 		found: foundCount,
+		foundPlantedPaths,
+		lostInspectionFindings: listLostInspectionFindings(earlierInspectionFindings, {
+			openFindings: findInspectionFindingsResult.inspectionFindings,
+			changedPath: pairedRead?.changedPath,
+		}),
 		flagged: flaggedCount,
 		extra: extraCount,
 		unitCount: fixture.planted.length + fixture.clean.length,
@@ -283,6 +304,7 @@ export async function runTechStackEval(
 // the Tech Stack pass on the fixture's snapshot, with every upstream read served from the frozen evidence
 async function findTechStackFindings({
 	fixturePair,
+	shouldUseFileNotes,
 	frozenRead,
 	fixture,
 	snapshotFiles,
@@ -293,6 +315,7 @@ async function findTechStackFindings({
 	asOf = new Date("2026-12-08T00:00:00Z"),
 }: {
 	fixturePair?: TechStackBaseline["fixturePair"]
+	shouldUseFileNotes: boolean
 	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
 	save: PackageSave
 	asOf?: Date
@@ -337,7 +360,7 @@ async function findTechStackFindings({
 		return { ...frozenPackageEvidence, packageMetadataByVersion }
 	}
 	return findInspectionFindings({
-		useFileNotes: true,
+		useFileNotes: shouldUseFileNotes,
 		fixturePair,
 		frozenRead,
 		checkpointStore,
@@ -371,6 +394,27 @@ async function findTechStackFindings({
 			save,
 		},
 	})
+}
+
+// choose how the baseline's read and the read after it run. with a named baseline model, both reads use file notes only
+// where an Inspection does
+function toTechStackReads({
+	inspectionModel,
+	baselineInspectionModel,
+}: {
+	inspectionModel: InspectionModel | undefined
+	baselineInspectionModel: InspectionModel | undefined
+}): { baselineRead: TechStackRead; shouldUseFileNotes: boolean } {
+	if (!baselineInspectionModel) {
+		return { baselineRead: { inspectionModel, shouldUseFileNotes: true }, shouldUseFileNotes: true }
+	}
+	return {
+		baselineRead: {
+			inspectionModel: baselineInspectionModel,
+			shouldUseFileNotes: canUseFileNotes(baselineInspectionModel),
+		},
+		shouldUseFileNotes: canUseFileNotes(inspectionModel ?? baselineInspectionModel, baselineInspectionModel),
+	}
 }
 
 function stackBinding(

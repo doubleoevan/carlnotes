@@ -105,7 +105,7 @@ type SourceOptions = {
 }
 // Use Git tags as the version list and the actual release or changelog as evidence for each change.
 export async function swiftReleaseEvidence({
-	name,
+	name: packageName,
 	coordinate,
 	ecosystem,
 	asOf,
@@ -133,7 +133,7 @@ export async function swiftReleaseEvidence({
 	}
 	await createUpstreamEvidenceReader(reader, asOf)(evidence, {
 		ecosystem,
-		packageName: name,
+		packageName,
 		repositoryUrl: url,
 		linkedTagName: releases.get(newest)?.tag,
 	})
@@ -183,8 +183,8 @@ export function createPodRegistry(
 	readPodSource: PodSourceReader,
 	signal?: AbortSignal,
 ): PackageRegistry {
-	const allowed = (name: string, version: string) =>
-		!isPrivate || publicPods.hasVersion({ packageName: name, packageVersion: version, lockedHash: "podspec" })
+	const allowed = (packageName: string, packageVersion: string): boolean =>
+		!isPrivate || publicPods.hasVersion({ packageName, packageVersion, lockedHash: "podspec" })
 	return {
 		ecosystem: "cocoapods",
 		versionLabel: "pod release",

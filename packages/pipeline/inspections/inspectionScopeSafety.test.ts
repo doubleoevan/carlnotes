@@ -5,7 +5,12 @@ import { INSPECTABLE_FILE_RULES_VERSION, toInspectableFiles } from "./inspectabl
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
-import { INSPECTION_SCANNER_VERSIONS, inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
+import {
+	hasCurrentFileRules,
+	INSPECTION_SCANNER_VERSIONS,
+	inspectionPolicyKey,
+	inspectionSubjectPaths,
+} from "./inspectionScopes"
 import { readTestModelFiles } from "./packageRepositoryTestFixtures"
 import { expandQualityReadPaths } from "./qualityReader"
 import { findSecretValues } from "./secretValues"
@@ -138,7 +143,7 @@ test("every kind's policy key holds the source reader's rules version", () => {
 test("the Swift selection rules change every kind's policy key and keep the map version", () => {
 	// compare each key with the key that the file rules version before these rules gives
 	const earlierFileRulesVersions = { performance: 12, security: 12, quality: 12, upgrades: 15 }
-	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 13, security: 13, quality: 13, upgrades: 16 })
+	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 13, security: 13, quality: 13, upgrades: 17 })
 	for (const inspectionKind of inspectionKinds) {
 		const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey(inspectionKind).split(".")
 		const earlierPolicyKey = [scopeVersion, earlierFileRulesVersions[inspectionKind], ...otherVersions].join(".")
@@ -147,6 +152,18 @@ test("the Swift selection rules change every kind's policy key and keep the map 
 	}
 	// keep every stored repository map readable
 	expect(INSPECTION_MAP_VERSION).toBe(2)
+})
+
+test("a saved read goes on after a change of a scanner, and not after one of the files or of their parser", () => {
+	for (const inspectionKind of inspectionKinds) {
+		expect(hasCurrentFileRules(inspectionPolicyKey(inspectionKind), inspectionKind)).toBe(true)
+		// lower one version at a time. the scanners' versions stand after the first three
+		const policyVersions = inspectionPolicyKey(inspectionKind).split(".")
+		for (const [versionIndex, version] of policyVersions.entries()) {
+			const earlierPolicyKey = policyVersions.with(versionIndex, String(Number(version) - 1)).join(".")
+			expect(hasCurrentFileRules(earlierPolicyKey, inspectionKind)).toBe(versionIndex > 2)
+		}
+	}
 })
 
 test("a Cleanup rules change invalidates only Quality confirmations", () => {

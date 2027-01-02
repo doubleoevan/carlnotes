@@ -846,7 +846,8 @@ checks, which starts at 1,500 cents and grows by 15 for each finding to check.
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
 `inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines
-workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts`,
+workspace declarations from `inspections/npmDependencies.ts`, which takes the nearest `package.json` and lockfile by the
+rule of `inspections/npmManifests.ts`, `inspections/goDependencies.ts`,
 `inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts`, `inspections/phpDependencies.ts`,
 `inspections/dotnetDependencies.ts` and `inspections/rubyDependencies.ts`. `inspections/packageCallSites.ts` binds them
 to source calls. PHP's are bound by `inspections/phpCallSites.ts`, C#'s by `inspections/dotnetCallSites.ts` and Ruby's

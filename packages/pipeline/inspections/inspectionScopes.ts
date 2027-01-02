@@ -19,7 +19,7 @@ import {
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 12, duplication: 8, secrets: 13 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 11, structure: 12, duplication: 8, secrets: 13 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -32,6 +32,27 @@ export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
 		SOURCE_READER_RULES_VERSION,
 		...scannerVersions,
 	].join(".")
+}
+
+/**
+ * Checks whether the source reader of this release parsed the files of a read. The third part of a policy key is the
+ * version of the source reader's rules.
+ */
+export function hasCurrentSourceReader(policyKey: string): boolean {
+	return policyKey.split(".")[2] === String(SOURCE_READER_RULES_VERSION)
+}
+
+/**
+ * Checks whether a read that started under this policy key can go on in this release. The scanners may have changed,
+ * because a continued read runs them again.
+ */
+export function hasCurrentFileRules(policyKey: string, inspectionKind: InspectionKind): boolean {
+	return toFileRulesKey(policyKey) === toFileRulesKey(inspectionPolicyKey(inspectionKind))
+}
+
+// the versions of the scopes, the file rules and the source reader, which stand before the scanners' versions
+function toFileRulesKey(policyKey: string): string {
+	return policyKey.split(".", 3).join(".")
 }
 
 const qualitySubjects = new Set<InspectionSubject>([

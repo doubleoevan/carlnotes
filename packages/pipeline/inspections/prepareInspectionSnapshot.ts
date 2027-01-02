@@ -10,7 +10,7 @@ import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS
 import { toFileSizeLimitBytes } from "./inspectionFileRules"
 import { isGuideCandidate } from "./inspectionKindFiles"
 import { readInspectionRulebook } from "./inspectionRulebook"
-import { skillMetadataPaths } from "./inspectionSkillMetadata"
+import { listUnreadNpmFiles, skillMetadataPaths } from "./inspectionSkillMetadata"
 import { isPythonDeclarationFile } from "./packageManifestPaths"
 import { readInspectionTree } from "./readInspectionTree"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
@@ -206,7 +206,12 @@ export async function listSnapshotFilePaths({
 	// Collect optional metadata from this archive without changing the selection.
 	const paths = [...selection.files, ...selection.designerFiles].map((file) => file.path)
 	if (skillFiles) {
-		selectSkillPaths?.(skillMetadataPaths(treeEntries, paths))
+		const skillFilePaths = skillMetadataPaths(treeEntries, paths)
+		selectSkillPaths?.(skillFilePaths)
+		// Store an empty text for each unread npm file, so no package is looked up above the file.
+		for (const unreadFilePath of listUnreadNpmFiles(treeEntries, [...paths, ...skillFilePaths])) {
+			skillFiles.set(unreadFilePath, "")
+		}
 	}
 	return paths
 }
