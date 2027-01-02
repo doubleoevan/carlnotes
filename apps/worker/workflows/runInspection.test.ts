@@ -89,6 +89,21 @@ test("an exhausted comparison publishes the available findings without a compari
 	expect(failureReasons).toEqual([])
 }, 60_000)
 
+test("an Inspection without any result to publish fails once and ends its workflow", async () => {
+	// neither the comparison nor the stored findings give a report
+	const { stages, failureReasons, activities } = toInspectionStubs()
+	activities.compareInspectionFindingsActivity = async () => {
+		throw ApplicationFailure.nonRetryable("the database went away")
+	}
+	activities.publishInspectionFallbackActivity = async () => false
+	const workflowResult = await runInspection(activities)
+
+	// the workflow ends, because Temporal repeats its last step without an end only for a plain error
+	expect(workflowResult).toBeInstanceOf(Error)
+	expect(stages.at(-1)).toBe("comparing")
+	expect(failureReasons).toEqual(["error"])
+}, 60_000)
+
 test("a finding pass that a worker's shutdown cut short runs again without failing the Inspection", async () => {
 	// the first run meets a shutdown on its first attempt, and the second run finishes
 	let findRunCount = 0

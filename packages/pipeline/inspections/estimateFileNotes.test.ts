@@ -54,7 +54,13 @@ async function readQuoteInputs({ fixturePair, prior }: LeadRun): Promise<estimat
 		inspectionModel: "anthropicStandard",
 	} as PreviewRepository
 	const decision = { mode: "incremental", reasons: [], paths: [CHANGED_PATH] }
-	const readPlan = { ...readTestSource(NEXT_FILES), decision, prior, inspectionPayer: "platform" }
+	const readPlan = {
+		...readTestSource(NEXT_FILES),
+		decision,
+		prior,
+		aiModelAlias: prior.alias,
+		inspectionPayer: "platform",
+	}
 	const estimate = await estimateFileNotes(repository, readPlan as unknown as InspectionReadPlan, NEXT_FILES)
 
 	// read the counts that the two prices start from

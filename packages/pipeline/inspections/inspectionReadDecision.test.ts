@@ -60,7 +60,7 @@ test("a stored map of an earlier version is no baseline and gives a full read", 
 	})
 })
 
-test("a forced reread, missing ancestry, alias and selection changes and day 90 are explicit", () => {
+test("a forced reread, missing ancestry, a selection change, changed rules and day 90 are explicit", () => {
 	// distinguish an explicit Full read from incompatible history
 	expect(decideInspectionRead({ ...readInput, ownerFull: true }).reasons).toEqual(["owner"])
 	expect(
@@ -68,10 +68,10 @@ test("a forced reread, missing ancestry, alias and selection changes and day 90 
 			...readInput,
 			selection: "some",
 			isAncestor: false,
-			alias: "two",
 			now: new Date("2026-04-01Z"),
 		}).reasons,
-	).toEqual(["selection", "baseline", "model", "age"])
+	).toEqual(["selection", "baseline", "age"])
+	expect(decideInspectionRead({ ...readInput, rules: "next" }).reasons).toEqual(["rules"])
 	expect(decideInspectionRead({ ...readInput, previous: undefined, first: true }).reasons).toEqual(["first"])
 	expect(() => decideInspectionRead({ ...readInput, current: readTestMap(new Map()) })).toThrow()
 })
@@ -140,8 +140,7 @@ test("a new scope adds just the missing evidence without invalidating a complete
 		paths: [addedTestPath],
 		changedBytes: 0,
 	})
-	// require a fresh baseline only when the model changes
-	expect(decideInspectionRead({ ...changedRead, alias: "opus" })).toMatchObject({ mode: "full", reasons: ["model"] })
+	// read nothing if the current snapshot lacks the test
 	expect(decideInspectionRead({ ...changedRead, current: priorEvidence.map })).toMatchObject({
 		mode: "incremental",
 		paths: [],
@@ -186,6 +185,46 @@ test("a deletion alone rechecks affected calls through the incremental planner",
 		sourceRead: readTestSource(snapshotFiles),
 	})
 	expect(readDecision).toMatchObject({ mode: "incremental", paths: ["ask.ts"] })
+})
+
+test("evidence that is too large or unknown gives a full read, unless the last read left file notes", async () => {
+	// delete a timeout that affects a call in a file of 1,000 bytes, which is half of the selection
+	const snapshotFiles = new Map([
+		["ask.ts", `generateText({})\n//${" ".repeat(981)}`],
+		["other.ts", " ".repeat(1000)],
+	])
+	const largeEvidenceMap = readTestMap(new Map([...snapshotFiles, ["resources.yml", "model_timeout: 8"]]))
+
+	// let the deleted file watch a queue, whose consumer no current file names
+	const unknownEvidenceMap = {
+		...largeEvidenceMap,
+		files: largeEvidenceMap.files.map((mapFile) =>
+			mapFile.path === "resources.yml" ? { ...mapFile, watchedQueues: ["orders"] } : mapFile,
+		),
+	}
+	for (const [previousMap, paths] of [
+		[largeEvidenceMap, ["ask.ts"]],
+		[unknownEvidenceMap, []],
+	] as const) {
+		for (const fileNoteVersion of [undefined, 1]) {
+			const readDecision = decideInspectionRead({
+				...readInput,
+				previous: { ...previousRead, fileNoteVersion, map: previousMap },
+				current: readTestMap(snapshotFiles),
+			})
+			await expandIncrementalReadPaths({
+				hasFileNotes: !!fileNoteVersion,
+				previous: previousMap,
+				decision: readDecision,
+				inspectionKind: "performance",
+				snapshotFiles,
+				sourceRead: readTestSource(snapshotFiles),
+			})
+			expect(readDecision).toMatchObject(
+				fileNoteVersion ? { mode: "incremental", reasons: [], paths } : { mode: "full", reasons: ["coverage"] },
+			)
+		}
+	}
 })
 
 test("a newly eligible duplicate cannot take a rename match regardless of file order", () => {
@@ -326,12 +365,44 @@ test("a read with notes takes an unchanged file whose import finds another file"
 	})
 })
 
+test("after a read with file notes, a model without them reads the direct neighbors of any size", () => {
+	// a helper's edit beside a caller of 900,000 bytes. the last read left file notes that this read can't use
+	const toCallerMap = (helperHashDigit: string): InspectionRepositoryMap =>
+		toAllowanceMap(1_000_000, 900_000, helperHashDigit)
+	expect(
+		decideInspectionRead({
+			...readInput,
+			previous: { ...previousRead, fileNoteVersion: 1, map: toCallerMap("a") },
+			current: toCallerMap("b"),
+		}),
+	).toMatchObject({ mode: "incremental", reasons: [], paths: ["helper.ts", "caller.ts"], remainingBytes: 100_000 })
+
+	// a shared type, its importer, and the importer of that one, which is read only while it fits in a tenth of the code
+	for (const [secondImporterBytes, paths] of [
+		[20, ["a.ts", "b.ts", "c.ts"]],
+		[200, ["a.ts", "b.ts"]],
+	] as const) {
+		const typeFiles = new Map([
+			["a.ts", "export type A=1"],
+			["b.ts", 'import {A} from "./a"'],
+			["c.ts", 'import "./b"'.padEnd(secondImporterBytes)],
+			["large", " ".repeat(800)],
+		])
+		const sharedTypeDecision = decideInspectionRead({
+			...readInput,
+			previous: { ...previousRead, fileNoteVersion: 1, map: readTestMap(typeFiles) },
+			current: readTestMap(new Map(typeFiles).set("a.ts", "export type A=2")),
+		})
+		expect(sharedTypeDecision).toMatchObject({ mode: "incremental", paths })
+	}
+})
+
 test("a read that was confirmed as full because its neighbors did not fit stays full", () => {
 	const confirmedRead = { ...readInput, usesFileNotes: true, isFullForCoverage: true }
 	expect(decideInspectionRead(confirmedRead)).toMatchObject({ mode: "full", reasons: ["coverage"] })
 
 	// name only the reasons that hold by themselves, if there are any
-	expect(decideInspectionRead({ ...confirmedRead, alias: "two" }).reasons).toEqual(["model"])
+	expect(decideInspectionRead({ ...confirmedRead, ownerFull: true }).reasons).toEqual(["owner"])
 })
 
 test("a read that is already full never walks the neighbors of its files", () => {
@@ -423,14 +494,20 @@ function toAllowanceFile({
 test("a changed module pick preserves deleted files but omits deselected files still in the tree", () => {
 	// Omit one file still in the tree and remove another from the repository.
 	const current = readTestMap(new Map([["new", "hello"]]))
-	const result = decideInspectionRead({
+	const changedModulePickInput = {
 		...readInput,
 		previous: { ...previousRead, fileNoteVersion: 1 },
 		selection: "changed",
 		current,
 		unreadPaths: new Set(["two"]),
 		policyAdditions: new Set(["new"]),
-	})
-	expect(result.removed).toEqual(["one"])
-	expect(result.changedBytes).toBe(3)
+	}
+	const readDecision = decideInspectionRead({ ...changedModulePickInput, usesFileNotes: true })
+	expect(readDecision.removed).toEqual(["one"])
+	expect(readDecision.changedBytes).toBe(3)
+	expect(readDecision.reasons).not.toContain("selection")
+
+	// expect the same on a model without file notes, and a full read of the changed pick only if the last read left none
+	expect(decideInspectionRead(changedModulePickInput).reasons).not.toContain("selection")
+	expect(decideInspectionRead({ ...changedModulePickInput, previous: previousRead }).reasons).toContain("selection")
 })

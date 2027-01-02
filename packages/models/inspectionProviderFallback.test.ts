@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { type InspectionModelAttempt, repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionModelCalls"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
@@ -211,7 +212,7 @@ test("a rejected own key never leaves its provider when all verified models fail
 		inspectionKind: "quality",
 	})
 	spyOn(execution, "inspectionGrant").mockResolvedValue(customerGrant)
-	spyOn(execution, "customerInspectionGrant").mockResolvedValue({ ...customerGrant, modelId: "gpt-6.1" })
+	spyOn(inspectionBillingPin, "customerInspectionGrant").mockResolvedValue({ ...customerGrant, modelId: "gpt-6.1" })
 	spyOn(modelCallRows, "saveInspectionAttempt").mockResolvedValue(undefined)
 	// Reject each route without spending or exposing the request.
 	const pause = spyOn(execution, "pauseInspectionProvider").mockResolvedValue(undefined)

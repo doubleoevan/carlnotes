@@ -96,7 +96,7 @@ export function createInspectionCitations(
 			line: firstSite.line,
 			findingType,
 			reason: redactSecretValues(reason, secretValues),
-			citedSites: distinctSites.map(({ path, line }) => ({ filePath: path, line })),
+			citedSites: distinctSites.map(({ path: filePath, line }) => ({ filePath, line })),
 		}
 	}
 	return { isSiteVisible, namingSites, toRejectionDecision }

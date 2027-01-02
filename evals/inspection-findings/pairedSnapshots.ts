@@ -104,7 +104,7 @@ export async function pairedSnapshots(): Promise<{
 	// build both maps and compare their inspection scope
 	const { map: beforeMap } = await readSnapshotSource({ snapshotFiles: before, inspectionKind: "performance" })
 	const { map: afterMap } = await readSnapshotSource({ snapshotFiles: after, inspectionKind: "performance" })
-	const identity = { rules: "2", alias: "paired", selection: "all" }
+	const identity = { rules: "2", selection: "all" }
 	const previous = { map: beforeMap, ...identity, lastFullAt: "2026-11-01T00:00:00Z" }
 	const decision = decideInspectionRead({
 		...identity,

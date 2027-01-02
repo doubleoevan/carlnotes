@@ -147,7 +147,7 @@ export function toReportTool({
 			if (reportOutcome.isError) {
 				const rejectionDecision = verificationRejection(input, reportOutcome.text)
 				if (visibleSites?.length) {
-					rejectionDecision.citedSites = visibleSites.map(({ path, line }) => ({ filePath: path, line }))
+					rejectionDecision.citedSites = visibleSites.map(({ path: filePath, line }) => ({ filePath, line }))
 				}
 				onDecision?.(rejectionDecision)
 			}

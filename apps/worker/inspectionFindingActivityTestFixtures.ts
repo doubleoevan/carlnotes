@@ -18,6 +18,7 @@ import { pinInspectionReadSelection } from "@carlnotes/pipeline/inspections/insp
 import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import { toInspectionCheckpointFixture } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import { withInspectionFixture } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
+import { INSPECTION_MAP_VERSION } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import * as installedReader from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { loadPinnedInspection } from "@carlnotes/pipeline/inspections/pinnedInspection"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -57,8 +58,8 @@ export const EARLIER_SNAPSHOT_FILES = new Map([
 	["src/catalog.ts", CATALOG_TEXT],
 ])
 
-// how a deploy leaves the Topic's read baseline, on the earlier map version or as a value that fails to decode
-type BaselineLoss = "earlierMapVersion" | "undecodable"
+// how a deploy leaves the Topic's read baseline: on the earlier map version, as a value that fails to decode, or usable
+type BaselineLoss = "earlierMapVersion" | "undecodable" | "none"
 
 type SeededInspection = {
 	inspectionId: string
@@ -79,14 +80,17 @@ export async function withSeededInspection(
 		snapshotFiles = SNAPSHOT_FILES,
 		earlierFiles = SNAPSHOT_FILES,
 		baselineLoss = "earlierMapVersion",
+		baselineAiModelAlias = "fixture",
 		isSelectionPinned = false,
 	}: {
 		readMode: "full" | "incremental"
 		checkpoint?: InspectionCheckpoint
 		snapshotFiles?: Map<string, string>
-		// the files of the earlier commit, how the deploy leaves the baseline, and whether the first attempt pinned a selection
+		// the files of the earlier commit, how a deploy leaves the baseline, the model that the baseline names,
+		// and whether the first attempt pinned a selection
 		earlierFiles?: Map<string, string>
 		baselineLoss?: BaselineLoss
+		baselineAiModelAlias?: string
 		isSelectionPinned?: boolean
 	},
 	run: (seededInspection: SeededInspection) => Promise<void>,
@@ -129,7 +133,8 @@ export async function withSeededInspection(
 		// the read evidence of the earlier commit, on a map of the version that the deploy left
 		const toReadBaseline = (mapVersion: number): Record<string, unknown> => {
 			const readEvidence = toTestReadEvidence(readTestMap(earlierFiles), EARLIER_COMMIT_SHA)
-			return { ...readEvidence, map: { ...readEvidence.map, version: mapVersion }, policyKey: EARLIER_POLICY_KEY }
+			const repositoryMap = { ...readEvidence.map, version: mapVersion }
+			return { ...readEvidence, map: repositoryMap, alias: baselineAiModelAlias, policyKey: EARLIER_POLICY_KEY }
 		}
 		// pin the read that the owner confirmed and store the read's selection
 		await db
@@ -140,7 +145,7 @@ export async function withSeededInspection(
 
 		// the first attempt planned against a baseline of the current map version and pinned its selection
 		if (isSelectionPinned) {
-			await storeReadBaseline(toReadBaseline(2))
+			await storeReadBaseline(toReadBaseline(INSPECTION_MAP_VERSION))
 			const pinnedInspection = await loadPinnedInspection(inspectionId)
 			const firstReadPlan = await planInspectionRead({
 				...pinnedInspection,
@@ -151,9 +156,10 @@ export async function withSeededInspection(
 			})
 			await pinInspectionReadSelection(pinnedInspection, firstReadPlan)
 		}
-		// a deploy then leaves the baseline on the earlier map version, or a baseline fails to decode
+		// store the baseline as the deploy leaves it: on the earlier map version, undecodable or usable
 		const undecodableBaseline = sql`${JSON.stringify(encryptPrivateText("not packed read evidence"))}::jsonb`
-		await storeReadBaseline(baselineLoss === "undecodable" ? undecodableBaseline : toReadBaseline(1))
+		const mapVersion = baselineLoss === "none" ? INSPECTION_MAP_VERSION : INSPECTION_MAP_VERSION - 1
+		await storeReadBaseline(baselineLoss === "undecodable" ? undecodableBaseline : toReadBaseline(mapVersion))
 
 		// the checkpoint that the earlier replica charged
 		if (checkpoint) {

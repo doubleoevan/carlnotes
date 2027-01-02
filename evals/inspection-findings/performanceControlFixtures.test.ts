@@ -204,19 +204,16 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 			})
 			// run the fixture and check completion
 			const escalations = new Set<string>()
-			const pass = await runFixtureInspectionFindingPass(
-				fixture,
-				undefined,
-				frozen,
-				undefined,
-				({ openFileJudgments = {} }) => {
+			const pass = await runFixtureInspectionFindingPass(fixture, {
+				frozenRead: frozen,
+				observePass: ({ openFileJudgments = {} }) => {
 					for (const { activeAnalysis } of Object.values(openFileJudgments)) {
 						if (activeAnalysis && activeAnalysis.cursor >= 0) {
 							escalations.add([activeAnalysis.identity, activeAnalysis.cursor].join("/"))
 						}
 					}
 				},
-			)
+			})
 			// compare the measured transition with the actual number of follow-ups
 			expect(escalations.size).toBe(1)
 			expect(judgment.followUpCount()).toBe(1)

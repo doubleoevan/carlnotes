@@ -18,6 +18,7 @@ import {
 	MAX_TOPIC_VIDEO_RENDER_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import {
+	ApplicationFailure,
 	CancellationScope,
 	condition,
 	defineSignal,
@@ -190,7 +191,8 @@ async function runDurableInspection(
 		// Publish the available results before any optional work.
 		const comparisonResult = await attemptInspectionActivity(() => compareInspectionFindingsActivity(input), null)
 		if (!comparisonResult && !(await publishInspectionFallbackActivity(input))) {
-			throw new Error("Inspection has no reportable evidence")
+			// Temporal ends the workflow only for its own failures, and repeats the step after any other error.
+			throw ApplicationFailure.nonRetryable("Inspection has no reportable evidence")
 		}
 		await succeedInspectionActivity(inspectionId)
 		await writeStage("recording")

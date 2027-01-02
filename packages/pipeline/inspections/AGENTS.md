@@ -72,7 +72,10 @@
 - `previewInspectionLeads.ts` collects the same file and map leads for warm estimates and offline scoring.
 - Use `estimateFileNotes.ts` for qualified quotes and price missing bytes separately from due leads in `fileReadEstimate`. Use actual counts
   after discovery without increasing the hold. Retain the reservation and hard cutoff when a user presses Stop.
-- Share the groups in `inspectionKindFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
+- Share the groups in `inspectionKindFiles.ts`. Apply shared exclusions and Git attributes before measurement and
+  snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration
+  for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read
+  only additions to a compatible baseline. Another model keeps the baseline and reads only what changed since then.
 - `inspectionScopes.ts` owns the versioned subject paths. `inspectionSubjectPatterns.ts` holds the words and the
   libraries that say which subject a file's code belongs to. Its `rustOperationPatternsBySubject`,
   `jvmOperationPatternsBySubject`, `phpOperationPatternsBySubject`, `csharpOperationPatternsBySubject` and
@@ -114,7 +117,7 @@
   `loadFindingReadInputs` in `inspectionReadBinding.ts` decides it, and `decodeReadEvidence` in
   `inspectionReadHistory.ts` decodes and checks a stored baseline without throwing.
 - A read's evidence lists the languages that the read parsed as syntax in `syntaxLanguages`. `needsSyntaxBaseline` in
-  `inspectionReadHistory.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
+  `inspectionSyntaxLanguages.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
   `planInspectionRead` and `loadInspectionFileChanges` both call it, so the preview, the read and the rechecks agree.
   Its table names the extensions of each language that gained syntax support after map version 2: `.py`, `.rs`, `.java`,
   `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, `.cs`, `.vue`, `.svelte`, and the endings and names
@@ -162,7 +165,9 @@ tree through GitHub's api. It reads a tree that GitHub cuts short folder by fold
 encrypted in Redis for ten minutes. `inspectionReadDependencies.ts` adds the Performance and Security dependencies of an
 ordinary incremental read from the old and new edges and settings. `pythonJobDispatch.ts` links Python handlers to their
 dispatchers and producers. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned
-selection, and `inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the `syntaxLanguages`
+selection, and `inspectionReadHistory.ts` saves coverage and the baseline. `inspectionModuleNotes.ts` keeps a short note
+on each file for the next read, and `earlierModelReads.ts` says which files an earlier model read last. The read
+evidence lists the `syntaxLanguages`
 that the read's reader parsed as syntax. The list replaced the Python marker `hasPythonSyntax`, which a read never
 writes. Evidence stored before the list has the base languages, and Python too if it has the marker.
 `needsSyntaxBaseline` checks whether a selected path, such as a `.py`, `.rs`, `.java`, `.kt`, `.php`, `.cs` or `.rb`
@@ -193,11 +198,13 @@ changed.
 and the current map: its importers and the files whose calls reach one of its exported names through re-exports, within
 fixed limits per call and per map. A read with file notes stops there and takes them whatever their size, together with
 each file whose import now finds another file. In an ordinary read a file that exports a symbol or has queries also adds
-the current callers of those callers, and an expansion over the allowance needs a full read. A neighbor is always a file
-of the current map, so a file that the selection policy leaves out is never selected. The read baseline keeps each
-file's calls through re-exports, once and without their lines, because the next read compares only those calls.
-`inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the incremental read between
-two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored baseline.
+the current callers of those callers, and an expansion over the allowance needs a full read. After a read with file
+notes a model without them takes the direct neighbors of any size too, so a switch of the model never needs a full read.
+A neighbor is always a file of the current map, so a file that the selection policy leaves out is never selected. The
+read baseline keeps each file's calls through re-exports, once and without their lines, because the next read compares
+only those calls. `inspectionMapTestFixtures.ts` builds a source file as the source reader lists it and plans the
+incremental read between two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored
+baseline.
 
 `inspectionReadPreview.ts` schedules and caches existing Topics' quotes. `estimateInspectionRead.ts` prices the selected files and both start choices. A person's preview for an existing Topic runs on the inspections worker through
 `runInspectionReadPreviewWorkflow`. The new Topic dialog prices a pinned archive in the API's reader child when the catalog has published entries. The sweep measures the selection from
@@ -245,7 +252,7 @@ retained rejections on the paired revision. Follow the existing registry and pro
    text can end at its batch, as Rust's renamed re-exports do. State that limit in the language's spec. Follow
    re-exports through both maps. Keep only the distinct calls needed for the stored walk. Mark a completed baseline
    capable of the new syntax: add the language to `SYNTAX_LANGUAGES` in the source reader's contract and its path
-   pattern to `LATER_SYNTAX_LANGUAGE_PATH_PATTERNS` in `inspectionReadHistory.ts`.
+   pattern to `LATER_SYNTAX_LANGUAGE_PATH_PATTERNS` in `inspectionSyntaxLanguages.ts`.
    Rebuild obsolete evidence for affected selections with reason `baseline`. Keep the map version for compatible
    languages. With a lost baseline, finish a pinned selection with a gap. Rebind an unpinned read to full before spend.
 4. Add direct declarations, compatible lock resolutions, version rules and verified package uses. Keep registry reads

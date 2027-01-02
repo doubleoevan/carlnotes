@@ -1,15 +1,16 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { db } from "@carlnotes/db"
-import { customerInspectionGrant } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant } from "@carlnotes/db/inspectionBillingPin"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { readLiteLLMModelPrices } from "@carlnotes/models/litellmProxy"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
-import { priorSkillAnswers } from "./inspectionSkillHistory"
+import { findSkillAnswer } from "./inspectionSkillAnswers"
+import { priorSkillAnswers, type SkillReviewIdentities } from "./inspectionSkillHistory"
 import { inspectionSkillInputs } from "./inspectionSkillInputs"
 import { groupSkillPairs, planSkillPairs, type ReviewGroup } from "./inspectionSkillPlan"
 import { entryRows, skillReviewPrompts } from "./inspectionSkillPrompts"
-import { reusableReviews, skillReviewScope } from "./reviewInspectionSkills"
+import { reusableReviews, toSkillReviewScopes } from "./reviewInspectionSkills"
 
 // Use the archived Opus analysis exchanges for uncached bytes per token and output per request.
 const analysisBytesPerToken = 2.8064
@@ -30,10 +31,10 @@ export function reviewEstimateCents(groups: ReviewGroup[], prices: ModelTokenPri
 
 export async function estimateSkillReviews(
 	kind: InspectionKind,
-	identity: string,
+	skillReviewIdentities: SkillReviewIdentities,
 	files: Map<string, string>,
 	plan: Pick<InspectionReadPlan, "canUseFileNotes" | "prior" | "inspectionPayer"> & {
-		ownerId: string
+		billedUserId: string
 		topicId?: string
 	},
 	signal?: AbortSignal,
@@ -47,30 +48,35 @@ export async function estimateSkillReviews(
 		files.keys().some((path) => /\.(vue|svelte)$/.test(path)),
 		files.keys().some((path) => path.endsWith(".swift")),
 	)
-	const scope = skillReviewScope(kind, identity, prompts.policy)
-	const pairs = planSkillPairs({ inputs, files, kind, scope, preview: true })
+	const pairs = planSkillPairs({
+		inputs,
+		files,
+		kind,
+		...toSkillReviewScopes({ ...skillReviewIdentities, inspectionKind: kind, policy: prompts.policy }),
+		preview: true,
+	})
 	if (!pairs.some((pair) => !pair.unused)) {
 		return
 	}
-	// Reuse only answers for the current selection, role, pin and policy.
+	// Estimate the review at the prices of the model that judges the findings.
 	const modelAlias = toInspectionModelAliases(
 		kind,
 		kind === "security" || plan.canUseFileNotes ? "anthropicStandard" : "anthropicPremium",
 	).inspection
 	const prices =
 		plan.inspectionPayer === "customer"
-			? (await customerInspectionGrant(plan.ownerId, db, kind))?.rates
+			? (await customerInspectionGrant(plan.billedUserId, db, kind))?.rates
 			: await readLiteLLMModelPrices(modelAlias)
 	if (!prices) {
 		throw Error("Inspection model unavailable")
 	}
 	// Use the verified deployment's prices for both choices.
 	const fullCents = reviewEstimateCents(groupSkillPairs(pairs, files), prices)
-	// Exclude completed reviews from the incremental estimate.
+	// Exclude finished reviews of the current selection, Skill revision and policy from the incremental estimate.
 	const priorAnswers = await priorSkillAnswers(plan.topicId, plan.prior?.skillAnswers)
 	const canReuseAnswer = reusableReviews(files)
 	const pendingPairs = pairs.filter((pair) => {
-		const priorAnswer = priorAnswers?.[pair.key]
+		const priorAnswer = findSkillAnswer(priorAnswers, pair)
 		return !priorAnswer || !canReuseAnswer(priorAnswer)
 	})
 	return { full: fullCents, incremental: reviewEstimateCents(groupSkillPairs(pendingPairs, files), prices) }

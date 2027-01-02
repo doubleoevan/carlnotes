@@ -1,5 +1,4 @@
-// an inspection Topic's actions, the same on the web and in the app: the words of the Inspect button, its running label
-// and stop, Check again, and the line of each pause, failure, and refusal
+// the words of an inspection Topic's repository actions, and the line of each pause, failure, and refusal
 import type { UnknownCase } from "@carlnotes/contracts/enums"
 import type {
 	InspectionRepositoryModulesRefusal,
@@ -16,15 +15,11 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { toInspectionRefusalLine } from "./newInspection"
 
-// the words of the Inspect button, its running label and stop, the workspace picker, and the actions under the header
+// the words of the workspace picker and of the actions under the header
 export const REPOSITORY_ACTIONS_COPY = {
-	inspect: "Inspect",
-	runningLabel: "Carl is inspecting…",
-	stopLabel: "Stop this inspection",
 	recheckInspectionRepository: "Check again",
 	stillPausedLine: "Still paused.",
 	clearedLine: "The repository is back. Inspections run again.",
-	editInspection: "Edit inspection",
 	wholeRepositoryLine: "Whole repository",
 	failedLine: "That didn't go through. Try again.",
 } as const

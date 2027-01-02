@@ -293,7 +293,7 @@ for (const item of prepared) {
 		const result = await withInspectionCalls(
 			batchHash,
 			"finder",
-			() => runFixtureInspectionFindingPass(fixture, undefined, frozenRead),
+			() => runFixtureInspectionFindingPass(fixture, { frozenRead }),
 			async (attempt, hold) => {
 				await recordEvalSpend(attempt, hold)
 				calls.set(attempt.id, attempt)

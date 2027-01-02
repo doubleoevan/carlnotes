@@ -28,7 +28,7 @@ import type {
 } from "./inspectionReadPreview"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
-import { skillReviewIdentity } from "./inspectionSkillHistory"
+import { loadSkillReviewIdentities } from "./inspectionSkillHistory"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { InspectionSourceReaderOptions } from "./inspectionSourceReader"
@@ -41,14 +41,14 @@ export async function estimateInspectionRead(
 	readerOptions: Pick<InspectionSourceReaderOptions, "signal" | "timeLimitMs" | "memoryLimitBytes">,
 ): Promise<InspectionQuotes | null> {
 	// read the snapshot files
-	const { inspectionKind, inspectionModel, modulePaths, ownerId, baseline } = repositoryRowFields
+	const { inspectionKind, inspectionModel, modulePaths, ownerId, billedUserId, baseline } = repositoryRowFields
 	const skillFiles = new Map<string, string>()
 	const readSource = { reader, topicId, repository, commitSha, modulePaths, inspectionKind, skillFiles }
 	const { snapshotFiles, designerFiles } = splitDesignerFiles(await readInspectionSnapshot(readSource))
 
 	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
-		modelChanged: repositoryRowFields.modelChanged,
+		billedUserId,
 		pinnedInspectionModel: inspectionModel,
 		reader,
 		topicId,
@@ -66,6 +66,7 @@ export async function estimateInspectionRead(
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const needsFullEstimate = ownerFull || offerFullInspection || mode === "full"
 	const useNotes = shouldUseFileNotes(plan, mode)
+	// count the present owner's file notes for a next owner too, because the next owner gets a copy of these notes
 	const estimateNotes = shouldUseFileNotes(plan, needsFullEstimate ? "full" : mode)
 		? await estimateFileNotes({ topicId, ownerId, repository, inspectionKind, inspectionModel }, plan, snapshotFiles)
 		: undefined
@@ -124,19 +125,25 @@ export async function estimateInspectionRead(
 	const incrementalEstimateCents = includedFiles
 		? await estimateReadCostCents("incremental", includedBytes, includedFiles)
 		: null
-	// Use the same selection, model and payer for reuse and for the two start choices.
-	const identity = skillReviewIdentity(ownerId, topicId, repository.githubRepositoryId, plan)
-	const reviews = await estimateSkillReviews(
-		inspectionKind,
-		identity,
-		new Map([...snapshotFiles, ...skillFiles]),
-		{ ...plan, topicId, ownerId },
-		readerOptions.signal,
-	).catch((error) => {
-		readerOptions.signal?.throwIfAborted()
-		reportErrorName(error, "inspection", { step: "estimateSkillReviews" })
-		return undefined
-	})
+	// Use the same selection and payer for reuse and for the two start choices.
+	const skillReviewSelection = { topicId, githubRepositoryId: repository.githubRepositoryId, selection: plan.selection }
+	const reviews = await loadSkillReviewIdentities(skillReviewSelection)
+		.then((skillReviewIdentities) =>
+			estimateSkillReviews(
+				inspectionKind,
+				skillReviewIdentities,
+				new Map([...snapshotFiles, ...skillFiles]),
+				{ ...plan, topicId, billedUserId },
+				readerOptions.signal,
+			),
+		)
+		.catch((error) => {
+			readerOptions.signal?.throwIfAborted()
+			reportErrorName(error, "inspection", { step: "estimateSkillReviews" })
+			return undefined
+		})
+
+	// Load the past costs that the shown range comes from.
 	const histories = await priceHistory(topicId, plan.aiModelAlias, mode, needsFullEstimate, inspectionModel)
 	const reviewPrice = reviews ?? { full: 0, incremental: 0 }
 	const uncheckedFindingsCents = await estimateUncheckedFindings(topicId, inspectionKind, plan.canUseFileNotes)
@@ -222,10 +229,12 @@ async function priceHistory(
 	inspectionModel: PreviewRepository["inspectionModel"],
 ) {
 	const fullHistory = needsFullEstimate
-		? await loadSucceededInspectionCosts(topicId, db, "full", alias, inspectionModel)
+		? await loadSucceededInspectionCosts(topicId, { readAlias: alias, inspectionModel })
 		: []
 	const incrementalHistory =
-		mode === "incremental" ? await loadSucceededInspectionCosts(topicId, db, "incremental", alias, inspectionModel) : []
+		mode === "incremental"
+			? await loadSucceededInspectionCosts(topicId, { readMode: "incremental", readAlias: alias, inspectionModel })
+			: []
 
 	return { full: fullHistory, incremental: incrementalHistory }
 }

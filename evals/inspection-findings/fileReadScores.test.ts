@@ -96,14 +96,14 @@ const losses = [
 	["library-loans", "src/routes/+page.svelte", "src/lib/LoanRow.svelte", 6],
 ] as const
 
-for (const [name, path, peer, line] of losses) {
-	test("deliver and verify " + name + " " + path + " without a model call", async () => {
+for (const [name, filePath, peer, line] of losses) {
+	test("deliver and verify " + name + " " + filePath + " without a model call", async () => {
 		const fixture = await prepare(name)
 		const { source, snapshotFiles, modelFiles, inspectionKind, labels, context } = fixture
 		const notes = new Map<string, InspectionFileNote>()
 		// Reproduce the local observation that originally reached the wrong subject.
-		if (path === "dispatch/hours.ts") {
-			notes.set(path, {
+		if (filePath === "dispatch/hours.ts") {
+			notes.set(filePath, {
 				facts: [],
 				leads: [
 					{
@@ -120,13 +120,13 @@ for (const [name, path, peer, line] of losses) {
 		}
 		const pass = toFreshInspectionFindingPass(10)
 		const leads = await fixtureLeads(fixture, notes, pass)
-		const plant = labels.plantedFindings.find((row) => row.filePath === path && row.symbolName !== "startJobs")
+		const plant = labels.plantedFindings.find((row) => row.filePath === filePath && row.symbolName !== "startJobs")
 		if (!plant) {
 			throw Error("Missing plant")
 		}
 		// Require exact production kind, type, path, symbol and evidence.
 		const lead = leads.find(
-			(item) => item.path === path && item.findingType === plant.findingType && item.symbol === plant.symbolName,
+			(item) => item.path === filePath && item.findingType === plant.findingType && item.symbol === plant.symbolName,
 		)
 		if (!lead) {
 			throw Error("Missing map lead")
@@ -135,7 +135,7 @@ for (const [name, path, peer, line] of losses) {
 		expect(scorePlant(fixture, plant, [], [lead])).toMatchObject({ read: false, delivered: true })
 		const site = { filePath: peer, symbolName: "<module>", startLine: line, endLine: line, focusLine: line }
 		const report = {
-			filePath: path,
+			filePath,
 			symbolName: lead.symbol,
 			subject: FINDING_TYPE_SUBJECTS[lead.findingType],
 			findingType: lead.findingType,

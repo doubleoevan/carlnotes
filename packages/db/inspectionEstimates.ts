@@ -67,13 +67,12 @@ export async function loadInspectionEstimateCents(
 	}
 
 	// the Topic's estimate from its last succeeded Inspections of the planned mode and route
-	const succeededInspectionCosts = await loadSucceededInspectionCosts(
-		topicId,
+	const succeededInspectionCosts = await loadSucceededInspectionCosts(topicId, {
 		handle,
-		plannedWork?.mode,
-		plannedWork?.alias,
-		plannedWork?.inspectionModel,
-	)
+		readMode: plannedWork?.mode,
+		readAlias: plannedWork?.alias,
+		inspectionModel: plannedWork?.inspectionModel,
+	})
 	return toEstimateCents(inspectionRepository, succeededInspectionCosts, plannedWork)
 }
 
@@ -180,17 +179,12 @@ function toEstimateCents(
  */
 export async function loadSucceededInspectionCosts(
 	topicId: string,
-	handle: DbHandle = db,
-	readMode: "full" | "incremental" = "full",
-	readAlias?: string,
-	inspectionModel?: InspectionModel,
+	inspectionCostOptions: SucceededInspectionCostsOptions = {},
 ): Promise<SucceededInspectionCost[]> {
-	const succeededInspectionCostsByTopicId = await loadSucceededInspectionCostsByTopicId([topicId], {
-		handle,
-		readMode,
-		readAlias,
-		inspectionModel,
-	})
+	const succeededInspectionCostsByTopicId = await loadSucceededInspectionCostsByTopicId(
+		[topicId],
+		inspectionCostOptions,
+	)
 	return succeededInspectionCostsByTopicId.get(topicId) ?? []
 }
 
@@ -211,12 +205,14 @@ export async function countUncheckedInspectionFindings(topicId: string): Promise
 	return uncheckedFindingsRow?.findingCount ?? 0
 }
 
-// the handle that reads, and the read mode and the route of the Inspections that count
+// the handle that reads, and the read mode, the route and the model of the Inspections that count
 type SucceededInspectionCostsOptions = {
 	handle?: DbHandle
 	readMode?: "full" | "incremental"
 	readAlias?: string
 	inspectionModel?: InspectionModel
+	// true to count only the Inspections that the Topic's owner paid for
+	isOnlyPaidByOwner?: boolean
 }
 
 // Adjust only the settled writing charge. Keep unknown legacy receipts and customer rates unchanged.
@@ -238,7 +234,13 @@ function platformScriptAdjustmentDollars(): ReturnType<typeof sql> {
 // each Topic's latest succeeded Inspections' costs, newest first, read for every Topic at once
 async function loadSucceededInspectionCostsByTopicId(
 	topicIds: string[],
-	{ handle = db, readMode = "full", readAlias, inspectionModel }: SucceededInspectionCostsOptions = {},
+	{
+		handle = db,
+		readMode = "full",
+		readAlias,
+		inspectionModel,
+		isOnlyPaidByOwner = false,
+	}: SucceededInspectionCostsOptions = {},
 ): Promise<Map<string, SucceededInspectionCost[]>> {
 	if (topicIds.length === 0) {
 		return new Map()
@@ -264,10 +266,17 @@ async function loadSucceededInspectionCostsByTopicId(
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspections.ownerId))
+		// join the subscription of the Topic's owner, who pays for the next Inspection
+		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspectionRepositories.ownerId))
 		.where(
 			and(
 				inArray(inspections.topicId, topicIds),
+				isOnlyPaidByOwner
+					? and(
+							eq(inspections.billedUserId, inspectionRepositories.ownerId),
+							eq(inspections.isPlatformSponsored, false),
+						)
+					: undefined,
 				eq(inspections.status, "succeeded"),
 				eq(inspections.inspectionKind, inspectionRepositories.inspectionKind),
 				eq(inspections.isPassStoppedAtBudget, false),

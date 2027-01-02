@@ -2,6 +2,7 @@
 // an incremental read parses every selected file. a publication, a resume and a manual start select no read evidence.
 // a baseline that the plan cannot use plans a full read and never throws, and a resumed read plans the same selection.
 // a changed guide plans a small Quality read, and a guide that comes, goes or moves plans a full one.
+// a baseline with the earlier version of a package rule still plans an incremental read.
 // a small read with the notes of every file selects the direct neighbors alone, and a confirmed read keeps its mode.
 // a first attempt reads past the files that the reader cannot read, and a missing binary plans a full degraded read
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
@@ -117,7 +118,7 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 	const runningInspection = {
 		id: "inspection-2",
 		topicId: "topic-1",
-		ownerId: "owner-1",
+		billedUserId: "owner-1",
 		commitSha: NEXT_COMMIT_SHA,
 		inspectionKind: "performance",
 		trigger: "manual",
@@ -141,7 +142,7 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 		commitSha: NEXT_COMMIT_SHA,
 		inspectionKind: "performance" as const,
 		modulePaths: null,
-		charge: { inspectionId: "inspection-2", ownerId: "owner-1", reservedCents: 0 },
+		charge: { inspectionId: "inspection-2", billedUserId: "owner-1", reservedCents: 0 },
 	}
 	expect(await findInspectionResumeSource(resumeOptions)).toBeNull()
 	const manualStart = startInspection({ topicId: "topic-1", trigger: "manual", startedByUserId: "owner-1" })
@@ -304,7 +305,32 @@ test("a changed guide plans a small Quality read, and an added, a removed or a m
 		.set("src/db/AGENTS.md", "Limit each query. Read the [rules](../../docs/rules.md).\n")
 	for (const snapshotFiles of [filesWithAddedGuide, filesWithRemovedGuide, filesWithMovedGuide]) {
 		const readPlan = await planAgainstBaseline({ readEvidence, snapshotFiles, inspectionKind })
-		expect(readPlan.decision).toMatchObject({ mode: "full", reasons: ["selection"] })
+		expect(readPlan.decision).toMatchObject({ mode: "full", reasons: ["rules"] })
+	}
+})
+
+test("a baseline from before the packages of a parent workspace still plans an incremental read", async () => {
+	// the policy keys of the earlier release. one version in each key is lower than the current version
+	for (const [inspectionKind, policyKey] of [
+		["upgrades", "1.16.9"],
+		["quality", "1.13.9.10.12.8"],
+	] as const) {
+		expect(policyKey).not.toBe(inspectionPolicyKey(inspectionKind))
+
+		// store the rules and the selection that a read of this kind plans
+		const readEvidence = { ...toLastRead(), policyKey }
+		const { rules, selection } = await planAgainstBaseline({
+			readEvidence,
+			snapshotFiles: LAST_READ_FILES,
+			inspectionKind,
+		})
+		Object.assign(readEvidence, { rules, selection })
+
+		// plan the read of the next commit, which changes one file
+		const { decision } = await planAgainstBaseline({ readEvidence, inspectionKind })
+		expect(decision).toMatchObject({ mode: "incremental", reasons: [] })
+		expect(decision.paths).toContain("src/db/orders.ts")
+		expect(decision.paths).not.toContain("src/users.ts")
 	}
 })
 
@@ -368,7 +394,8 @@ test("a first attempt with a missing binary plans the same full read of a degrad
 	expect([...snapshotFiles.keys()]).toEqual(["src/a.ts", "src/b.ts"])
 })
 
-test("the first plan after a model edit explains a full read even without a usable previous map", async () => {
+test("a baseline that an earlier release cleared for a new model plans a full read with reason baseline", async () => {
 	const plan = await planAgainstBaseline({ readEvidence: { modelChanged: true } })
-	expect(plan.decision).toMatchObject({ mode: "full", reasons: ["model"] })
+	expect(plan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
+	expect(plan.isBaselineUnusable).toBe(true)
 })

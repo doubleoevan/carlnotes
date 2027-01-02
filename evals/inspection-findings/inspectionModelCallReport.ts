@@ -87,13 +87,14 @@ export function requestedInspectionAlias(
 }
 
 /**
- * Lists the serving models and counts calls outside the expected aliases or served by a different model.
+ * Lists the serving models and counts calls outside the expected aliases or served by a different model. Without an
+ * analyzer, the report expects the judgment model of an Inspection that the platform pays for.
  */
 export function toInspectionModelCallReport({
 	attempts,
 	inspectionKind,
 	inspectionModel = currentInspectionModel(inspectionKind),
-	analyzer = findingDecisionModel(inspectionKind),
+	analyzer = findingDecisionModel(inspectionKind, { inspectionModel, inspectionPayer: "platform" }),
 }: {
 	attempts: InspectionModelAttempt[]
 	inspectionKind: InspectionKind

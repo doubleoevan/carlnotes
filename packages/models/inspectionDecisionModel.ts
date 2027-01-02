@@ -3,19 +3,24 @@ import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums
 import type { InspectionCallRole } from "@carlnotes/contracts/inspectionModelCalls"
 import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
 import { canShareInspectionReads } from "@carlnotes/server/inspectionSettings"
-import { inspectionCallContext } from "./inspectionCallContext"
+import { type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
 
 // Recognize the same unavailable route through the provider wrapper and its cause.
 export const DECISION_MODEL_UNAVAILABLE = "Inspection judgment model unavailable"
 
 /**
- * Chooses the judgment model independently of the discovery tier.
+ * Chooses the judgment model independently of the discovery tier. The reader's model and payer come from the current
+ * call, or from a scope that the caller passes.
  */
-export function findingDecisionModel(kind: InspectionKind): InspectionModel {
+export function findingDecisionModel(
+	kind: InspectionKind,
+	scope:
+		| Pick<InspectionCallContext, "inspectionModel" | "inspectionPayer" | "fixtureAnalyzer">
+		| undefined = inspectionCallContext.getStore(),
+): InspectionModel {
 	if (kind === "security") {
 		return "anthropicStandard"
 	}
-	const scope = inspectionCallContext.getStore()
 	if (scope?.fixtureAnalyzer) {
 		return scope.fixtureAnalyzer
 	}

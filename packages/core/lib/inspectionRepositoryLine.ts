@@ -58,6 +58,7 @@ export type RepositoryCommit = { label: string; url: string; subject: string | n
 const READ_REASON: Record<string, string> = {
 	owner: "The owner asked Carl to read the full selection again.",
 	selection: "The selected workspaces changed.",
+	rules: "The rules for this inspection changed.",
 	baseline: "Carl couldn’t verify the last inspection against this commit.",
 	model: "The inspection model changed.",
 	age: "The last full read was at least 90 days ago.",

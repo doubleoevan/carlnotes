@@ -991,7 +991,7 @@ master key and no shared storage. Verify all four prices and deployments at `/mo
 Set `LITELLM_BASE_URL` on the test process to that loopback URL. Stop only the container you started.
 
 The December 23 Java and December 24 PHP reports each confirm 39/39 issues and 97/97 labels in both modes.
-All 856 requests in the offline comparison matched. Keep the released Astra 6.2 routes and recommendations.
+All 856 requests in the offline comparison matched. Keep the released Astra 6.2 routes.
 The proposed replacement missed a planted issue and reported a false positive. No new provider qualified.
 The ledger's `model_attempts`, `charges` and `refused_reservations` tables distinguish completed calls from
 holds and denied attempts. A missing, unresolved, refused or off-model result cannot qualify a reader.
@@ -1014,6 +1014,23 @@ production planner and rechecks, then grades the resulting open issues. Tech Sta
 The results record actual model IDs, setup dollars, target receipt dollars, scope usage, changed-path coverage, failures
 and scores. Sum setup and target costs for total spend. Only complete fixtures and comparable complete history inform
 estimates.
+
+`--suite model-switch` checks an incremental read after the owner saves another model. It reads each fixture on the
+other model's baseline, then on the model's own baseline. The new model must find the same planted issues in both reads
+and close no finding of the other model's baseline. The suite runs three changes of the model on seven fixtures each:
+Opus to Fable, Fable to Opus and Opus to GPT-6.2 Astra. Security has no fixture here, because it runs on Opus alone.
+Each change passes or fails by itself, and one with a missing or unfinished fixture reports `not finished`. Every read
+takes the route that an Inspection takes, so none of these reads starts from file notes. A small read looks again only
+at issues in a changed file or beside one. So three fixtures get another edit than in the other suites, one beside their
+planted issues. Print the 21 reads with their selected files and the issues in them, without a model call:
+
+```bash
+bun run eval:inspection-findings --suite model-switch --plan
+```
+
+A paid run needs `INSPECTION_EVAL_LEDGER`. It saves each comparison to `<spend record>.model-switch.json`, and a second
+run on the same spend record reads only what the first one did not finish. `modelSwitchEval.ts` holds the suite, and
+`modelSwitchEval.test.ts` runs it offline with a scripted model behind the real aliases, prices and receipts.
 
 `inspection-findings/carlNotesFixture.ts` holds the pinned commit, its temporary export and the checks for the shared
 worker and guarded calls. It loads the export with `loadInspectionFixture`. `carlNotesDogfoodEval.ts` runs the dogfood

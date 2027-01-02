@@ -7,6 +7,7 @@ import { configuredModelId, readLiteLLMModelPrices } from "@carlnotes/models/lit
 import { inspectionScriptModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { selectDueLeads } from "./dueInspectionLeads"
+import { toEarlierModelByPath } from "./earlierModelReads"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import {
 	evidenceDigest,
@@ -66,11 +67,14 @@ export async function estimateFileNotes(
 	const analyzer = inspectionModel
 	const route = evidenceDigest([identity, prompt.identity, inspectionModel, payer, inspectionKind])
 	const samples = await fileReadSamples(topicId, route)
-	// Keep missing bytes independent of whether a full analysis was requested.
-	const missing = new Map(
-		inputs.filter((input) => !cached.has(input.digest)).map((input) => [input.digest, input.file.bytes]),
-	)
-	const missingBytes = [...missing.values()].reduce((sum, value) => sum + value, 0)
+	// Map each unselected file to the earlier model that read the file last. An incremental read skips these files.
+	const earlierModelByPath = toEarlierModelByPath({
+		priorRead: plan.prior,
+		aiModelAlias: plan.aiModelAlias,
+		filePaths: snapshotFiles.keys(),
+		selectedPaths: plan.decision.paths,
+	})
+	const inputsWithoutNotes = inputs.filter((input) => !cached.has(input.digest))
 	// Count map checks and notes together on known files. Missing files already include both in their forecast.
 	const notes = new Map<string, InspectionFileNote>()
 	for (const input of inputs) {
@@ -89,17 +93,21 @@ export async function estimateFileNotes(
 		snapshotFiles,
 		modelFiles: masked,
 		fileRoute: route,
+		earlierModelByPath,
 	})
 	function estimate(full: boolean) {
 		const knownLeads = knownLeadCounts[full ? "full" : "incremental"]
 		const extraLeadSessions = full ? 0 : knownLeadCounts.extraLeadSessions
+		// Choose the files that this read has to read, and count the bytes of identical inputs once.
+		const inputsToRead = inputsWithoutNotes.filter((input) => full || !earlierModelByPath.has(input.path))
+		const bytesToReadByDigest = new Map(inputsToRead.map((input) => [input.digest, input.file.bytes]))
 		return fileReadEstimate({
 			defaultInspectionModel: inspectionScriptModel(inspectionKind),
 			inspectionKind,
 			inspectionModel,
 			analyzer,
-			missingBytes,
-			missingFiles: inputs.length - notes.size,
+			missingBytes: bytesToReadByDigest.values().reduce((byteCount, inputByteCount) => byteCount + inputByteCount, 0),
+			missingFiles: inputsToRead.length,
 			knownLeads,
 			extraLeadSessions,
 			samples,
@@ -117,6 +125,8 @@ type CountKnownLeadsOptions = Pick<PreviewRepository, "topicId" | "inspectionKin
 	// each file's text as a judge can see it
 	modelFiles: Map<string, string>
 	fileRoute: string
+	// the files that an incremental read skips, each with the model that read the file last
+	earlierModelByPath: ReadonlyMap<string, string>
 }
 
 type KnownLeadCounts = { full: number; incremental: number; extraLeadSessions: number }
@@ -124,7 +134,7 @@ type KnownLeadCounts = { full: number; incremental: number; extraLeadSessions: n
 // Count the leads on files that have a note: every lead for a full read, and the ones that a small read asks again with
 // the tool sessions that they need beyond the usual share. The finding pass chooses them by the same rule.
 async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<KnownLeadCounts> {
-	const { topicId, inspectionKind, plan, inputs, notes, snapshotFiles, modelFiles } = countOptions
+	const { topicId, inspectionKind, plan, inputs, notes, snapshotFiles, modelFiles, earlierModelByPath } = countOptions
 	const changedPaths = plan.decision.paths
 	// Preserve the separate package ranking path for Tech Stack.
 	if (inspectionKind === "upgrades") {
@@ -148,7 +158,7 @@ async function countKnownLeads(countOptions: CountKnownLeadsOptions): Promise<Kn
 
 	// choose the leads that a small read asks again. without the identities no lead has an earlier verdict
 	const { dueLeads, extraLeadSessions } = await selectDueLeads({
-		leads,
+		leads: leads.filter((lead) => !earlierModelByPath.has(lead.path)),
 		readMode: "incremental",
 		changedPaths,
 		earlierDecisions: plan.prior?.leadDecisions ?? {},

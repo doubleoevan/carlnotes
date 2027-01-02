@@ -51,7 +51,7 @@ export async function inspectFileLeads(options: InspectionFinderOptions): Promis
 
 async function runLeadPass(options: InspectionFinderOptions): Promise<InspectionFindingPassCheckpoint> {
 	const { inspectionKind: kind, pass, sourceRead, snapshotFiles, prior } = options
-	const { notes, digests, writes } = await discoverInspectionFiles(options)
+	const { notes, digests, writes, earlierModelPaths } = await discoverInspectionFiles(options)
 	// Preserve notes for the review without modifying discovery hints.
 	notes.forEach((note, path) => {
 		options.skillNotes?.set(path, note)
@@ -106,7 +106,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 		stored,
 		...leadIdentity,
 	})
-	const leads = available.filter((lead) => targets.has(lead.path))
+	const leads = available.filter((lead) => targets.has(lead.path) && !earlierModelPaths.has(lead.path))
 	const priorDecisions = prior?.leadDecisions ?? pair?.decisions ?? {}
 	// Ask again only about changed evidence and about the files whose notes this read has written.
 	const rewrittenPaths = [...digests].filter(([, digest]) => writes.has(digest)).map(([path]) => path)
@@ -143,7 +143,7 @@ async function runLeadPass(options: InspectionFinderOptions): Promise<Inspection
 	pass.usage.weakLeads = dueLeads.length - pass.usage.strongLeads
 	await judgeFiles({ options, files, notes, decisions, ...judgmentRules }, dueLeads, priorDecisions)
 	// Send missing files through the ordinary finder only after all settled read attempts.
-	const missing = new Set([...targets].filter((path) => !notes.has(path)))
+	const missing = new Set([...targets].filter((path) => !notes.has(path) && !earlierModelPaths.has(path)))
 	if (missing.size && !(await shouldStopFindingPass(options))) {
 		await findMissingFiles(options, missing, authorized)
 	}

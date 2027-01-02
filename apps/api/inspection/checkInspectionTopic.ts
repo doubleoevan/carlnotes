@@ -5,7 +5,7 @@ import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/
 import type { InspectionCreateRefusal, RepositoryModule } from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { db } from "@carlnotes/db"
-import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { hasInspectionSkills } from "@carlnotes/db/packageSkills"
 import { estimateSkillReviews } from "@carlnotes/pipeline/inspections/estimateSkillReviews"
 import { canUseInspectionFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
@@ -157,7 +157,7 @@ export async function checkInspectionTopic(
 	const startRefusal =
 		canCreate &&
 		(await checkInspectionStart({
-			ownerId: userId,
+			billedUserId: userId,
 			inspectionPayer,
 			trigger: "creation",
 			isPreview: action === "dialog",
@@ -381,12 +381,12 @@ async function firstEstimate(
 			const files = await readArchiveInChildProcess(archive, reviewPaths)
 			// Use the judgment rate for this payer.
 			const plan = {
-				ownerId: userId,
+				billedUserId: userId,
 				inspectionPayer,
 				canUseFileNotes: inspectionModel === "anthropicStandard" && canUseSharedReads,
 			}
-			const reviews = await estimateSkillReviews(inspectionKind, "new", files, plan)
-			estimateCents += reviews?.full ?? 0
+			const skillReviewEstimate = await estimateSkillReviews(inspectionKind, { identity: "new" }, files, plan)
+			estimateCents += skillReviewEstimate?.full ?? 0
 		}
 	} catch (error) {
 		reportErrorName(error, "inspection", { step: "estimateSkillReviews" })

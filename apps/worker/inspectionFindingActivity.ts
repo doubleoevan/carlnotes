@@ -11,6 +11,7 @@ import {
 import { readInspectionStep, toArchitectureAndCheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
 import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
+import { listPriorModuleNotes } from "@carlnotes/pipeline/inspections/inspectionModuleNotes"
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import { retryPausedProvider } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
@@ -22,11 +23,10 @@ import {
 import { planInspectionRead, shouldUseFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
-	priorInspectionNotes,
 	saveInspectionUpdate,
 	stageInspectionEvidence,
 } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
-import { skillReviewIdentity } from "@carlnotes/pipeline/inspections/inspectionSkillHistory"
+import { loadSkillReviewIdentities } from "@carlnotes/pipeline/inspections/inspectionSkillHistory"
 import {
 	loadPinnedInspection,
 	readInspectionCommit,
@@ -185,7 +185,7 @@ export async function findInspectionFindingsActivity({
 					// load the repository context for this read
 					const repositoryReadContextResult = await repositoryReadContext(
 						pinnedInspection.topicId,
-						pinnedInspection.ownerId,
+						pinnedInspection.billedUserId,
 						inspectionReadPlan.map,
 						"read",
 					).catch(async (error) => {
@@ -214,17 +214,14 @@ export async function findInspectionFindingsActivity({
 												]),
 										})
 									: undefined
+							const skillReviewIdentities = await loadSkillReviewIdentities({
+								topicId: pinnedInspection.topicId,
+								githubRepositoryId: pinnedInspection.repository.githubRepositoryId,
+								selection: inspectionReadPlan.selection,
+							})
 							activityAbortSignal.throwIfAborted()
 							return findInspectionFindings({
-								skillSource: {
-									identity: skillReviewIdentity(
-										pinnedInspection.ownerId,
-										pinnedInspection.topicId,
-										pinnedInspection.repository.githubRepositoryId,
-										inspectionReadPlan,
-									),
-									metadata: skillFiles ?? new Map(),
-								},
+								skillSource: { ...skillReviewIdentities, metadata: skillFiles ?? new Map() },
 								useFileNotes:
 									!!useFileNotes &&
 									shouldUseFileNotes(inspectionReadPlan, findingReadInputs.readMode) &&
@@ -232,6 +229,7 @@ export async function findInspectionFindingsActivity({
 									pinnedInspection.findingBudgetCents != null,
 								pinned: pinnedInspection,
 								prior: inspectionReadPlan.prior,
+								aiModelAlias: inspectionReadPlan.aiModelAlias,
 								packageChangeRead,
 								repository: pinnedInspection.repository,
 								chargedDollars: Number(pinnedInspection.cost),
@@ -252,7 +250,7 @@ export async function findInspectionFindingsActivity({
 								fieldNotes: [
 									...fieldNotes,
 									...repositoryReadContextResult.lines,
-									...priorInspectionNotes(inspectionReadPlan),
+									...listPriorModuleNotes(inspectionReadPlan),
 								],
 								modulePaths: pinnedInspection.modulePaths,
 								reservedCents,

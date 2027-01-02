@@ -343,7 +343,6 @@ test("each source comparison uses a changed tree and the production incremental 
 			fixtureName,
 			inspectionFixture.snapshotFiles,
 			inspectionFixture.labels.inspectionKind ?? "performance",
-			"anthropicStandard",
 		)
 		expect(fixturePlan.target).not.toBe(fixturePlan.previous.map.digest)
 		expect(fixturePlan.decision.mode).toBe("incremental")

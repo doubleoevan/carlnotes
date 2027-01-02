@@ -14,6 +14,7 @@ import { configuredModelId } from "@carlnotes/models/litellmProxy"
 import { readInspectionModelPrices } from "@carlnotes/models/models"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { shouldStopFindingPass } from "./analyzeInspectionLeads"
+import { toEarlierModelByPath } from "./earlierModelReads"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import {
 	evidenceDigest,
@@ -45,7 +46,7 @@ async function snapshotScope(options: InspectionFinderOptions): Promise<FileNote
 		throw Error("Inspection snapshot unavailable for note retention")
 	}
 	return {
-		ownerId: pinnedInspection.ownerId,
+		ownerId: pinnedInspection.billedUserId,
 		topicId: pinnedInspection.topicId,
 		githubRepositoryId: pinnedInspection.repository.githubRepositoryId,
 		inspectionId: pinnedInspection.inspectionId,
@@ -54,14 +55,21 @@ async function snapshotScope(options: InspectionFinderOptions): Promise<FileNote
 	}
 }
 
-type Discovery = { notes: Map<string, InspectionFileNote>; digests: Map<string, string>; writes: Set<string> }
+type Discovery = {
+	notes: Map<string, InspectionFileNote>
+	digests: Map<string, string>
+	writes: Set<string>
+	// the unselected files that an earlier model read last. this read leaves each of these files alone
+	earlierModelPaths: Set<string>
+}
 
 /** Resolve identical inputs in digest order to avoid circular waits between kinds. */
 export async function discoverInspectionFiles(options: InspectionFinderOptions): Promise<Discovery> {
 	const { pass } = options
 	const scope = await snapshotScope(options)
 	const { modelId, prompt, inputs: allInputs } = await resolveInputs(options)
-	const inputs = selectedInputs(options, allInputs)
+	const earlierModelPaths = listEarlierModelPaths(options)
+	const inputs = selectedInputs(options, allInputs).filter((input) => !earlierModelPaths.has(input.path))
 	// Accept only a complete frozen read from an offline fixture runner.
 	if (options.frozenRead && !options.pinned) {
 		const notes = new Map<string, InspectionFileNote>()
@@ -73,8 +81,13 @@ export async function discoverInspectionFiles(options: InspectionFinderOptions):
 			// Bind the verified input to its fixture path.
 			notes.set(input.path, note)
 		}
-		pass.coveredPaths = [...notes.keys()]
-		return { notes, digests: new Map(inputs.map((input) => [input.path, input.digest])), writes: new Set() }
+		pass.coveredPaths = [...notes.keys(), ...earlierModelPaths]
+		return {
+			notes,
+			digests: new Map(inputs.map((input) => [input.path, input.digest])),
+			writes: new Set(),
+			earlierModelPaths,
+		}
 	}
 	// Keep claims and accepted notes separate from paths.
 	const inputsByDigest = new Map(inputs.map((input) => [input.digest, input]))
@@ -102,10 +115,30 @@ export async function discoverInspectionFiles(options: InspectionFinderOptions):
 			notes.set(input.path, note)
 		}
 	}
-	// Publish distinct input and visible path counts separately.
+	// Publish distinct input and visible path counts separately. Count the files that an earlier model read as covered.
 	pass.usage.writtenNotes ??= 0
-	pass.coveredPaths = [...notes.keys()]
-	return { notes, digests: new Map(inputs.map((input) => [input.path, input.digest])), writes }
+	pass.coveredPaths = [...notes.keys(), ...earlierModelPaths]
+	return { notes, digests: new Map(inputs.map((input) => [input.path, input.digest])), writes, earlierModelPaths }
+}
+
+// List the unselected files that an earlier model read last. This read pays for none of these files.
+function listEarlierModelPaths({
+	readMode,
+	prior: priorRead,
+	aiModelAlias,
+	snapshotFiles,
+	selectedPaths,
+}: InspectionFinderOptions): Set<string> {
+	if (readMode !== "incremental" || !aiModelAlias) {
+		return new Set()
+	}
+	const earlierModelByPath = toEarlierModelByPath({
+		priorRead,
+		aiModelAlias,
+		filePaths: snapshotFiles.keys(),
+		selectedPaths: selectedPaths ?? [],
+	})
+	return new Set(earlierModelByPath.keys())
 }
 
 function selectedInputs(options: InspectionFinderOptions, allInputs: FileInput[]): FileInput[] {

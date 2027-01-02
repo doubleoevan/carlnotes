@@ -71,6 +71,11 @@ async function runStandaloneSuite({
 		const { runSkills } = await import("./skillsEval")
 		process.exit(await runSkills(preview))
 	}
+	// compare the read after a change of the model with the model's read on its own baseline
+	if (requestedSuite === "model-switch") {
+		const { runModelSwitchEval } = await import("./modelSwitchEval")
+		process.exit(await runModelSwitchEval(preview))
+	}
 	// check fresh Opus calls against the frozen fixture revisions
 	if (requestedSuite === "opus-release") {
 		process.exit(await runOpusRelease(preview, measuredInspectionModel))
@@ -146,7 +151,7 @@ async function selectFixtures({ requestedSuite, readMode, boundInspectionModel }
 			// Bind the predecessor to the same model and selection.
 			const pairedRead =
 				readMode === "incremental"
-					? await fixtureReadPlan(fixtureName, fixture.snapshotFiles, inspectionKind, inspectionModel)
+					? await fixtureReadPlan(fixtureName, fixture.snapshotFiles, inspectionKind)
 					: undefined
 			return { fixtureName, fixture, inspectionKind, inspectionModel, pair: pairedRead }
 		}),
@@ -178,7 +183,6 @@ async function printPreview(
 						"tech-stack",
 						new Map(Object.entries((await Bun.file(new URL("./tech-stack.json", import.meta.url)).json()).files)),
 						"upgrades",
-						boundInspectionModel,
 					)
 				: undefined
 		console.table([

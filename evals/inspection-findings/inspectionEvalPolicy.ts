@@ -1,6 +1,5 @@
 // evaluate the same pinned fixtures with independent model attempts and a real predecessor for incremental reads
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
-import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import {
 	compareInspectionMaps,
@@ -8,11 +7,15 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { INSPECTION_SCOPE_VERSION } from "@carlnotes/pipeline/inspections/inspectionScopes"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
+import { canShareInspectionReads } from "@carlnotes/server/inspectionSettings"
 import type { FixtureReport } from "./evaluateInspectionFixture"
 import { PERFORMANCE_CONTROL_FIXTURE_NAMES } from "./inspectionFixtures"
 
+// one edit of a fixture: the path of the changed file, its text in the fixture, and the text before the change
+export type PredecessorEdit = [changedPath: string, fixtureText: string, priorText: string]
+
 // Apply edits to the locked target without reading its labels. These are older implementations.
-const predecessorEdits: Record<string, [string, string, string]> = {
+const predecessorEdits: Record<string, PredecessorEdit> = {
 	"harbor-orders": [
 		"Sources/Harbor/MatchingOrders.swift",
 		"let bytes = try Data(contentsOf: archive)",
@@ -73,12 +76,13 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 
 /**
  * Rejects an escalated, empty or incompatible comparison before the fixture or its predecessor costs money.
+ * A suite can pass its own edit in place of the fixture's edit.
  */
 export async function fixtureReadPlan(
 	fixtureName: string,
 	snapshotFiles: Map<string, string>,
 	inspectionKind: InspectionKind,
-	inspectionModel?: InspectionModel,
+	predecessorEdit = predecessorEdits[fixtureName],
 ): Promise<{
 	predecessor: Map<string, string>
 	previous: NonNullable<Parameters<typeof decideInspectionRead>[0]["previous"]>
@@ -87,24 +91,22 @@ export async function fixtureReadPlan(
 	target: string
 	changedPath: string
 }> {
-	const predecessorEdit = predecessorEdits[fixtureName]
 	if (!predecessorEdit) {
 		throw new Error("Unknown paired fixture")
 	}
 	// Check the pinned target before constructing its predecessor.
-	const [changedPath, targetText, priorText] = predecessorEdit
+	const [changedPath, fixtureText, priorText] = predecessorEdit
 	const fileText = snapshotFiles.get(changedPath)
-	if (!fileText?.includes(targetText)) {
+	if (!fileText?.includes(fixtureText)) {
 		throw new Error(`Pinned fixture no longer matches ${fixtureName}`)
 	}
 	// Build the two actual trees and keep predecessor work outside the target score.
 	const predecessorFiles = new Map(snapshotFiles)
-	predecessorFiles.set(changedPath, fileText.replace(targetText, priorText))
+	predecessorFiles.set(changedPath, fileText.replace(fixtureText, priorText))
 	const { map: targetMap } = await readSnapshotSource({ snapshotFiles, inspectionKind })
 	const { map: predecessorMap } = await readSnapshotSource({ snapshotFiles: predecessorFiles, inspectionKind })
 	const readIdentity = {
 		selection: fixtureName,
-		alias: toInspectionModelAliases(inspectionKind, inspectionModel).fullRead,
 		rules: `scope-${INSPECTION_SCOPE_VERSION}`,
 	}
 	const previousEvidence = { ...readIdentity, map: predecessorMap, lastFullAt: "2026-12-10T00:00:00Z" }
@@ -133,8 +135,18 @@ export async function fixtureReadPlan(
 		decision: readDecision,
 		fileChanges: compareInspectionMaps(predecessorMap, targetMap),
 		target: targetMap.digest,
-		changedPath: changedPath,
+		changedPath,
 	}
+}
+
+/**
+ * Returns whether an Inspection on a model starts from file notes. An incremental read also needs the file notes of
+ * the model that read its baseline.
+ */
+export function canUseFileNotes(inspectionModel: InspectionModel, baselineInspectionModel = inspectionModel): boolean {
+	return [inspectionModel, baselineInspectionModel].every((checkedInspectionModel) =>
+		canShareInspectionReads(checkedInspectionModel, "platform"),
+	)
 }
 
 type InspectionEvalScore = {
@@ -261,18 +273,26 @@ type FixtureCheckResult = {
 }
 
 /**
+ * Returns whether a fixture's read finished on its own model, with a known cost for each call.
+ */
+export function isFixtureReadComplete({
+	passEnding,
+	unfinishedSubjects = [],
+	unknownReceipts,
+	otherModelCallCount,
+}: Pick<FixtureCheckResult, "passEnding" | "unknownReceipts" | "otherModelCallCount"> & {
+	unfinishedSubjects?: unknown[]
+}): boolean {
+	return passEnding === "finished" && !unfinishedSubjects.length && unknownReceipts === 0 && otherModelCallCount === 0
+}
+
+/**
  * Returns whether a Go fixture's report shows a finished read and meets the Go suite's bar.
  */
 export function passesFixtureChecks(fixtureResult: FixtureCheckResult, maximumUnlabelledFindingCount: number): boolean {
-	const isReadComplete =
-		fixtureResult.passEnding === "finished" &&
-		fixtureResult.unfinishedSubjects.length === 0 &&
-		fixtureResult.unknownReceipts === 0 &&
-		fixtureResult.otherModelCallCount === 0
-
 	// fail the suite on a missed issue, a flagged clean symbol, too many unlabelled findings or a secret leak
 	return (
-		isReadComplete &&
+		isFixtureReadComplete(fixtureResult) &&
 		fixtureResult.missedSymbols.length === 0 &&
 		fixtureResult.flaggedCleanSymbols.length === 0 &&
 		fixtureResult.unlabelledFindings.length <= maximumUnlabelledFindingCount &&

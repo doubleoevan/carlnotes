@@ -3,16 +3,16 @@
 import { expect, spyOn, test } from "bun:test"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import * as estimates from "@carlnotes/db/inspectionEstimates"
-import { inspectionPolicyKey } from "./inspectionScopes"
-import { toModulePathsHash } from "./inspectionSnapshot"
 import { startInspection } from "./startInspection"
 import {
 	cutoffSpy,
 	expectNothingWritten,
-	HEAD_COMMIT_SHA,
+	FULL_READ_QUOTE,
+	INCREMENTAL_READ_QUOTE,
 	OWNER_ID,
 	planSpy,
 	reserveSpy,
+	sentQueries,
 	spendControlSpy,
 	startManual,
 	stubbedTables,
@@ -101,37 +101,17 @@ test("a manual start with a baseline cannot bypass confirmation by omitting the 
 })
 
 test("a changed model or policy invalidates the quote before any spend", async () => {
-	// the same quote, confirmed before and after the source reader's rules changed
-	const inspectionQuote = {
-		inspectionModel: "anthropicStandard" as const,
-		topicId: TOPIC_ID,
-		ownerId: OWNER_ID,
-		ownerFull: true,
-		mode: "full" as const,
-		selection: toModulePathsHash(null, "performance"),
-		commitSha: HEAD_COMMIT_SHA,
-		alias: "fixture",
-		estimateCents: 2400,
-		payer: "platform" as const,
-		platformHoldCents: 6600,
-		customerHoldCents: 0,
-		changedBytes: 100,
-		totalBytes: 100,
-		reasons: ["owner"],
-		baseline: null,
-	}
-	const start = { topicId: TOPIC_ID, trigger: "manual" as const, startedByUserId: OWNER_ID }
-	expect((await startInspection({ ...start, quote: { ...inspectionQuote, policyKey: "1.6" } })).status).toBe("refused")
+	// refuse a quote with the policy key of older source reader rules
+	expect((await startManual(OWNER_ID, { ...FULL_READ_QUOTE, policyKey: "1.6" })).status).toBe("refused")
 	expectNothingWritten()
 
 	// Reject the earlier Fable quote even if its policy and commit still match.
-	const opusQuote = { ...inspectionQuote, policyKey: inspectionPolicyKey("performance") }
-	const fableQuote = { ...opusQuote, inspectionModel: "anthropicPremium" as const }
-	expect(await startInspection({ ...start, quote: fableQuote })).toEqual({ status: "previewRequired" })
+	const fableQuote = { ...FULL_READ_QUOTE, inspectionModel: "anthropicPremium" as const }
+	expect(await startManual(OWNER_ID, fableQuote)).toEqual({ status: "previewRequired" })
 	expectNothingWritten()
 
 	// Admit the new Opus quote for this commit.
-	expect((await startInspection({ ...start, quote: opusQuote })).status).toBe("started")
+	expect((await startManual(OWNER_ID, FULL_READ_QUOTE)).status).toBe("started")
 })
 
 test.each(["recording", "film", "speech"])("a %s pause leaves report admission open", async (pause) => {
@@ -176,15 +156,26 @@ test("a manual start at the last succeeded Inspection's commit and module paths 
 	expect((await startManual()).status).toBe("started")
 })
 
-test("choosing Opus after a Fable read allows a new read at the same commit", async () => {
-	// Refuse an unchanged Opus read on the same commit and selection.
-	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicStandard" })]
-	expect(await startManual()).toEqual({ status: "refused", refusal: "unchanged" })
+test("on an unchanged commit, a switched model starts only the full read that the owner asks for", async () => {
+	// store a last Inspection of this commit on Fable, while the saved model is Opus
+	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicPremium" })]
+	expect(await startManual(OWNER_ID, INCREMENTAL_READ_QUOTE)).toEqual({ status: "refused", refusal: "unchanged" })
 	expectNothingWritten()
 
-	// Allow an Opus read when the previous Inspection used Fable.
-	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicPremium" })]
-	expect((await startManual()).status).toBe("started")
+	// expect the owner's full read to start
+	expect((await startManual(OWNER_ID, FULL_READ_QUOTE)).status).toBe("started")
+})
+
+test("a start with a switched model keeps the incremental read of the confirmed quote", async () => {
+	// store a last Inspection of an earlier commit on Fable and a read baseline, while the saved model is Opus
+	stubbedTables.hasReadBaseline = true
+	stubbedTables.inspectionRows = [toSucceededRow({ pinnedInspectionModel: "anthropicPremium", commitSha: "0ld0000" })]
+	expect((await startManual(OWNER_ID, INCREMENTAL_READ_QUOTE)).status).toBe("started")
+
+	// expect the running row to pin the saved model and the quoted mode
+	const inspectionInsertQuery = sentQueries.find(({ text }) => text.startsWith('insert into "inspections"'))
+	expect(inspectionInsertQuery?.values).toEqual(expect.arrayContaining(["incremental", "anthropicStandard"]))
+	expect(inspectionInsertQuery?.values).not.toContain("anthropicPremium")
 })
 
 test("a pass that stopped at its limit, a newer commit, and a failed Inspection are not unchanged", async () => {
@@ -250,6 +241,6 @@ test("a member's manual start bills the owner", async () => {
 		{ ownerId: OWNER_ID, startedByUserId: "member-1", status: "running" },
 	])
 	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER_ID }))
-	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42, "performance")
+	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42, { inspectionKind: "performance" })
 	expect(cutoffSpy).not.toHaveBeenCalled()
 })

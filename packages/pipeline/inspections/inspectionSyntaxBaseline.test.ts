@@ -60,7 +60,7 @@ const LATER_LANGUAGES = [
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
 test.each(LATER_LANGUAGES)(
-	"a line-based $languageName baseline plans a full read with reason baseline and any other reason, on map version 2",
+	"a line-based $languageName baseline plans a full read with reason baseline on every model, on map version 2",
 	async ({ laterLanguageFile }) => {
 		// baselines whose reads took the file as lines. they are evidence from before the list, with and without the Python
 		// marker, and evidence staged under an older policy
@@ -81,12 +81,12 @@ test.each(LATER_LANGUAGES)(
 			expect(lineBasedPlan.map.version).toBe(2)
 		}
 
-		// keep the reason of a baseline that another model read beside the baseline reason
+		// expect the same reason for a baseline of another model
 		const otherModelPlan = await planAgainstBaseline({
 			readEvidence: { ...lastRead, alias: "earlier-model" },
 			snapshotFiles,
 		})
-		expect(otherModelPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline", "model"] })
+		expect(otherModelPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
 	},
 )
 

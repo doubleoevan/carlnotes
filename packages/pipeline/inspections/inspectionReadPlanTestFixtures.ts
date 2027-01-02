@@ -2,7 +2,7 @@
 // baseline from before the support of a later language, a read of the next commit that is planned against a stored
 // baseline, the repository of a preview, and the read evidence that a finished pass stores
 import { spyOn } from "bun:test"
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind } from "@carlnotes/contracts/enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
 import * as savedNotes from "@carlnotes/db/inspectionFileNotes"
@@ -62,9 +62,12 @@ export function toLastRead(lastReadFiles: Map<string, string> = LAST_READ_FILES)
 	return toTestReadEvidence(toStoredInspectionMap(readTestMap(lastReadFiles)), LAST_COMMIT_SHA)
 }
 
-// the Performance policy key of the release before the current selection rules
-const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey("performance").split(".")
-export const EARLIER_POLICY_KEY = [scopeVersion, Number(fileRulesVersion) - 1, ...otherVersions].join(".")
+// the Performance policy key of a release that had earlier file rules and an earlier source reader
+const [scopeVersion, ...otherPolicyVersions] = inspectionPolicyKey("performance").split(".")
+export const EARLIER_POLICY_KEY = [
+	scopeVersion,
+	...otherPolicyVersions.map((policyVersion) => Number(policyVersion) - 1),
+].join(".")
 
 /**
  * Returns a complete read at the last commit whose reader took the given languages as lines and parsed every other
@@ -80,16 +83,20 @@ export function toBaselineWithoutSyntax(
 
 // a read baseline of the last commit. read evidence is packed as the column stores it, and a stored value is returned
 // as the driver reads it
-type TestReadBaseline = { readEvidence?: unknown; storedReadEvidence?: unknown }
+type TestReadBaseline = { readEvidence?: unknown; storedReadEvidence?: unknown; inspectedCommitSha?: string }
 
 /**
  * Returns the repository's row with its read baseline, as the read plan selects the row.
  */
-export function toRepositoryRowWithBaseline({ readEvidence, storedReadEvidence }: TestReadBaseline): unknown[] {
+export function toRepositoryRowWithBaseline({
+	readEvidence,
+	storedReadEvidence,
+	inspectedCommitSha = LAST_COMMIT_SHA,
+}: TestReadBaseline): unknown[] {
 	const repositoryRow = toSelectionRow(REPOSITORY_SELECTION, {
 		ownerId: "owner-1",
 		readBaseline: readEvidence,
-		inspectedCommitSha: LAST_COMMIT_SHA,
+		inspectedCommitSha,
 		inspectionModel: DEFAULT_INSPECTION_MODEL,
 	})
 	return readEvidence === undefined ? repositoryRow.with(1, storedReadEvidence) : repositoryRow
@@ -147,13 +154,24 @@ export function planNextCommitRead({
 	})
 }
 
+// the kind and the saved model of a previewed repository, and what stops its reads
+type PreviewedRepositoryFields = {
+	inspectionKind?: InspectionKind
+	inspectionModel?: ReleasedInspectionModel
+} & Partial<Pick<typeof inspectionRepositories.$inferSelect, "accessChange" | "pausedAt" | "pauseReason">>
+
 /**
- * Stubs a Topic's Performance repository for a preview: the model's identity, its row with the read baseline, and
- * GitHub's repository with the snapshot at the next commit.
+ * Stubs a Topic's repository for its owner's preview and for a next owner's preview. It stubs the model's identity, the
+ * repository's row with the read baseline, and GitHub's repository with the snapshot of the next commit.
  */
 export function stubPreviewedRepository(
 	readBaseline: InspectionReadEvidence,
 	snapshotFiles: Map<string, string>,
+	{
+		inspectionKind = "performance",
+		inspectionModel = DEFAULT_INSPECTION_MODEL,
+		...accessAndPauseFields
+	}: PreviewedRepositoryFields = {},
 ): void {
 	// Pin the deployment and an empty cache without using the live proxy.
 	spyOn(prices, "readLiteLLMModelPrices").mockResolvedValue(
@@ -168,16 +186,17 @@ export function stubPreviewedRepository(
 	const authorizedRepository = {
 		topicId: "topic-1",
 		ownerId: "owner-1",
-		inspectionKind: "performance",
-		inspectionModel: DEFAULT_INSPECTION_MODEL,
+		inspectionKind,
+		inspectionModel,
 		githubRepositoryId: 42,
 		githubOwner: "acme",
 		githubName: "shop",
 		defaultBranch: "main",
 		repositoryVisibility: "public",
-		inspectedCommitSha: LAST_COMMIT_SHA,
+		inspectedCommitSha: readBaseline.commitSha,
 		hasReadBaseline: true,
 		inspectableBytes: 20_000,
+		...accessAndPauseFields,
 	}
 	stubConnectionPool((poolQuery) => {
 		if (!poolQuery.text.includes('from "topic_repositories"')) {
@@ -188,7 +207,7 @@ export function stubPreviewedRepository(
 			return [toSelectionRow(authorizedRepositoryColumns, authorizedRepository)]
 		}
 		return poolQuery.text.includes('"read_baseline"')
-			? [toRepositoryRowWithBaseline({ readEvidence: readBaseline })]
+			? [toRepositoryRowWithBaseline({ readEvidence: readBaseline, inspectedCommitSha: readBaseline.commitSha })]
 			: []
 	})
 
@@ -200,10 +219,9 @@ export function stubPreviewedRepository(
 		compareCommits: async () => ({ isAncestor: true, commitCount: 1 }),
 		listTree: async () => [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 1 })),
 		readFiles: async () => new Map(),
-	}
-	spyOn(installedRepositoryReader, "inspectionRepositoryReader").mockResolvedValue(
-		repositoryReader as unknown as RepositoryReader,
-	)
+	} as unknown as RepositoryReader
+	spyOn(installedRepositoryReader, "inspectionRepositoryReader").mockResolvedValue(repositoryReader)
+	spyOn(installedRepositoryReader, "createNextOwnerReader").mockResolvedValue(repositoryReader)
 	spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(snapshotFiles)
 }
 

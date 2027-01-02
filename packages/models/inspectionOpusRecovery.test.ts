@@ -1,6 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { inspectionModelNote } from "@carlnotes/contracts/inspectionReportCards"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import * as rows from "@carlnotes/db/inspectionModelCalls"
 import * as adapter from "@carlnotes/server/inspectionProviderProbe"
@@ -206,7 +207,7 @@ async function runCustomerCalls(
 		...customerInspectionGrant,
 		requiresOpus55: hasRetentionPin,
 	}))
-	spyOn(execution, "customerInspectionGrant").mockResolvedValue({
+	spyOn(inspectionBillingPin, "customerInspectionGrant").mockResolvedValue({
 		...customerInspectionGrant,
 		modelId: availableModelId,
 	})

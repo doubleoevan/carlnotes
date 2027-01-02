@@ -32,6 +32,18 @@ type SkillAnswer = (
 	| { outcome: "unaffected" | "unused" }
 ) & { reads?: CheckedRead[]; commit?: string }
 export type SkillAnswers = Record<string, SkillAnswer>
+
+/**
+ * Returns the stored answer of a pair, even if the previous release stored the answer.
+ */
+export function findSkillAnswer(
+	skillAnswers: SkillAnswers | undefined,
+	{ key, formerPairKeys = [] }: Pick<SkillPair, "key" | "formerPairKeys">,
+): SkillAnswer | undefined {
+	const storedPairKey = [key, ...formerPairKeys].find((pairKey) => skillAnswers?.[pairKey])
+	return storedPairKey === undefined ? undefined : skillAnswers?.[storedPairKey]
+}
+
 type Evidence = Pick<InspectionFinderOptions, "inspectionKind" | "snapshotFiles" | "sourceRead">
 
 // Never let an entry replace an ordinary report or change the evidence that decides its severity.

@@ -39,6 +39,7 @@ import {
 	STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import {
+	ApplicationFailure,
 	isCancellation,
 	ParentClosePolicy,
 	patched,
@@ -313,9 +314,10 @@ async function recordChapters({
 	speechTier,
 	chapterCount,
 }: RecordChaptersOptions): Promise<RecordedChapterAttempt[]> {
-	// a script with no chapter has nothing to record
+	// a script with no chapter has nothing to record. only a Temporal failure ends the workflow, because Temporal repeats
+	// the step after any other error
 	if (chapterCount === 0) {
-		throw new Error(`podcast episode ${podcastEpisodeId} has no chapter to record`)
+		throw ApplicationFailure.nonRetryable(`podcast episode ${podcastEpisodeId} has no chapter to record`)
 	}
 
 	// each chapter's speech on its tier, every one settled before the first failure fails the podcast episode

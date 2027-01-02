@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { completedDecisionReads, quoteDecisionRead } from "./decisionRelease"
@@ -37,6 +38,27 @@ test("an alias without a reported model needs exact independent deployment count
 	}
 })
 
+test("an Opus read outside the proof is judged on Opus, and every other read on Fable", () => {
+	const judgmentAttempt = { role: "recheck", status: "succeeded", modelSource: "provider" } as InspectionModelAttempt
+	const opusJudgmentAttempt = { ...judgmentAttempt, alias: "health-inspection-standard", modelId: "claude-opus-5-6" }
+	const fableJudgmentAttempt = {
+		...judgmentAttempt,
+		alias: "health-inspection-performance",
+		modelId: "claude-fable-5-2",
+	}
+	const countOtherModelCalls = (inspectionModel: InspectionModel, modelAttempt: InspectionModelAttempt): number =>
+		toInspectionModelCallReport({ attempts: [modelAttempt], inspectionKind: "performance", inspectionModel })
+			.otherModelCallCount
+
+	// expect the judgment model of an Inspection that the platform pays for
+	expect(countOtherModelCalls("anthropicStandard", opusJudgmentAttempt)).toBe(0)
+	expect(countOtherModelCalls("anthropicStandard", fableJudgmentAttempt)).toBe(1)
+	for (const inspectionModel of ["anthropicPremium", "openaiPremium", "openaiStandard"] as const) {
+		expect(countOtherModelCalls(inspectionModel, fableJudgmentAttempt)).toBe(0)
+		expect(countOtherModelCalls(inspectionModel, opusJudgmentAttempt)).toBe(1)
+	}
+})
+
 test("grade the discovery and judgment routes independently", () => {
 	const finder = {
 		role: "finder",
@@ -55,6 +77,7 @@ test("grade the discovery and judgment routes independently", () => {
 			attempts,
 			inspectionKind: "performance",
 			inspectionModel: "anthropicStandard",
+			analyzer: "anthropicPremium",
 		})
 	expect(report([finder, guidance]).otherModelCallCount).toBe(0)
 	expect(report([finder, { ...guidance, role: "recheck", modelId: finder.modelId }]).otherModelCallCount).toBe(1)

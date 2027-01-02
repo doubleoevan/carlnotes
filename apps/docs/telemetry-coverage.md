@@ -837,7 +837,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 Web and mobile share the model picker in New and Edit. A changed price reuses `visit_inspection_estimate_shown`.
 Check all four platform choices after save and reload. Check the single Security option and the hidden picker
 on connected keys and non-owner edits. A draft returns only a price. Verify a forbidden edit has no repository
-write and a save produces no `inspection_requested` event. Check the next full read's model reason, the
+write and a save produces no `inspection_requested` event. After a save of another model, check that the next read is
+incremental, runs on the saved model and names no reason for a full read. Check the
 original model on an active run and the remaining hold after recovery. Compare the recorded finding spend
 with twice the approved estimate or $500 for unquoted work. A short Budget must have no paid call.
 Keep repository paths, note text, confirmations and account balances out of events and error logs.

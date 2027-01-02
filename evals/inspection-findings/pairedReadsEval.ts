@@ -334,15 +334,15 @@ async function clientSnapshots(): ReturnType<typeof pairedSnapshots> {
 		snapshotFiles: afterSnapshot,
 		inspectionKind: clientInspectionKind,
 	})
-	const clientEvaluationIdentity = { alias: clientInspectionKind, selection: "packages/client" }
+	const clientModulePath = "packages/client"
 	const previous = {
-		...clientEvaluationIdentity,
+		selection: clientModulePath,
 		map: beforeMap,
 		rules: toRules(beforeSnapshot),
 		lastFullAt: new Date().toISOString(),
 	}
 	const decision = decideInspectionRead({
-		...clientEvaluationIdentity,
+		selection: clientModulePath,
 		usesFileNotes: true,
 		current: afterMap,
 		previous,

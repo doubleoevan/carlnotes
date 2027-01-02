@@ -383,16 +383,16 @@ function toCorrectionFields(
 	if (!firstLead || (requested?.length !== 0 && !failedRules.length)) {
 		return {}
 	}
-	const { path, subject, findingType, line } = firstLead
+	const { path: leadFilePath, subject, findingType, line } = firstLead
 	return {
 		...toCorrection(failedRules),
-		requiredReport: { filePath: path, subject, findingType, line, symbolName },
+		requiredReport: { filePath: leadFilePath, subject, findingType, line, symbolName },
 		otherReportsAtAnchor: options.pass.findings.flatMap((finding) => {
 			if (!evidence.seen.some((site) => site.path === finding.filePath && site.line === finding.focusLine)) {
 				return []
 			}
 			const hasSharedSite = finding.qualityEvidence?.sites.some(
-				(site) => site.path === path && group.some((lead) => lead.line === site.line),
+				(site) => site.path === leadFilePath && group.some((lead) => lead.line === site.line),
 			)
 			const { filePath, focusLine } = finding
 			return hasSharedSite ? [{ filePath, focusLine, findingType: finding.findingType, subject: finding.subject }] : []

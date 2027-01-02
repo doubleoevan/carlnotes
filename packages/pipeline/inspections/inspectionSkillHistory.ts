@@ -1,21 +1,37 @@
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { and, desc, eq } from "drizzle-orm"
-import type { InspectionReadPlan } from "./inspectionReadHistory"
 import type { SkillAnswers } from "./inspectionSkillAnswers"
 
-// Use the same billing and repository scope when pricing and restoring prior answers.
-export function skillReviewIdentity(
-	ownerId: string,
-	topicId: string,
-	githubRepositoryId: number,
-	{
-		selection,
-		aiModelAlias,
-		inspectionPayer,
-	}: Pick<InspectionReadPlan, "selection" | "aiModelAlias" | "inspectionPayer">,
-) {
-	return JSON.stringify([ownerId, topicId, githubRepositoryId, selection, aiModelAlias, inspectionPayer])
+// the code that a Topic's Skill reviews cover: its repository and the selected module paths
+type SkillReviewSelection = { topicId: string; githubRepositoryId: number; selection: string }
+
+/** The identity of a Topic's Skill reviews, and the identities that the previous release gave to these reviews. */
+export type SkillReviewIdentities = { identity: string; formerIdentities?: string[] }
+
+/**
+ * Returns the identity of a Topic's Skill reviews and the identities that the previous release gave to these reviews.
+ * The new identity names no user, model or payer, so a switch of one of these repeats no review.
+ */
+export async function loadSkillReviewIdentities({
+	topicId,
+	githubRepositoryId,
+	selection,
+}: SkillReviewSelection): Promise<SkillReviewIdentities> {
+	const topicInspections = await db
+		.selectDistinct({
+			billedUserId: inspections.billedUserId,
+			readAlias: inspections.readAlias,
+			inspectionPayer: inspections.inspectionPayer,
+		})
+		.from(inspections)
+		.where(eq(inspections.topicId, topicId))
+	return {
+		identity: JSON.stringify([topicId, githubRepositoryId, selection]),
+		formerIdentities: topicInspections.map(({ billedUserId, readAlias, inspectionPayer }) =>
+			JSON.stringify([billedUserId, topicId, githubRepositoryId, selection, readAlias, inspectionPayer]),
+		),
+	}
 }
 
 // Read only the latest authorized publication. Never promote a partial read to a comparison baseline.

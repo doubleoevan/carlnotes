@@ -226,10 +226,7 @@ export function refuseRepositoryRequests(): void {
 	)
 }
 
-/**
- * Runs Performance's finding pass and its architecture read on a fixture with the Performance reservation's Budget, and
- * returns the result with what the pass, the architecture read, and the context cost. It calls the model.
- */
+// the pass's own findings and each earlier finding that no recheck refuted
 function combinedFindings(
 	finalCheckpoint: NonNullable<Awaited<ReturnType<ReturnType<typeof createMemoryCheckpointStore>["read"]>>>,
 	priorInspectionFindings: VerifiedInspectionFinding[] = [],
@@ -260,17 +257,33 @@ export function fixtureReadOutcome(
 	return { reportGaps, passEnding: reportGaps.length && status === "finished" ? "partial" : status }
 }
 
-export async function runFixtureInspectionFindingPass(
-	fixture: InspectionFixture,
+type FixtureInspectionFindingPassOptions = {
 	previousRead?: {
 		fixturePair?: FixtureEvidence
 		findings: VerifiedInspectionFinding[]
 		selectedPaths: string[]
 		fileChanges: InspectionFileChanges
-	},
-	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>,
-	fixturePair?: FixtureEvidence,
-	observePass?: (pass: Readonly<InspectionCheckpoint["pass"]>) => void,
+	}
+	frozenRead?: ReadonlyMap<string, import("@carlnotes/pipeline/inspections/inspectionFileNotes").InspectionFileNote>
+	fixturePair?: FixtureEvidence
+	// whether the read uses file notes. if false, the ordinary finder reads the fixture
+	shouldUseFileNotes?: boolean
+	observePass?: (pass: Readonly<InspectionCheckpoint["pass"]>) => void
+}
+
+/**
+ * Runs an inspection kind's finding pass, rechecks and architecture read on a fixture within the kind's Budget.
+ * Returns the result with the costs of the pass, the architecture read and the context. It calls the model.
+ */
+export async function runFixtureInspectionFindingPass(
+	fixture: InspectionFixture,
+	{
+		previousRead,
+		frozenRead,
+		fixturePair,
+		shouldUseFileNotes = true,
+		observePass,
+	}: FixtureInspectionFindingPassOptions = {},
 ): Promise<FixtureInspectionFindingPass> {
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
@@ -302,7 +315,7 @@ export async function runFixtureInspectionFindingPass(
 		}
 	}
 	const inspectionOptions = {
-		useFileNotes: true,
+		useFileNotes: shouldUseFileNotes,
 		fixturePair: previousRead?.fixturePair ?? fixturePair,
 		frozenRead,
 		scopedReads: true,

@@ -29,6 +29,8 @@ export type InspectionFinderOptions = {
 	selectedPaths?: string[]
 	pinned?: PinnedInspectionRow
 	prior?: InspectionPriorRead
+	// the alias of the model that runs this read. the read leaves alone the files that an earlier model read last
+	aiModelAlias?: string
 	sharedArchitecture?: InspectionArchitecture
 	scopedReads?: boolean
 	pooledSubject?: {

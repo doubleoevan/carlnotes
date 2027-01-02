@@ -10,7 +10,7 @@ import {
 	setUpInspectionRecoveryTests,
 	withInspectionFixture,
 } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
-import { stubPackageRegistry } from "@carlnotes/pipeline/inspections/packageRegistryTestFixtures"
+import { stubNpmPagesPackage } from "@carlnotes/pipeline/inspections/packageRegistryTestFixtures"
 import { type FileRequest, toOrderFiles } from "@carlnotes/pipeline/inspections/parallelFileTestFixtures"
 import { eq } from "drizzle-orm"
 import { FIX_GUIDANCE, toRequestName } from "./findingCheckTestFixtures"
@@ -162,19 +162,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 		])
 		// refuse its release notes until the next Inspection
 		let areReleaseNotesAvailable = false
-		const publishedAt = "2026-12-01T00:00:00Z"
-		const registry = stubPackageRegistry({
-			registryHost: "registry.npmjs.org",
-			toRegistryResponse: () =>
-				Response.json({
-					"dist-tags": { latest: "1.2.0" },
-					time: { "1.0.0": publishedAt, "1.2.0": publishedAt },
-					versions: { "1.0.0": {}, "1.2.0": {} },
-					repository: { url: "git+https://github.com/example/pages.git" },
-				}),
-			repositories: {
-				"example/pages": { releases: [{ tagName: "pages@1.2.0", publishedAt, body: "Correct the readme" }] },
-			},
+		const pagesRegistry = stubNpmPagesPackage({
 			toFailureResponse: (url) =>
 				url.includes("/releases") && !areReleaseNotesAvailable ? new Response("", { status: 503 }) : undefined,
 		})
@@ -184,16 +172,16 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 
 			// expect the package's versions and notes again after a commit that leaves the manifest as it is
 			areReleaseNotesAvailable = true
-			const lastRequestCount = registry.requestedUrls.length
+			const lastRequestCount = pagesRegistry.requestedUrls.length
 			const nextFiles = new Map(packageFiles).set("src/later.ts", "export const later = 1")
 			const { nextInspection } = await inspectNextCommit(options, nextFiles)
-			const requestedPaths = registry.requestedUrls.slice(lastRequestCount).map((url) => new URL(url).pathname)
+			const requestedPaths = pagesRegistry.requestedUrls.slice(lastRequestCount).map((url) => new URL(url).pathname)
 			expect(requestedPaths).toEqual(["/pages", "/repos/example/pages", "/repos/example/pages/releases"])
 
 			// expect no gap in its report
 			expect(nextInspection.reportGaps).toBeNull()
 			expect(nextInspection.inspectionPackageChanges?.incomplete).toBe(false)
-		}).finally(registry.restoreFetch)
+		}).finally(pagesRegistry.restoreFetch)
 	},
 	30000,
 )

@@ -1,3 +1,4 @@
+import { DAY_MS } from "@carlnotes/contracts/time"
 import { toInspectionReadNeighbors } from "./inspectionReadNeighbors"
 import {
 	type InspectionRepositoryMap,
@@ -6,36 +7,36 @@ import {
 	type StoredInspectionMap,
 } from "./inspectionRepositoryMap"
 
+// how long a full read counts. the first Inspection after that reads every file again
+export const FULL_READ_LIFETIME_MS = 90 * DAY_MS
+
 type InspectionReadBaseline = {
+	// the version of the file notes that the last read left, or nothing for a read without file notes
 	fileNoteVersion?: number
 	selection: string
 	rules: string
-	alias: string
 	lastFullAt: string
 	map: StoredInspectionMap
 }
 type InspectionReadInput = {
 	// compare current and previous inputs
 	previous?: InspectionReadBaseline
-	previousAlias?: string
 	policyAdditions?: ReadonlySet<string>
 	unreadPaths?: ReadonlySet<string>
 	current: InspectionRepositoryMap
 	selection: string
 	rules: string
-	alias: string
 	// whether the read has the notes of every file, so that a neighbor costs no reading
 	usesFileNotes?: boolean
 	// whether the read was confirmed as a full one because its neighbors did not fit
 	isFullForCoverage?: boolean
-	// track the reason for a full read
-	modelChanged?: boolean
+	// track the reasons for a full read
 	first: boolean
 	ownerFull?: boolean
 	isAncestor: boolean
 	now: Date
 }
-type InspectionReadReason = "first" | "owner" | "selection" | "baseline" | "model" | "age" | "change" | "coverage"
+type InspectionReadReason = "first" | "owner" | "selection" | "rules" | "baseline" | "age" | "change" | "coverage"
 // describe the selected read and byte counts
 export type InspectionReadDecision = {
 	mode: "full" | "incremental"
@@ -144,23 +145,19 @@ type NeighborhoodOptions = {
 	removed: string[]
 	policyPaths: string[]
 	usesFileNotes: boolean
+	// whether the last read left file notes, so that this read stays incremental on a model without them too
+	hasFileNotes: boolean
 	currentBytes: number
 }
 
 // expand edits in both directions without charging already selected files to the allowance
-function expandInspectionReadNeighborhood({
-	previous,
-	current,
-	changed,
-	removed,
-	policyPaths,
-	usesFileNotes,
-	currentBytes,
-}: NeighborhoodOptions): {
+function expandInspectionReadNeighborhood(neighborhoodOptions: NeighborhoodOptions): {
 	paths: string[]
 	uncoveredNeighborPaths: string[]
 	remainingBytes: number
 } {
+	const { previous, current, changed, removed, policyPaths, usesFileNotes, hasFileNotes, currentBytes } =
+		neighborhoodOptions
 	// limit what the ordinary finder has to read. with the notes of every file, only the judges of a direct neighbor see
 	// the change, and every neighbor fits
 	const neighborByteLimit = usesFileNotes ? currentBytes : Math.min(Math.floor(currentBytes / 10), 2 * 1024 * 1024)
@@ -193,7 +190,14 @@ function expandInspectionReadNeighborhood({
 		additionalNeighborBytes += file.bytes
 		paths.add(file.path)
 	}
-	return { paths: [...paths], uncoveredNeighborPaths, remainingBytes: neighborByteLimit - additionalNeighborBytes }
+	// after a read with file notes, take the direct neighbors of any size if the wider neighborhood doesn't fit. the
+	// earlier model would take the same files, so a new model is no reason for a full read
+	if (uncoveredNeighborPaths.length && hasFileNotes) {
+		return expandInspectionReadNeighborhood({ ...neighborhoodOptions, usesFileNotes: true })
+	}
+	// return the bytes that are left for the evidence of the ordinary finder
+	const evidenceByteLimit = hasFileNotes ? currentBytes : neighborByteLimit
+	return { paths: [...paths], uncoveredNeighborPaths, remainingBytes: evidenceByteLimit - additionalNeighborBytes }
 }
 
 /**
@@ -218,9 +222,7 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 		unreadPaths: readInput.unreadPaths,
 		policyAdditions: readInput.policyAdditions,
 	})
-	const reasons: InspectionReadReason[] = readInput.modelChanged
-		? ["model"]
-		: readReasons(readInput, prior, change.bytes, totalBytes)
+	const reasons = readReasons(readInput, prior, change.bytes, totalBytes)
 	// Reuse dependencies already covered by a complete read.
 	const addedPaths = uncoveredPolicyPaths({
 		previousMap: prior,
@@ -237,6 +239,7 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 				removed: change.removed,
 				policyPaths: addedPaths,
 				usesFileNotes: readInput.usesFileNotes ?? false,
+				hasFileNotes: !!previous?.fileNoteVersion,
 				currentBytes: bytes,
 			})
 	if (!reasons.length && (uncoveredNeighborPaths.length || readInput.isFullForCoverage)) {
@@ -261,7 +264,7 @@ function readReasons(
 	totalBytes: number,
 ): InspectionReadReason[] {
 	// collect reasons for a full read
-	const { previous, first, ownerFull, selection, rules, alias, now } = readInput
+	const { previous, first, ownerFull, selection, rules, now } = readInput
 	const reasons: InspectionReadReason[] = []
 	if (first) {
 		reasons.push("first")
@@ -270,20 +273,20 @@ function readReasons(
 	if (ownerFull) {
 		reasons.push("owner")
 	}
-	// detect changes to the selection or rules
-	if (previous && ((previous.selection !== selection && !previous.fileNoteVersion) || previous.rules !== rules)) {
+	// detect a changed selection. after a read with file notes, a small read adds the newly selected files on every model
+	if (previous && previous.selection !== selection && !previous.fileNoteVersion) {
 		reasons.push("selection")
+	}
+	// detect changed rules. the rules are the app's own, and for Code Quality also the list of the repository's guides
+	if (previous && previous.rules !== rules) {
+		reasons.push("rules")
 	}
 	// reject an unusable baseline
 	if (!first && !canUseBaseline(readInput, prior)) {
 		reasons.push("baseline")
 	}
-	// check the model and baseline age
-	const previousAlias = previous?.alias ?? readInput.previousAlias
-	if (previousAlias && alias !== previousAlias) {
-		reasons.push("model")
-	}
-	if (previous && now.getTime() - Date.parse(previous.lastFullAt) >= 90 * 86400000) {
+	// check the baseline age
+	if (previous && now.getTime() - Date.parse(previous.lastFullAt) >= FULL_READ_LIFETIME_MS) {
 		reasons.push("age")
 	}
 	// check the size of the change

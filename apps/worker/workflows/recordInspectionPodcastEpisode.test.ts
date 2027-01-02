@@ -196,6 +196,17 @@ test("a chapter whose speech fails for good fails the podcast episode, because n
 	expect(steps.some((step) => step.startsWith("encode") || step.startsWith("publish"))).toBe(false)
 }, 60_000)
 
+test("a script without a chapter fails the podcast episode and ends its workflow", async () => {
+	const { steps, failureReasons, activities } = toRecordingStubs("standard")
+	activities.saveInspectionPodcastEpisodeScript = async () => ({ chapterTitles: [], findingHighlights: {} })
+
+	// the recording writes the failure once, publishes nothing, and ends
+	const recordingResult = await runRecording(activities)
+	expect(recordingResult).toBeInstanceOf(Error)
+	expect(failureReasons).toEqual(["podcast episode episode-1 has no chapter to record"])
+	expect(steps.some((step) => step.startsWith("publish"))).toBe(false)
+}, 60_000)
+
 test("a chapter refused on both script routes publishes only an interim", async () => {
 	// every chapter call is refused as invalid, through the activities' own failure wrapper
 	const { steps, failureReasons, activities, inspectionMixes } = toRecordingStubs("standard")

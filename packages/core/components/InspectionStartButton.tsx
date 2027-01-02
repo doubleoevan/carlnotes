@@ -1,12 +1,9 @@
 import { sendInspectionReadPreview, sendInspectionStart, sendInspectionStop } from "@carlnotes/client/inspectionClient"
 import { INSPECTION_KIND_NAMES, type InspectionReadPreview } from "@carlnotes/contracts/inspections"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentProps, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
-import {
-	REPOSITORY_ACTIONS_COPY,
-	toInspectionEstimateFailedLine,
-	toInspectionStartRefusalLine,
-} from "../lib/inspectionRepositoryActions"
+import { toInspectionEstimateFailedLine, toInspectionStartRefusalLine } from "../lib/inspectionRepositoryActions"
 import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
 import { toInspectionOverageLabel } from "../lib/labels"
 import { inspectionPriceText } from "../lib/newInspection"
@@ -48,6 +45,9 @@ const API_REQUESTS: InspectionStartRequests = { sendInspectionStart, sendInspect
 
 // the fields of the page read that the button reads
 type InspectionStartTopic = Pick<TopicResponse, "id" | "canStartInspection" | "inspectionRepository" | "inspectionKind">
+
+// the texts of the button, which every Inspection shares
+const INSPECTION_START_BUTTON_COPY = TOPIC_KIND_DEFINITIONS.inspection.startButton
 
 // a start or a stop sent, and the latest Inspection's status when it was sent
 type PendingInspectionAction = { action: "startInspection" | "stopInspection"; fromStatus: string | null }
@@ -102,7 +102,11 @@ export function InspectionStartButton({
 			await onReloadTopicPage()
 		} catch {
 			setPendingInspectionAction(null)
-			onWarning(REPOSITORY_ACTIONS_COPY.failedLine)
+			onWarning(
+				action === "startInspection"
+					? INSPECTION_START_BUTTON_COPY.startFailedText
+					: INSPECTION_START_BUTTON_COPY.stopFailedText,
+			)
 		}
 	}
 
@@ -140,9 +144,9 @@ export function InspectionStartButton({
 				label={
 					topic.inspectionRepository.isWaitingForRead
 						? "Waiting to read the repository…"
-						: REPOSITORY_ACTIONS_COPY.runningLabel
+						: INSPECTION_START_BUTTON_COPY.runningLabel
 				}
-				stopLabel={REPOSITORY_ACTIONS_COPY.stopLabel}
+				stopLabel={INSPECTION_START_BUTTON_COPY.stopLabel}
 				onStop={canStop ? () => void handleInspectionAction("stopInspection") : null}
 			/>
 		)
@@ -150,7 +154,7 @@ export function InspectionStartButton({
 
 	return (
 		<>
-			<Trigger label={REPOSITORY_ACTIONS_COPY.inspect} onPress={() => void openInspection()} />
+			<Trigger label={INSPECTION_START_BUTTON_COPY.startLabel} onPress={() => void openInspection()} />
 			{activeDialog && (
 				<InspectionReadDialog
 					activeDialog={activeDialog}

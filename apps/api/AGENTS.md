@@ -469,9 +469,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   /api/topics/:id/repository/module-paths`, the save, and `POST /api/topics/:id/repository/check`, Check again, through
   `@carlnotes/pipeline/inspections/inspectionRepositoryPause`.  `inspectionRepositoryModules.ts` measures the selection and returns its omitted file count. It refuses
   unknown module paths with 422 and an archived or unavailable repository with 409. A valid selection clears
-  a historical size pause. A model-only edit keeps the pause, pins the previous model for a legacy run and marks
-  the next read as full. `inspectionModelEdit.integration.test.ts` exercises owner saves on an isolated database.
-  The edit form's update and
+  a historical size pause. A model-only edit keeps the pause, pins the previous model for a legacy run and keeps
+  the last read as the next one's baseline. `inspectionModelEdit.integration.test.ts` exercises owner saves on an
+  isolated database. The edit form's update and
   `edit_topic` refuse a visibility change while the Inspection Repository is paused as `unavailable`, through
   `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,

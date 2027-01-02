@@ -23,6 +23,7 @@ import { runInspectionFindingPass } from "./inspectionFinder"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
+import type { SkillReviewIdentities } from "./inspectionSkillHistory"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
@@ -52,13 +53,13 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 
 // the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
-	skillSource?: {
-		identity: string
+	skillSource?: SkillReviewIdentities & {
 		metadata: Map<string, string>
 		load?: typeof import("@carlnotes/db/packageSkills").loadInspectionEntries
 	}
 	pinned?: InspectionFinderOptions["pinned"]
 	prior?: InspectionFinderOptions["prior"]
+	aiModelAlias?: InspectionFinderOptions["aiModelAlias"]
 	fixturePair?: InspectionFinderOptions["fixturePair"]
 	frozenRead?: InspectionFinderOptions["frozenRead"]
 	useFileNotes?: boolean

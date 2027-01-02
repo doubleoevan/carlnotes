@@ -13,6 +13,8 @@ export type SkillPair = {
 	receivers?: import("@carlnotes/contracts/sourceReader").ScriptUses["receivers"]
 	shared?: SkillPair[]
 	key: string
+	// the keys that the previous release gave to the same pair
+	formerPairKeys?: string[]
 	path: string
 	target?: string
 	publication: PublishedInspectionEntry
@@ -22,11 +24,12 @@ export type SkillPair = {
 }
 export type ReviewFile = { path: string; text: string; pairs: SkillPair[]; note?: InspectionFileNote }
 export type ReviewGroup = { files: ReviewFile[]; pairs: SkillPair[]; bytes: number }
-type PlanOptions = {
+export type PlanSkillPairsOptions = {
 	inputs: SkillInputs
 	files: ReadonlyMap<string, string>
 	kind: InspectionKind
 	scope: string
+	formerScopes?: string[]
 	actions?: InspectionPackageChange[]
 	preview?: boolean
 	notes?: ReadonlyMap<string, InspectionFileNote>
@@ -68,7 +71,11 @@ export function entryApplies(
 	)
 }
 
-function crossingTargets(binding: SkillBinding, row: PublishedInspectionEntry, options: PlanOptions) {
+function crossingTargets(
+	binding: SkillBinding,
+	row: PublishedInspectionEntry,
+	options: PlanSkillPairsOptions,
+): Map<string | undefined, InspectionPackageChange[]> {
 	const targets = new Map<string | undefined, InspectionPackageChange[]>()
 	if (entryApplies(row, binding, options.kind)) {
 		targets.set(undefined, [])
@@ -101,7 +108,11 @@ function crossingTargets(binding: SkillBinding, row: PublishedInspectionEntry, o
 const runtimeFile =
 	/(^|\/)(Dockerfile(?:\..*)?|\.nvmrc|package\.json|tsconfig(?:\..*)?\.json|\.github\/workflows\/[^/]+\.ya?ml|\.gitlab-ci.yml)$/i
 
-function usePaths(binding: SkillBinding, row: PublishedInspectionEntry, { files, inputs }: PlanOptions) {
+function usePaths(
+	binding: SkillBinding,
+	row: PublishedInspectionEntry,
+	{ files, inputs }: PlanSkillPairsOptions,
+): Set<string> {
 	const paths = new Set([...binding.paths].filter((path) => files.has(path)))
 	if (row.runtime) {
 		// Include the Swift tools version only from the declaring manifest.
@@ -129,7 +140,7 @@ function usePaths(binding: SkillBinding, row: PublishedInspectionEntry, { files,
 function reviewPaths(
 	binding: SkillBinding,
 	publication: PublishedInspectionEntry,
-	options: PlanOptions,
+	options: PlanSkillPairsOptions,
 	target: string | undefined,
 ) {
 	const { files } = options
@@ -154,8 +165,16 @@ function canProveAbsence(text: string, row: PublishedInspectionEntry) {
 	return row.removedNames.every((name) => name.length > 0 && !text.includes(name))
 }
 
+type ApplicableEntry = {
+	binding: SkillBinding
+	publication: PublishedInspectionEntry
+	target: string | undefined
+	actions: InspectionPackageChange[]
+	paths: Set<string>
+}
+
 // Check for work before building hashes or loading any review prompt.
-function* applicableEntries(options: PlanOptions) {
+function* applicableEntries(options: PlanSkillPairsOptions): Generator<ApplicableEntry> {
 	for (const binding of options.inputs.bindings) {
 		for (const publication of binding.entries) {
 			for (const [target, actions] of crossingTargets(binding, publication, options)) {
@@ -169,12 +188,12 @@ function* applicableEntries(options: PlanOptions) {
 	}
 }
 
-export function hasSkillPairs(options: PlanOptions) {
+export function hasSkillPairs(options: PlanSkillPairsOptions): boolean {
 	return !applicableEntries(options).next().done
 }
 
-export function planSkillPairs(options: PlanOptions) {
-	const { inputs, files, scope, kind } = options
+export function planSkillPairs(options: PlanSkillPairsOptions): SkillPair[] {
+	const { inputs, files, scope, formerScopes, kind } = options
 	const pairs = new Map<string, SkillPair>()
 	const hashes = new Map<string, string>()
 	const helperHashes = new Map<string, string[][]>()
@@ -214,8 +233,7 @@ export function planSkillPairs(options: PlanOptions) {
 					.filter((helperPath) => files.has(helperPath))
 					.map((helperPath) => [helperPath, fileHash(helperPath)])
 			helperHashes.set(path, dependencies)
-			const pairKey = evidenceDigest([
-				scope,
+			const pairKeyParts = [
 				kind,
 				binding.key,
 				binding.workspace,
@@ -226,10 +244,12 @@ export function planSkillPairs(options: PlanOptions) {
 				path,
 				fileHash(path),
 				dependencies,
-			])
+			]
+			const pairKey = evidenceDigest([scope, ...pairKeyParts])
 			pairs.set(pairKey, {
 				receivers: inputs.scriptUses?.get(path)?.receivers,
 				key: pairKey,
+				formerPairKeys: formerScopes?.map((formerScope) => evidenceDigest([formerScope, ...pairKeyParts])),
 				path,
 				target,
 				actions,

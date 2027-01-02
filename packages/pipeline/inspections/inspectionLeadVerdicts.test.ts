@@ -218,16 +218,16 @@ test("keep a caller and a rule for context without counting either as a local na
 })
 
 test("keep the loop subject for a repeated page operation and refuse an unrelated type", () => {
-	const path = "view/page.ts"
+	const filePath = "view/page.ts"
 	const { report, answer, decisions, pass } = judgment(
-		{ [path]: "items.map(loadPrice)" },
-		{ path, kind: "performance", subject: "databaseQueries", findingType: "nPlusOneQuery" },
+		{ [filePath]: "items.map(loadPrice)" },
+		{ path: filePath, kind: "performance", subject: "databaseQueries", findingType: "nPlusOneQuery" },
 	)
 	const subject = "frontendRenderingAndBundle"
 	answer({ report: { ...report, subject, findingType: "sequentialPageRequests" } })
 	expect(decisions.primary).toBeUndefined()
 	answer({ report: { ...report, subject } })
-	expect(pass.findings[0]).toMatchObject({ filePath: path, subject: "databaseQueries", findingType: "nPlusOneQuery" })
+	expect(pass.findings[0]).toMatchObject({ filePath, subject: "databaseQueries", findingType: "nPlusOneQuery" })
 })
 
 test("locate a delegated blocking call at its verified helper without moving independent work", () => {
@@ -265,18 +265,18 @@ test("locate a delegated blocking call at its verified helper without moving ind
 })
 
 test("follow a deployment command to its imported worker and require a citation back to the lead", () => {
-	const path = "infra/service.yml"
+	const filePath = "infra/service.yml"
 	const worker = "infra/consume.ts"
 	const launcher = "infra/main.ts"
 	const rollout = "infra/restart.yaml"
 	const sources = {
-		[path]: "terminationGracePeriodSeconds: 2\ncommand: [bun, main.ts, consume]",
+		[filePath]: "terminationGracePeriodSeconds: 2\ncommand: [bun, main.ts, consume]",
 		[worker]: "export function consume(){return new Worker('mail',send)}",
 		[launcher]: "import { consume } from './consume'",
 		[rollout]: "run: kubectl rollout restart deployment/mail",
 	}
 	const { report, answer, input, evidence, snapshotFiles, files, lead, decisions, pass } = judgment(sources, {
-		path,
+		path: filePath,
 		kind: "performance",
 		subject: "capacityAndDeploys",
 		findingType: "deployInterruptsLongWork",
@@ -305,7 +305,7 @@ test("follow a deployment command to its imported worker and require a citation 
 		report: {
 			...release,
 			supportingSites: [
-				{ ...location, filePath: path },
+				{ ...location, filePath },
 				{ ...location, filePath: worker, symbolName: "consume" },
 			],
 		},

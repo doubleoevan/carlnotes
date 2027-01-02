@@ -50,12 +50,7 @@ export async function runSuite(
 			const fixture = await readStackFixture(name)
 			const pair =
 				mode === "incremental"
-					? await fixtureReadPlan(
-							fixtureName,
-							new Map(Object.entries(fixture.files)),
-							"upgrades",
-							requestedInspectionModel,
-						)
+					? await fixtureReadPlan(fixtureName, new Map(Object.entries(fixture.files)), "upgrades")
 					: undefined
 			// Check the saved digest against the fixture just validated.
 			checkRevision(suite, saved, TECH_STACK_FIXTURES[name].digest, pair)
@@ -68,9 +63,7 @@ export async function runSuite(
 	const inspectionKind = fixture.labels.inspectionKind ?? "performance"
 	const inspectionModel = inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : requestedInspectionModel
 	const pair =
-		mode === "incremental"
-			? await fixtureReadPlan(fixtureName, fixture.snapshotFiles, inspectionKind, inspectionModel)
-			: undefined
+		mode === "incremental" ? await fixtureReadPlan(fixtureName, fixture.snapshotFiles, inspectionKind) : undefined
 	// Stop before model dispatch in a rehearsal.
 	if (planOnly) {
 		checkRevision(suite, saved, fixture.commitSha, pair, fixtureLabelsDigest(fixture.labels))

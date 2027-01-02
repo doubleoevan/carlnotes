@@ -6,10 +6,16 @@ import type { FindInspectionFindingsOptions, InspectionFinder } from "./findInsp
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { evidenceDigest, type InspectionFileNote } from "./inspectionFileNotes"
 import type { InspectionFinderOptions } from "./inspectionFinderOptions"
-import { applySkillAnswers, type SkillAnswers } from "./inspectionSkillAnswers"
-import { priorSkillAnswers } from "./inspectionSkillHistory"
+import { applySkillAnswers, findSkillAnswer, type SkillAnswers } from "./inspectionSkillAnswers"
+import { priorSkillAnswers, type SkillReviewIdentities } from "./inspectionSkillHistory"
 import { inspectionSkillInputs } from "./inspectionSkillInputs"
-import { groupSkillPairs, hasSkillPairs, planSkillPairs, type SkillPair } from "./inspectionSkillPlan"
+import {
+	groupSkillPairs,
+	hasSkillPairs,
+	type PlanSkillPairsOptions,
+	planSkillPairs,
+	type SkillPair,
+} from "./inspectionSkillPlan"
 import { skillReviewPrompts } from "./inspectionSkillPrompts"
 import { rememberUse, reviewGroup } from "./inspectionSkillTurn"
 import type { PackageChangeRead } from "./packageChangeFinder"
@@ -33,8 +39,19 @@ export type SkillReviewSession = InspectionFinderOptions & {
 	placeholderExplanation: string
 }
 
-export function skillReviewScope(kind: InspectionKind, identity: string, policy: string) {
-	return evidenceDigest([kind, identity, policy])
+type ToSkillReviewScopesOptions = SkillReviewIdentities & Pick<Prompts, "policy"> & { inspectionKind: InspectionKind }
+
+/**
+ * Returns the scope that each pair key of a Topic's Skill reviews includes, and the scopes of the previous release.
+ */
+export function toSkillReviewScopes({
+	inspectionKind,
+	identity,
+	formerIdentities,
+	policy,
+}: ToSkillReviewScopesOptions): Pick<PlanSkillPairsOptions, "scope" | "formerScopes"> {
+	const toReviewScope = (reviewIdentity: string): string => evidenceDigest([inspectionKind, reviewIdentity, policy])
+	return { scope: toReviewScope(identity), formerScopes: formerIdentities?.map(toReviewScope) }
 }
 
 // Recheck supporting reads locally before reusing a review.
@@ -104,10 +121,10 @@ export async function findThenReview(
 	}
 	// Collect the independent notes and verified package actions.
 	const { inspectionKind, packageChangeRead } = options
-	const { files, inputs, prompts, scope, resumed, review } = prepared
+	const { files, inputs, prompts, scopes: skillReviewScopes, resumed, review } = prepared
 	const notes = new Map(Object.entries(review.notes ?? {}))
 	const makePairs = () =>
-		planSkillPairs({ kind: inspectionKind, scope, files, inputs, actions: review.publication?.[0] })
+		planSkillPairs({ kind: inspectionKind, ...skillReviewScopes, files, inputs, actions: review.publication?.[0] })
 	let pairs: SkillPair[] = []
 	let savedEnding = false
 	// Capture exactly the action list the package finder independently verified.
@@ -217,10 +234,12 @@ async function restorePairs(options: SkillReviewSession, pairs: SkillPair[]): Pr
 	let reused = 0
 	// Prefer a checkpoint from the current run.
 	for (const pair of pairs) {
-		if (review.answers[pair.key]) {
+		const checkpointSkillAnswer = findSkillAnswer(review.answers, pair)
+		if (checkpointSkillAnswer) {
+			review.answers[pair.key] = checkpointSkillAnswer
 			continue
 		}
-		const answer = previous?.[pair.key]
+		const answer = findSkillAnswer(previous, pair)
 		// Recheck the supporting reads before trusting any prior answer.
 		if (pair.unused) {
 			review.answers[pair.key] = { outcome: "unused" }
@@ -264,11 +283,11 @@ async function prepareReview(options: FindInspectionFindingsOptions, finder: Ins
 		options.snapshotFiles.keys().some((path) => /\.(svelte|vue)$/.test(path)),
 		files.keys().some((path) => path.endsWith(".swift")),
 	)
-	const scope = skillReviewScope(inspectionKind, source.identity, prompts.policy)
+	const skillReviewScopes = toSkillReviewScopes({ ...source, inspectionKind, policy: prompts.policy })
 	const review: InspectionSkillReview = resumed ?? {
 		answers: {},
 		used: { skills: [], unknownVersions: inputs.unknownVersions },
 	}
 
-	return { files, inputs, prompts, scope, resumed, review }
+	return { files, inputs, prompts, scopes: skillReviewScopes, resumed, review }
 }

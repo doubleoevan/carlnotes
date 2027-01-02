@@ -1,12 +1,12 @@
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
-import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { reportWarning } from "@carlnotes/server/monitoring"
 import { and, eq, sql } from "drizzle-orm"
+import { toEarlierModelByPath, toPathsByEarlierModel, toStoredLeadDecisions } from "./earlierModelReads"
 import type { InspectionFindingsResult } from "./findInspectionFindings"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
-import { PHP_PATH_PATTERN } from "./inspectionFileRules"
+import { type InspectionModuleNote, toInspectionModuleNotes } from "./inspectionModuleNotes"
 import type { decideInspectionRead } from "./inspectionReadDecision"
 import {
 	compareInspectionMaps,
@@ -19,15 +19,17 @@ import {
 import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PinnedInspectionRow } from "./inspectionStages"
+import { needsSyntaxBaseline, toParsedSyntaxLanguages } from "./inspectionSyntaxLanguages"
 import { packLeadDecisions, unpackLeadDecisions } from "./leadDecisionFiles"
 import { hasOnlyFollowUpGaps } from "./missedInspectionChecks"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
-import { RUBY_PATH_PATTERN } from "./rubyFilePaths"
 
 export type InspectionReadEvidence = {
 	skillAnswers?: import("./inspectionSkillAnswers").SkillAnswers
 	fileNoteVersion?: number
 	leadDecisions?: import("./inspectionLeads").LeadDecisions
+	// the files that an earlier model read last, by that model's alias. this evidence's own model read every other file
+	pathsByEarlierModel?: Record<string, string[]>
 	// the languages that the read's reader parsed as syntax, including a language with no file in the snapshot.
 	// evidence stored before the list has none
 	syntaxLanguages?: string[]
@@ -50,17 +52,6 @@ export type InspectionReadEvidence = {
 // what a pass keeps of the last read. every field but the map stays, and each file's hash takes the map's place
 export type InspectionPriorRead = Omit<InspectionReadEvidence, "map"> & { hashes: ReadonlyMap<string, string> }
 
-type InspectionModuleNote = {
-	path: string
-	role: string
-	digest: string
-	callers: string[]
-	outputs: string[]
-	queries: number[]
-	uncertain: string[]
-	citations: number[]
-}
-
 // the read of the pinned source and what the Inspection does with the read
 export type InspectionReadPlan = InspectionSourceRead & {
 	canUseFileNotes?: boolean
@@ -77,25 +68,6 @@ export type InspectionReadPlan = InspectionSourceRead & {
 	commitCount: number | null
 }
 export const INSPECTION_READ_RULES = "snapshot-v1/notes-v1"
-
-// the path pattern of each language that gained syntax support after map version 2
-const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
-	python: /\.py$/i,
-	rust: /\.rs$/i,
-	java: /\.java$/i,
-	kotlin: /\.kts?$/i,
-	php: PHP_PATH_PATTERN,
-	csharp: /\.cs$/i,
-	vue: /\.vue$/i,
-	svelte: /\.svelte$/i,
-	ruby: RUBY_PATH_PATTERN,
-	swift: /\.swift$/i,
-}
-
-// the base list of languages, which every reader of map version 2 parsed as syntax
-const BASE_SYNTAX_LANGUAGES = SYNTAX_LANGUAGES.filter(
-	(syntaxLanguage) => !Object.hasOwn(LATER_SYNTAX_LANGUAGE_PATH_PATTERNS, syntaxLanguage),
-)
 
 /**
  * Computes changed areas from both pinned trees. Never counts the wider follow-up search as a change.
@@ -137,42 +109,6 @@ export async function saveInspectionUpdate(
 	await checkpointStore.write({ ...completedCheckpoint, inspectionUpdate: update }, 0)
 }
 
-// Keep unchanged citations and retire paths missing from the new pinned tree.
-function moduleNotes(readPlan: InspectionReadPlan, architecture: InspectionArchitecture): InspectionModuleNote[] {
-	const priorNotesByPath = new Map(readPlan.prior?.notes.map((moduleNote) => [moduleNote.path, moduleNote]))
-	const affectedPaths = new Set(readPlan.decision.paths)
-	return readPlan.map.files.map((mapFile) => {
-		const savedNote = priorNotesByPath.get(mapFile.path)
-		// Feedback invalidates the linked summary independently of the source digest. Rebuild from current references only.
-		const shouldRebuildNote = readPlan.rejectedPaths?.has(mapFile.path)
-		if (!shouldRebuildNote && savedNote?.digest === mapFile.hash && !affectedPaths.has(mapFile.path)) {
-			return savedNote
-		}
-		const matchingComponent = architecture.components.find((architectureComponent) =>
-			architectureComponent.filePaths.includes(mapFile.path),
-		)
-		const exportedSymbols = mapFile.symbols.filter((declaration) => declaration.exported)
-		return {
-			path: mapFile.path,
-			digest: mapFile.hash,
-			role: shouldRebuildNote ? "Review the current source" : (matchingComponent?.role ?? "Unclassified"),
-			callers: mapFile.callers,
-			queries: shouldRebuildNote ? [] : mapFile.queries,
-			outputs: exportedSymbols.map((exportedSymbol) => exportedSymbol.name),
-			uncertain: mapFile.unresolved,
-			citations: [
-				...new Set([
-					1,
-					...mapFile.routes,
-					...mapFile.jobs,
-					...mapFile.queries,
-					...exportedSymbols.map((exportedSymbol) => exportedSymbol.line),
-				]),
-			],
-		}
-	})
-}
-
 // Restrict both baseline and partial writes to the same running commit.
 function runningInspection(pinnedInspection: PinnedInspectionRow): ReturnType<typeof and> {
 	return and(
@@ -199,65 +135,6 @@ export async function markPartialRead(
 }
 
 /**
- * Returns only the notes still backed by identical files. The Journal is revalidated separately on every use.
- */
-export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
-	if (readPlan.decision.mode !== "incremental" || !readPlan.prior) {
-		return []
-	}
-	// Keep prior notes near the selected files.
-	const filesByPath = new Map(readPlan.map.files.map((mapFile) => [mapFile.path, mapFile]))
-	const selectedPaths = new Set(readPlan.decision.paths)
-	const adjacentPaths = new Set(
-		readPlan.map.files
-			.filter((mapFile) => selectedPaths.has(mapFile.path))
-			.flatMap((mapFile) => [...mapFile.references, ...mapFile.callers]),
-	)
-	return readPlan.prior.notes
-		.filter(
-			(moduleNote) =>
-				!readPlan.rejectedPaths?.has(moduleNote.path) &&
-				filesByPath.get(moduleNote.path)?.hash === moduleNote.digest &&
-				(selectedPaths.has(moduleNote.path) || adjacentPaths.has(moduleNote.path)),
-		)
-		.slice(0, 30)
-		.map(({ path: filePath, role, outputs: exportedSymbols, queries, citations }) =>
-			JSON.stringify({
-				path: filePath,
-				role: role.slice(0, 400),
-				outputs: exportedSymbols.slice(0, 10),
-				queries: queries.slice(0, 8),
-				citations: citations.slice(0, 8),
-			}),
-		)
-}
-
-/**
- * Checks whether any path matches the pattern of a language that the evidence's syntax languages lack.
- */
-export function needsSyntaxBaseline(readEvidence: InspectionReadEvidence, filePaths: Iterable<string>): boolean {
-	// keep the path pattern of each language that the evidence's list lacks
-	const syntaxLanguages = toSyntaxLanguages(readEvidence)
-	const missingSyntaxLanguagePathPatterns = Object.entries(LATER_SYNTAX_LANGUAGE_PATH_PATTERNS)
-		.filter(([syntaxLanguage]) => !syntaxLanguages.includes(syntaxLanguage))
-		.map(([, pathPattern]) => pathPattern)
-
-	// match each path by its extension, so an empty file and a file that the parser left out count too
-	for (const filePath of filePaths) {
-		if (missingSyntaxLanguagePathPatterns.some((pathPattern) => pathPattern.test(filePath))) {
-			return true
-		}
-	}
-	return false
-}
-
-// the languages that the evidence's reader parsed as syntax. evidence stored before the list has the base list, and
-// Python too if it has the Python marker
-function toSyntaxLanguages({ syntaxLanguages, hasPythonSyntax }: InspectionReadEvidence): readonly string[] {
-	return syntaxLanguages ?? (hasPythonSyntax ? [...BASE_SYNTAX_LANGUAGES, "python"] : BASE_SYNTAX_LANGUAGES)
-}
-
-/**
  * Compares an incremental read with the Topic's last read. A missing, superseded or unreadable last read compares
  * nothing, so every issue then needs a new check.
  */
@@ -279,12 +156,8 @@ export async function loadInspectionFileChanges(
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(and(eq(inspections.id, pinnedInspection.inspectionId), eq(inspections.topicId, pinnedInspection.topicId)))
 
-	// Verify that the baseline belongs to the same selection and model.
-	const previousEvidence = decodeReadEvidence(
-		historyRow?.readBaseline,
-		pinnedInspection.topicId,
-		pinnedInspection.inspectionId,
-	).evidence
+	// Verify that the baseline belongs to the same selection. Another model's baseline proves unchanged files too.
+	const previousEvidence = decodeReadEvidence(historyRow?.readBaseline, pinnedInspection.topicId).evidence
 	const currentEvidence = decodeReadEvidence(historyRow?.readEvidence, pinnedInspection.topicId).evidence
 	if (
 		!previousEvidence ||
@@ -295,10 +168,9 @@ export async function loadInspectionFileChanges(
 		) ||
 		previousEvidence.commitSha !== historyRow?.inspectedCommitSha ||
 		currentEvidence.commitSha !== pinnedInspection.commitSha ||
-		// Check module, rule and model compatibility.
+		// Check module and rule compatibility.
 		previousEvidence.selection !== currentEvidence.selection ||
-		previousEvidence.rules !== currentEvidence.rules ||
-		previousEvidence.alias !== currentEvidence.alias
+		previousEvidence.rules !== currentEvidence.rules
 	) {
 		return
 	}
@@ -309,25 +181,19 @@ export async function loadInspectionFileChanges(
 // has a map of an earlier version. an unreadable one fails to decode or its map fails the check
 export type DecodedReadEvidence =
 	| { state: "usable"; evidence: InspectionReadEvidence }
-	| { state: "missing" | "outdated" | "unreadable" | "modelChanged"; evidence?: undefined }
+	| { state: "missing" | "outdated" | "unreadable"; evidence?: undefined }
 
 /**
  * Decodes a stored read evidence value as its column does and checks its map's file list. A value that fails to decode
  * or to pass the check is unreadable and reports a warning with the Topic id and the step that failed, never a path.
  */
-export function decodeReadEvidence(
-	storedReadEvidence: unknown,
-	topicId: string,
-	inspectionId?: string,
-): DecodedReadEvidence {
+export function decodeReadEvidence(storedReadEvidence: unknown, topicId: string): DecodedReadEvidence {
 	if (storedReadEvidence == null) {
 		return { state: "missing" }
 	}
 	// decrypt, unzip and parse the stored value, and restore the files of its lead decisions. both read evidence columns
 	// have one codec
 	let readEvidence: {
-		activeInspectionId?: string
-		modelChanged?: boolean
 		map?: { version?: unknown; files?: unknown }
 		leadDecisions?: InspectionReadEvidence["leadDecisions"]
 	} | null
@@ -337,11 +203,6 @@ export function decodeReadEvidence(
 	} catch {
 		reportWarning("Inspection read evidence unreadable", { topicId, failedStep: "decode" })
 		return { state: "unreadable" }
-	}
-
-	// Distinguish the owner's model change from missing evidence.
-	if (readEvidence?.modelChanged === true && (!inspectionId || inspectionId !== readEvidence.activeInspectionId)) {
-		return { state: "modelChanged" }
 	}
 
 	// treat a map with no version or of a later version as no baseline. a map of an earlier version lists other edges
@@ -401,18 +262,29 @@ export async function stageInspectionEvidence(
 		commitCount,
 		rules: readRulesIdentity = INSPECTION_READ_RULES,
 	} = readPlan
-	const lastFullAt =
-		readDecision.mode === "incremental" && priorEvidence
-			? priorEvidence.lastFullAt
-			: pinnedInspection.startedAt.toISOString()
+	// an incremental read adds to the last read. a full read replaces the last read
+	const extendedBaseline = readDecision.mode === "incremental" ? priorEvidence : undefined
+	const lastFullAt = extendedBaseline?.lastFullAt ?? pinnedInspection.startedAt.toISOString()
+	const earlierModelByPath = toEarlierModelByPath({
+		priorRead: extendedBaseline,
+		aiModelAlias,
+		filePaths: repositoryMap.files.map((mapFile) => mapFile.path),
+		selectedPaths: readDecision.paths,
+	})
 	// Preserve the capability of the policy that actually read the files.
-	const currentPolicy = inspectionPolicyKey(pinnedInspection.inspectionKind)
-	const policyKey = usage?.policyKey ?? currentPolicy
+	const policyKey = usage?.policyKey ?? inspectionPolicyKey(pinnedInspection.inspectionKind)
 	const evidence: InspectionReadEvidence = {
 		skillAnswers: skillReview?.answers,
-		fileNoteVersion: leadDecisions || (usage && "writtenNotes" in usage) ? 1 : undefined,
-		leadDecisions,
-		syntaxLanguages: policyKey === currentPolicy ? [...SYNTAX_LANGUAGES] : BASE_SYNTAX_LANGUAGES,
+		// a read without file notes keeps the last read's note version, so a later read can use the last read's notes again
+		fileNoteVersion: leadDecisions || (usage && "writtenNotes" in usage) ? 1 : extendedBaseline?.fileNoteVersion,
+		leadDecisions: toStoredLeadDecisions({
+			leadDecisions,
+			map: repositoryMap,
+			priorRead: extendedBaseline,
+			earlierModelByPath,
+		}),
+		pathsByEarlierModel: toPathsByEarlierModel(earlierModelByPath),
+		syntaxLanguages: toParsedSyntaxLanguages(policyKey),
 		commitSha: pinnedInspection.commitSha,
 		scopeVersion: INSPECTION_SCOPE_VERSION,
 		policyKey,
@@ -423,14 +295,14 @@ export async function stageInspectionEvidence(
 		rules: readRulesIdentity,
 		lastFullAt,
 		architecture,
-		notes: moduleNotes(readPlan, architecture),
+		notes: toInspectionModuleNotes(readPlan, architecture),
 		commitCount,
 	}
 	await db
 		.update(inspections)
 		.set({
 			readMode: readDecision.mode,
-			baseCommitSha: readDecision.mode === "incremental" ? priorEvidence?.commitSha : null,
+			baseCommitSha: extendedBaseline?.commitSha ?? null,
 			readAlias: aiModelAlias,
 			readReasons: readDecision.reasons,
 			readEvidence: packLeadDecisions(evidence),

@@ -318,12 +318,12 @@ function namingScenario(source: string): {
 } {
 	// keep a real, complete source file as the anchor for a naming decision
 	const input = scenario()
-	const path = "src/orders.ts"
+	const filePath = "src/orders.ts"
 	const { options } = input
 	options.inspectionKind = "quality"
-	options.pass.scopePathsBySubject = { namingAndComments: [path] }
-	options.snapshotFiles.set(path, source)
-	input.files.set(path, { ...toTestSourceReaderFile(path, { lines: source.split("\n").length }), callers: [] })
+	options.pass.scopePathsBySubject = { namingAndComments: [filePath] }
+	options.snapshotFiles.set(filePath, source)
+	input.files.set(filePath, { ...toTestSourceReaderFile(filePath, { lines: source.split("\n").length }), callers: [] })
 
 	// use the whole-file identity the Quality verifier expects
 	const lead = input.group[0]
@@ -337,7 +337,7 @@ function namingScenario(source: string): {
 
 	// script a well-formed ordinary report with only one example
 	const report: QualityFindingReport = {
-		filePath: path,
+		filePath,
 		subject,
 		findingType,
 		symbolName,
@@ -352,7 +352,7 @@ function namingScenario(source: string): {
 		mechanism: "Short local names hide the operation.",
 		fix: "Use specific names.",
 	}
-	return { input, path, report }
+	return { input, path: filePath, report }
 }
 
 test("reject an accurate restatement with the visible comment and its operation", async () => {

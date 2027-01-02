@@ -3,7 +3,7 @@
 // plan may read
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
-import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import {
 	hasWrittenInspectionTopic,
 	postInspectionTopic,
@@ -114,10 +114,10 @@ test("Security refuses a platform model other than Claude Opus past the admin ga
 test("an own-key Security inspection names the account's Opus model or is refused without one", async () => {
 	// an account whose own key serves Claude Opus
 	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
-	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
-	const grantSpy = spyOn(inspectionExecution, "customerInspectionGrant").mockResolvedValue({
+	spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
+	const grantSpy = spyOn(inspectionBillingPin, "customerInspectionGrant").mockResolvedValue({
 		modelId: "claude-opus-5-5",
-	} as Awaited<ReturnType<typeof inspectionExecution.customerInspectionGrant>>)
+	} as Awaited<ReturnType<typeof inspectionBillingPin.customerInspectionGrant>>)
 	const [, preview] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" })
 	expect(preview).toMatchObject({ isUsingCustomerModel: true, customerModelId: "claude-opus-5-5" })
 	expect(grantSpy).toHaveBeenCalledWith(stubbedInspectionTopicCreate.userId, expect.anything(), "security")

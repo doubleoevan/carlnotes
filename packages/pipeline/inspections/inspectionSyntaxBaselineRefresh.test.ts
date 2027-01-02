@@ -149,13 +149,13 @@ test.each(LATER_LANGUAGES)(
 			totalBytes: readPlan.decision.totalBytes,
 		})
 
-		// another reason for a full read stays beside the baseline
+		// expect a full read with the same reason on another model
 		const planOnAnotherModel = await planAgainstBaseline({
 			readEvidence: earlierBaseline,
 			snapshotFiles: nextCommitFiles,
 			aiModelIdentity: "another model",
 		})
-		expect(planOnAnotherModel.decision).toMatchObject({ mode: "full", reasons: ["baseline", "model"] })
+		expect(planOnAnotherModel.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
 	},
 )
 
@@ -222,7 +222,7 @@ test.each(LATER_LANGUAGES)(
 		expect(String(toUpdatedValue(partialReadUpdate, "read_reasons"))).toContain("incomplete")
 
 		// the publication of an incomplete read leaves the repository's row and its baseline alone
-		const incompleteInspectionRow = ["anthropicPremium", null, ["baseline", "incomplete"], null, null]
+		const incompleteInspectionRow = [null, ["baseline", "incomplete"], null, null]
 		const publicationQueries = stubConnectionPool((poolQuery) =>
 			poolQuery.text.startsWith('update "inspections"') ? [incompleteInspectionRow] : [],
 		)

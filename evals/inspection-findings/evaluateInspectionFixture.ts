@@ -5,6 +5,7 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import { isSecurityInspectionModelId } from "@carlnotes/contracts/inspectionProviders"
 import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
+import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import type { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { proofAnalyzer, recordEvalSpend } from "./inspectionEvalSpend"
 import { type InspectionFixtureScore, scoreInspectionFindings } from "./inspectionFixtureScores"
@@ -53,6 +54,8 @@ export type FixtureReport = InspectionFixtureScore & {
 	predecessorDecisionModels?: Record<string, string[]>
 	verifiedFingerprints: string[]
 	predecessorFingerprints?: string[]
+	// the predecessor's findings that the read closed, without the findings in the changed file
+	lostInspectionFindings: string[]
 	recheckDecisions: Record<string, string>
 	passEnding: string
 	modelIds: string[]
@@ -67,21 +70,46 @@ type FixtureRun = {
 	inspectionKind: InspectionKind
 	inspectionModel: InspectionModel | undefined
 	pair: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined
+	// whether the read uses file notes. if false, the ordinary finder reads the fixture
+	shouldUseFileNotes?: boolean
 }
-async function preparePredecessor({
+type PreviousFixtureRead = NonNullable<Parameters<typeof runFixtureInspectionFindingPass>[1]>["previousRead"]
+export type FixturePredecessor = {
+	previousRead: PreviousFixtureRead
+	setupDollars: number
+	predecessorDecisions?: FixtureReport["decisions"]
+	predecessorDecisionModels?: Record<string, string[]>
+}
+
+/**
+ * Returns the findings of an earlier read that a later read closed, without the findings in the changed file.
+ */
+export function listLostInspectionFindings(
+	earlierInspectionFindings: VerifiedInspectionFinding[],
+	{
+		openFindings: openInspectionFindings,
+		changedPath,
+	}: { openFindings: VerifiedInspectionFinding[]; changedPath: string | undefined },
+): string[] {
+	const openFingerprints = new Set(openInspectionFindings.map(({ fingerprint }) => fingerprint))
+	return earlierInspectionFindings
+		.filter(({ filePath, fingerprint }) => filePath !== changedPath && !openFingerprints.has(fingerprint))
+		.map(({ filePath, symbolName, findingType }) => `${filePath} ${symbolName} ${findingType}`)
+}
+
+/**
+ * Reads the predecessor of a paired fixture in full.
+ */
+export async function preparePredecessor({
 	fixture: inspectionFixture,
 	fixtureName,
 	inspectionKind,
 	inspectionModel,
 	pair: pairedRead,
-}: FixtureRun): Promise<{
-	previous: Parameters<typeof runFixtureInspectionFindingPass>[1]
-	setupDollars: number
-	predecessorDecisions?: FixtureReport["decisions"]
-	predecessorDecisionModels?: Record<string, string[]>
-}> {
+	shouldUseFileNotes,
+}: FixtureRun): Promise<FixturePredecessor> {
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	let previousRead: Parameters<typeof runFixtureInspectionFindingPass>[1]
+	let previousRead: PreviousFixtureRead
 	let setupDollars = 0
 	let predecessorDecisions: FixtureReport["decisions"]
 	let predecessorDecisionModels: Record<string, string[]> | undefined
@@ -102,9 +130,7 @@ async function preparePredecessor({
 							size: Buffer.byteLength(fileText),
 						})),
 					},
-					undefined,
-					undefined,
-					fixturePair,
+					{ fixturePair, shouldUseFileNotes },
 				),
 			async (modelAttempt, pendingCents) => {
 				await recordEvalSpend({ ...modelAttempt, readMode: "incremental" }, pendingCents)
@@ -148,24 +174,30 @@ async function preparePredecessor({
 		)
 	}
 
-	return { previous: previousRead, setupDollars, predecessorDecisions, predecessorDecisionModels }
+	return { previousRead, setupDollars, predecessorDecisions, predecessorDecisionModels }
 }
 
-export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureReport> {
+/**
+ * Reads a fixture and scores its findings. A paired fixture starts from its predecessor's read on the same model.
+ * A caller can pass the predecessor's read on another model.
+ */
+export async function evaluateFixture(
+	fixtureRun: FixtureRun,
+	fixturePredecessorPromise: Promise<FixturePredecessor> = preparePredecessor(fixtureRun),
+): Promise<FixtureReport> {
 	const readMode = fixtureRun.pair ? "incremental" : "full"
 	const { fixtureName, fixture: inspectionFixture, inspectionKind, inspectionModel, pair: pairedRead } = fixtureRun
+	const { shouldUseFileNotes } = fixtureRun
 	const startedAt = performance.now()
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	const {
-		previous: previousRead,
-		setupDollars,
-		predecessorDecisions,
-		predecessorDecisionModels,
-	} = await preparePredecessor(fixtureRun)
+
+	// read the fixture after its predecessor, and record each model attempt
+	const { previousRead, setupDollars, predecessorDecisions, predecessorDecisionModels } =
+		await fixturePredecessorPromise
 	const findInspectionFindingsResult = await withInspectionCalls(
 		fixtureName,
 		"finder",
-		() => runFixtureInspectionFindingPass(inspectionFixture, previousRead),
+		() => runFixtureInspectionFindingPass(inspectionFixture, { previousRead, shouldUseFileNotes }),
 		async (modelAttempt, pendingCents) => {
 			await recordEvalSpend({ ...modelAttempt, readMode }, pendingCents)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
@@ -306,6 +338,10 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		decisionModels,
 		predecessorDecisionModels,
 		predecessorFingerprints: previousRead?.findings.map((row) => row.fingerprint),
+		lostInspectionFindings: listLostInspectionFindings(previousRead?.findings ?? [], {
+			openFindings: findInspectionFindingsResult.inspectionFindings,
+			changedPath: pairedRead?.changedPath,
+		}),
 		recheckDecisions: findInspectionFindingsResult.recheckDecisions,
 		passEnding: findInspectionFindingsResult.passEnding,
 		modelIds,
