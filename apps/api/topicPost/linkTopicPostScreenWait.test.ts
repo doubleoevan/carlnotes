@@ -6,6 +6,7 @@ import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient, stubUnreachableRedisClient } from "@carlnotes/db/redisClientStub"
 import * as socialLimits from "@carlnotes/db/socialLimits"
 import * as linkTopicPostScreen from "@carlnotes/pipeline/topicPosts/linkTopicPostScreen"
+import { waitForBackgroundWork } from "../backgroundWork"
 import * as linkPreviews from "../chat/linkPreviews"
 import { toolCallerRateLimitStore, toRateLimitKey } from "../rateLimit"
 import {
@@ -75,23 +76,31 @@ test("a client that polls gets a 202 while the page is screened, and one publish
 })
 
 test("a screen that outlasts the last request leaves the page unchecked, and without Redis the request waits", async () => {
-	// the last request ends before the screen does
+	// Hold the page screen past the last request.
 	stubRedisClient()
 	const { publishSpy } = stubTopicPostRoutes(LINK_TOPIC_POST_DRAFT_ROW)
-	const screenSpy = spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockReturnValue(new Promise(() => {}))
+	const pageScreen = Promise.withResolvers<"unsafe">()
+	const screenSpy = spyOn(linkTopicPostScreen, "screenLinkTopicPostPage").mockReturnValue(pageScreen.promise)
+
+	// Advance the clock each time the request checks for a result.
 	let now = Date.now()
 	spyOn(Date, "now").mockImplementation(() => now)
 	spyOn(Bun, "sleep").mockImplementation(async () => {
 		now += 1_000
 	})
 
-	// nothing publishes
-	const uncheckedResponse = await toPolledPublish("final")
-	expect([uncheckedResponse.status, await uncheckedResponse.json()]).toEqual([422, { error: "unchecked-page" }])
-	expect(publishSpy).not.toHaveBeenCalled()
+	// Check that the request ends without publishing, then finish the screen before replacing Redis.
+	try {
+		const uncheckedResponse = await toPolledPublish("final")
+		expect([uncheckedResponse.status, await uncheckedResponse.json()]).toEqual([422, { error: "unchecked-page" }])
+		expect(publishSpy).not.toHaveBeenCalled()
+	} finally {
+		pageScreen.resolve("unsafe")
+		await waitForBackgroundWork()
+	}
 
-	// no Redis to hold a result
+	// Check that a request without Redis screens the page again.
 	stubUnreachableRedisClient()
-	screenSpy.mockResolvedValue("unsafe")
 	expect((await toPolledPublish("poll")).status).toBe(422)
+	expect(screenSpy).toHaveBeenCalledTimes(2)
 })
