@@ -6,13 +6,13 @@ import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carl
 import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import * as inspectionStartChecks from "@carlnotes/pipeline/inspections/inspectionStartChecks"
 import {
 	type RepositoryMetadata,
 	RepositoryReadError,
 	type RepositoryReader,
 } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
-import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
 import * as topicImageRenders from "@carlnotes/pipeline/topicImages/topicImageRenders"
 import * as moderation from "../moderation"
 import * as termsAcceptance from "../termsAcceptance"
@@ -41,7 +41,7 @@ type StubbedInspectionTopicCreate = {
 	gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
 	topicsRemainingSpy: ReturnType<typeof spyOn<typeof authorization, "topicsRemaining">>
 	repositoryLimitSpy: ReturnType<typeof spyOn<typeof inspectionPlan, "isOverRepositoryLimit">>
-	startCheckSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "checkInspectionStart">>
+	startCheckSpy: ReturnType<typeof spyOn<typeof inspectionStartChecks, "checkInspectionStart">>
 	reserveSpy: ReturnType<typeof spyOn<typeof dispatchInspection, "reserveAndStartInspection">>
 }
 
@@ -118,7 +118,7 @@ export function stubCreateInspectionTopic(): void {
 	stubbedInspectionTopicCreate.repositoryLimitSpy = spyOn(inspectionPlan, "isOverRepositoryLimit").mockResolvedValue(
 		false,
 	)
-	stubbedInspectionTopicCreate.startCheckSpy = spyOn(startInspectionModule, "checkInspectionStart").mockResolvedValue(
+	stubbedInspectionTopicCreate.startCheckSpy = spyOn(inspectionStartChecks, "checkInspectionStart").mockResolvedValue(
 		null,
 	)
 	stubbedInspectionTopicCreate.reserveSpy = spyOn(dispatchInspection, "reserveAndStartInspection").mockResolvedValue({

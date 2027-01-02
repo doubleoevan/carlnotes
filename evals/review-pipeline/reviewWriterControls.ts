@@ -150,7 +150,7 @@ function animationChecks(reverse: boolean): WriterCheck[] {
 					throw Error("No water crop")
 				}
 				const regions = await planPictureAnimation(reverse ? pictures.reverse() : pictures, {
-					ownerId: "fixture",
+					billedUserId: "fixture",
 					isPlatformBilled: true,
 				})
 				return (

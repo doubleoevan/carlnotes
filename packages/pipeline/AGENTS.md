@@ -370,25 +370,25 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   and one guarded update swaps it in. `rebuildTopicVideo.ts` publishes a rebuilt film. `rebuildFilmFiles.ts` renders the
   intro and sign-off for its new image and retains the published narration and captions. `rebuildVideoChapters.ts` copies verified chapters or uses the full chapter
   encoder with the approved pictures and cached animation. It also rebuilds a film marked rendering that still has its
-  files, whatever its owner spent, and marks it ready. A film draws no unchecked upload: `loadTopicVideoPodcastEpisode`
-  shows the next checked image in the film's order, and the rebuild skips a film that plays while an unchecked upload
-  would be its image. Its swap takes the Topic's image visibility lock, shared, and throws an error if the film's image
-  changed meanwhile. `renderFilmFiles.ts` produces the parts, captions and finished film. `topicVideoLock.ts` serializes
-  private scene plan and animation writes with episode removal. `topicVideoRows.ts` is the film row both of them write:
-  the render version, the skipped, rendering, ready, and re-rendered writes, the render state read, the upload that
-  records its pending deletion first, and what a film's rendered minutes cost. `topicVideoFailures.ts` records a failed
-  render: the failed render version that a ready film keeps, the failed row with its report and analytics event, and the
-  delete of the shots that a render kept. `topicVideoWorkflowClient.ts` starts a film's render again, its rebuild, and
-  the backfill on the Temporal client. `saveImageTopicVideosRendering` marks each ready film drawn from an image
-  rendering, so a film that shows an unpublished or rejected image plays as audio until its rebuild.
-  `topicVideo.test.ts` renders a fixture podcast episode with ffmpeg. `inspectionDiagrams.ts` holds the architecture
-  read's graph, writes its D2 text with generated node ids and quoted labels, draws a graph of over 40 nodes as its
-  groups alone, and gives each still of one graph one layout by changing styles alone. It renders the D2 text to svg
-  through the `@terrastruct/d2` WebAssembly package, pinned in `package.json`, with no network request, and draws the
-  svg to a png with resvg in Karla. The package loads under the pinned Bun, so the Dockerfile has no D2 binary.
-  `inspectionSourceLines.ts` reads a finding's shown lines from its file at the pinned commit, with a Security finding's
-  secret values redacted, and `inspectionCodeStills.ts` draws them, or the finding's fix sketch, highlighted by Shiki in
-  the Nightshift syntax colors and the IBM Plex Mono font, with each still's lower third.
+  files, whatever the person who pays for it spent, and marks it ready. A film draws no unchecked upload:
+  `loadTopicVideoPodcastEpisode` shows the next checked image in the film's order, and the rebuild skips a film that
+  plays while an unchecked upload would be its image. Its swap takes the Topic's image visibility lock, shared, and
+  throws an error if the film's image changed meanwhile. `renderFilmFiles.ts` produces the parts, captions and finished
+  film. `topicVideoLock.ts` serializes private scene plan and animation writes with episode removal. `topicVideoRows.ts`
+  is the film row both of them write: the render version, the skipped, rendering, ready, and re-rendered writes, the
+  render state read, the upload that records its pending deletion first, and what a film's rendered minutes cost.
+  `topicVideoFailures.ts` records a failed render: the failed render version that a ready film keeps, the failed row
+  with its report and analytics event, and the delete of the shots that a render kept. `topicVideoWorkflowClient.ts`
+  starts a film's render again, its rebuild, and the backfill on the Temporal client. `saveImageTopicVideosRendering`
+  marks each ready film drawn from an image rendering, so a film that shows an unpublished or rejected image plays as
+  audio until its rebuild. `topicVideo.test.ts` renders a fixture podcast episode with ffmpeg. `inspectionDiagrams.ts`
+  holds the architecture read's graph, writes its D2 text with generated node ids and quoted labels, draws a graph of
+  over 40 nodes as its groups alone, and gives each still of one graph one layout by changing styles alone. It renders
+  the D2 text to svg through the `@terrastruct/d2` WebAssembly package, pinned in `package.json`, with no network
+  request, and draws the svg to a png with resvg in Karla. The package loads under the pinned Bun, so the Dockerfile has
+  no D2 binary. `inspectionSourceLines.ts` reads a finding's shown lines from its file at the pinned commit, with a
+  Security finding's secret values redacted, and `inspectionCodeStills.ts` draws them, or the finding's fix sketch,
+  highlighted by Shiki in the Nightshift syntax colors and the IBM Plex Mono font, with each still's lower third.
   `inspectionVisuals.ts` is the shape of `episodes.inspection_visuals`, which an inspection podcast episode's publish
   stores apart from its script and no route returns: each published chapter's D2 texts, its highlight and
   motion, and a finding chapter's file, code lines, and fix sketch. A render and a rebuild read them with no snapshot
@@ -522,9 +522,10 @@ labels.
 - `topicDeletion.ts` — `deleteAllowedTopic`, the api's topic delete of a topic and everything it includes, with its
   cleanup and object deletes, over `deleteTopicWithDeferredCleanup`, which the worker's account close runs to return the
   cleanup and the object keys for later. Lock the Topic before collecting the row keys and clearing all its Inspections' content.
-  The retained rows keep accounting and grades. Closing the billed owner's account removes those rows. Closing only the
-  starter's account clears the starter reference and preserves another owner's Inspection. `chat/chatAttachmentObjectKeys.ts` lists a user's or a topic's chat attachment
-  files, and `topicPosts/topicPostObjectKeys.ts` a Topic Post's stored objects, for the deletes that schedule them.
+  The retained rows keep accounting and grades. Closing the account of their billed user removes those rows. An
+  Inspection on another owner's Topic stays, with that owner as its billed user. `chat/chatAttachmentObjectKeys.ts`
+  lists a user's or a topic's chat attachment files, and `topicPosts/topicPostObjectKeys.ts` a Topic Post's stored
+  objects, for the deletes that schedule them.
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
   with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`
   prompt with its Topic, its site, the first 12,000 characters of its page's text, and its note fenced, written once
@@ -819,35 +820,37 @@ and a test or example credential low, at admission and at recheck. Only a public
 Quality report's subject, cited sites and naming group, and keeps each Quality subject's severity limit.
 
 `inspections/startInspection.ts` is the one start of an Inspection, for a manual start, the create, and the sweep.
-`startInspection` returns the Inspection under way if there is one, then asks `checkInspectionStart`'s refusals in
-order (the owner’s plan, repository availability, feature switches and an unchanged manual read), inserts
-the running row through `insertRunningInspection`, which the one-running index turns into the Inspection under way, and
-calls `reserveAndStartInspection` in `inspections/dispatchInspection.ts`. It reserves the owner’s share and starts workflow `inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and
-releases what it held. The create runs the three steps itself around its transaction.
-`inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by GitHub's id as
-`readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility, and the measured
-size on the Inspection Repository, and stores the commit with its subject, the size, and the module paths on the row only
-if the row has no commit yet. If the owner starts a full read after an interrupted one, it stores the interrupted one's
-commit and measures the size there. A finished read counts as interrupted too if it stored no baseline and misses only
-checks of its findings. The reader's `readCommitSubject` reads the subject, the first line of the commit's
-message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin that finds a pause reason pauses the Inspection Repository, fails the Inspection with that reason through
-`failInspection`, and releases the reservation.
-`inspections/readInspectionContext.ts` reads an Inspection's context before its finding pass: the latest three releases
-through the repository reader with no Exa call, and at most three pages that `toContextUrls` builds, the homepage and
-the README's first docs and changelog links on the homepage's domain or in the repository's own GitHub path, read
-through Exa's contents endpoint or a fixture's pages. Each is trimmed to 8,000 characters, a failed read is reported and
-left out, the cost of Exa's reads is returned for `chargeInspection`, and `toInspectionContextText` fences each one
-under the pass's nonce.
-`inspections/inspectionCost.ts` holds `chargeInspection`, the one charge of an Inspection's paid calls, which adds the
-dollars to `inspections.cost` and replaces the reservation by the reserved amount less that cost. It also takes two
-limits from the reserved cents: the finding pass's Budget, and the limit that the architecture read shares with the
-checks, which starts at 1,500 cents and grows by 15 for each finding to check.
-`inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
-memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
-For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines
-workspace declarations from `inspections/npmDependencies.ts`, which takes the nearest `package.json` and lockfile by the
-rule of `inspections/npmManifests.ts`, `inspections/goDependencies.ts`,
+`startInspection` returns the Inspection under way if there is one, then asks for the refusals of
+`checkInspectionStart` in `inspections/inspectionStartChecks.ts` in order (the feature switch, the plans of the Topic's
+owner and of the payer, a paused repository, an unchanged manual read and the payer's Budget). That file also checks
+whether the quote and the schedule still hold. It then inserts the running row through `insertRunningInspection`, which
+the one-running index turns into the Inspection under way, and calls `reserveAndStartInspection` in
+`inspections/dispatchInspection.ts`. It holds the amount on the billed user's Budget and starts workflow
+`inspection-<inspectionId>`. A rejected reservation or a workflow that does not start fails the row and releases what it
+held. The create runs the three steps itself around
+its transaction. `inspections/pinInspectionCommit.ts` is an Inspection's first activity: it reads the repository by
+GitHub's id as `readInspectionRepositoryPauseReason` does, stores a renamed repository's owner and name, the visibility,
+and the measured size on the Inspection Repository, and stores the commit with its subject, the size, and the module
+paths on the row only if the row has no commit yet. If the owner starts a full read after an interrupted one, it stores
+the interrupted one's commit and measures the size there. A finished read counts as interrupted too if it stored no
+baseline and misses only checks of its findings. The reader's `readCommitSubject` reads the subject, the first line of
+the commit's message, and `readCommitSubjectOrNull` stores a failed read as null, so the commit shows no tooltip. A pin
+that finds a pause reason pauses the Inspection Repository, fails the Inspection with that reason through
+`failInspection`, and releases the reservation. `inspections/readInspectionContext.ts` reads an Inspection's context
+before its finding pass: the latest three releases through the repository reader with no Exa call, and at most three
+pages that `toContextUrls` builds, the homepage and the README's first docs and changelog links on the homepage's domain
+or in the repository's own GitHub path, read through Exa's contents endpoint or a fixture's pages. Each is trimmed to
+8,000 characters, a failed read is reported and left out, the cost of Exa's reads is returned for `chargeInspection`,
+and `toInspectionContextText` fences each one under the pass's nonce. `inspections/inspectionCost.ts` holds
+`chargeInspection`, the one charge of an Inspection's paid calls, which adds the dollars to `inspections.cost` and
+replaces the reservation by the reserved amount less that cost. It also takes two limits from the reserved cents: the
+finding pass's Budget, and the limit that the architecture read shares with the checks, which starts at 1,500 cents and
+grows by 15 for each finding to check. `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and
+`searchText` over the snapshot's files held in memory as a map, so a path outside it reads nothing, and
+`toInspectionTool` makes a tool from a zod input schema. For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads
+metadata for the authorized commit. `inspections/packageLockfiles.ts` indexes the pinned locks once per read.
+`inspections/packageDependencies.ts` combines workspace declarations from `inspections/npmDependencies.ts`, which takes
+the nearest `package.json` and lockfile by the rule of `inspections/npmManifests.ts`, `inspections/goDependencies.ts`,
 `inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts`, `inspections/phpDependencies.ts`,
 `inspections/dotnetDependencies.ts` and `inspections/rubyDependencies.ts`. `inspections/packageCallSites.ts` binds them
 to source calls. PHP's are bound by `inspections/phpCallSites.ts`, C#'s by `inspections/dotnetCallSites.ts` and Ruby's

@@ -438,8 +438,9 @@ of `components/common/FilterChoice.tsx` rows, the feed controls' choice row.
 `components/inspection/InspectionFindingPopup.tsx` is that popup for the finding a podcast chapter narrates, which the
 chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as "Performance
 issue". `components/inspection/InspectionStartButton.tsx` is the Inspect button in Brew's place in the action bar, with
-the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Inspection log with its
-Binder in the Brew diary's place. The Binder opens Inspection checklist first. Codebase checklist and Issues share the
+a sheet for the estimates, the AI model and who pays, and the pause that stops a running Inspection.
+`components/inspection/InspectionLog.tsx` is the Inspection log with its Binder in the Brew diary's place. The Binder
+opens Inspection checklist first. Codebase checklist and Issues share the
 `components/inspection/InspectionFilter.tsx` sheet. `components/common/DashedDividers.tsx` draws the dashed lines
 between the Inspection log's rows and between the popup's sections. While an inspection Topic loads,
 `components/topic/TopicFeedStatus.tsx` shows the steeping mug in place of the skeleton if the Home feed's preview of the

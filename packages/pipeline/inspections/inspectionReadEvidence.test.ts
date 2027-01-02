@@ -154,8 +154,10 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 	const selectedTexts = inspectionReads.map(({ text }) => text.replaceAll('"read_evidence" is not null', ""))
 	expect(selectedTexts.some((selectedText) => selectedText.includes('"read_evidence"'))).toBe(false)
 
-	// the repository's read asks only whether a read baseline is stored
-	const [repositoryRead] = sentQueries.filter(({ text }) => text.includes('from "topic_repositories"'))
+	// the repository's read asks only whether a read baseline is stored. the resume asks the same table for a takeover
+	const [repositoryRead] = sentQueries.filter(
+		({ text }) => text.includes('from "topic_repositories"') && !text.includes('from "inspections"'),
+	)
 	expect(repositoryRead?.text).toContain('"inspected_commit_sha"')
 	expect(repositoryRead?.text.match(/"read_baseline"( is not null)?/g)).toEqual(['"read_baseline" is not null'])
 })

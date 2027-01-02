@@ -24,9 +24,11 @@ export type PinnedInspectionRow = {
 	readMode?: "full" | "incremental"
 	readReasons?: string[] | null
 	readAlias?: string | null
-	// pin the work to the original Inspection and Topic
+	// pin the work to the original Inspection and Topic. the Topic's owner owns the file notes and the Journal, and the
+	// billed user pays
 	inspectionId: string
 	topicId: string
+	topicOwnerId: string
 	billedUserId: string
 	inspectionKind: InspectionKind
 	// the pinned commit, the module paths it reads, and when it started
@@ -52,6 +54,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 	const [pinnedInspectionRow] = await db
 		.select({
 			topicId: inspections.topicId,
+			topicOwnerId: inspectionRepositories.ownerId,
 			billedUserId: inspections.billedUserId,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,

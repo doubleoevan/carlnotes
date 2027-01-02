@@ -115,7 +115,10 @@ The daily brews cutoff moves. It sits where the rest of the fund covers your dai
 and climbs each day. Past it, each daily topic brews once a week. Manual brews keep working until 90%.
 
 Carl accounts for upcoming inspections when calculating the reminder on your account page.
-A new inspection needs enough available Budget for the estimate after existing holds. For a connected model, Carl checks your provider limit and reserves the recording separately. Opening or copying a fix prompt is always free. The podcast cutoffs only shorten episodes for brews.
+An inspection that you start needs enough available Budget for the estimate after existing holds.
+[Who pays](/docs/inspections/costs-models-and-schedule/#who-pays) lists the other cases. For a connected model, Carl
+checks your provider limit and reserves the recording separately. Opening or copying a fix prompt is always free. The
+podcast cutoffs only shorten episodes for brews.
 
 A short podcast episode covers up to 5 findings instead of 15. Past the speaking cutoff, the microphone opens the plans
 page. On **Premium**, it says when speaking comes back instead.

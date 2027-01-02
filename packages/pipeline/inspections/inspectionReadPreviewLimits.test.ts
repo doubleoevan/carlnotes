@@ -23,7 +23,7 @@ test("the sweep gives the source reader smaller limits than the inspections work
 	const sourceReads = spyOn(inspectionSourceReader, "readInspectionSource")
 
 	// the sweep reads a small selection itself, within 45 seconds and 512 MiB
-	const sweepQuote = await previewInspectionRead("topic-1", null, false)
+	const sweepQuote = await previewInspectionRead("topic-1", null, { ownerFull: false })
 	expect(sweepQuote).toMatchObject({ mode: "incremental", topicId: "topic-1" })
 	expect(sourceReads.mock.calls.at(-1)?.[0]).toMatchObject({ timeLimitMs: 45_000, memoryLimitBytes: 536_870_912 })
 
@@ -95,7 +95,9 @@ test("the sweep makes one estimate at a time", async () => {
 	})
 
 	// ask for three estimates at once
-	const sweepQuotes = await Promise.all(Array.from({ length: 3 }, () => previewInspectionRead("topic-1", null, false)))
+	const sweepQuotes = await Promise.all(
+		Array.from({ length: 3 }, () => previewInspectionRead("topic-1", null, { ownerFull: false })),
+	)
 	expect(sweepQuotes.every(Boolean)).toBe(true)
 	expect(estimateSteps).toEqual(["snapshot", "source", "snapshot", "source", "snapshot", "source"])
 })

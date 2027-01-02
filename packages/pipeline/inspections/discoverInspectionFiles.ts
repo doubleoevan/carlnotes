@@ -46,7 +46,7 @@ async function snapshotScope(options: InspectionFinderOptions): Promise<FileNote
 		throw Error("Inspection snapshot unavailable for note retention")
 	}
 	return {
-		ownerId: pinnedInspection.billedUserId,
+		ownerId: pinnedInspection.topicOwnerId,
 		topicId: pinnedInspection.topicId,
 		githubRepositoryId: pinnedInspection.repository.githubRepositoryId,
 		inspectionId: pinnedInspection.inspectionId,

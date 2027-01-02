@@ -14,9 +14,10 @@ import {
 	readRepositoryOrPauseReason,
 	sendInspectionRepositoryNotice,
 } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
+import { isSameModulePaths } from "@carlnotes/pipeline/inspections/inspectionStartChecks"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
-import { isSameModulePaths, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
+import { startInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -162,7 +163,9 @@ async function admitScheduledInspection(
 ): Promise<ScheduledInspectionOutcome> {
 	const { topicId } = inspectionRepository
 	// estimate the whole next read before reserving. no partial incremental reservation can strand a scheduled Inspection
-	const quote = inspectionRepository.hasReadBaseline ? await previewInspectionRead(topicId, null, false) : undefined
+	const quote = inspectionRepository.hasReadBaseline
+		? await previewInspectionRead(topicId, null, { ownerFull: false })
+		: undefined
 	if (quote === null) {
 		return "notStarted"
 	}

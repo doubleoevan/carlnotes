@@ -6,6 +6,7 @@ import { repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionMo
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
+import { monthlySpendDollars } from "@carlnotes/db/recordedSpend"
 import { inspectionModelCalls, type inspections } from "@carlnotes/db/schema/inspections"
 import { users } from "@carlnotes/db/schema/users"
 import * as store from "@carlnotes/db/store"
@@ -33,7 +34,7 @@ import { findInterruptedInspection } from "./inspectionResumeSource"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { emptyInspectionTurnUsage } from "./inspectionSubjectUsage"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
-import { seedFixtureUser } from "./transferredInspectionTestFixtures"
+import { changeTopicOwner, seedFixtureUser } from "./transferredInspectionTestFixtures"
 
 setUpInspectionRecoveryTests()
 
@@ -108,6 +109,37 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 )
 
 test.skipIf(!isIsolatedInspectionDatabase)(
+	"a teammate finishes the owner's interrupted Inspection and pays only for the rest",
+	async () => {
+		await withInterruptedInspection(async (options) => {
+			const teammateId = await seedFixtureUser()
+			try {
+				// start as the teammate, and go on from the owner's saved findings
+				const ownerMonthlySpend = await monthlySpendDollars(options.charge.billedUserId)
+				const teammateCharge = { ...options.charge, billedUserId: teammateId }
+				const teammateInspectionOptions = await startOnMovedBranch({ ...options, charge: teammateCharge })
+				expect(await pinOnMovedBranch(teammateInspectionOptions)).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
+
+				// expect the 30 saved steps, and nothing spent yet
+				const checkpoints = createStoredCheckpointStore(teammateInspectionOptions)
+				const checkpoint = await checkpoints.read()
+				expect(checkpoint?.pass).toMatchObject({ step: 30, spentDollars: 0 })
+
+				// pay $4 for the next step, and expect it in the teammate's month alone
+				if (checkpoint) {
+					await checkpoints.write({ ...checkpoint, pass: { ...checkpoint.pass, step: 31, spentDollars: 4 } }, 4)
+				}
+				expect((await monthlySpendDollars(teammateId)).inspectionDollars).toBe(4)
+				expect(await monthlySpendDollars(options.charge.billedUserId)).toEqual(ownerMonthlySpend)
+			} finally {
+				// delete the teammate, who exists only for this test
+				await db.delete(users).where(eq(users.id, teammateId))
+			}
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
 	"every other ending of the Inspection before it leaves the newest commit pinned",
 	async () => {
 		// each ending by a choice, a limit or a change since, by age, with a stored read, or with another gap beside the
@@ -133,16 +165,10 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			})
 		}
 
-		// an Inspection that the former owner paid for
+		// an Inspection from before a takeover of the Topic
 		await withInterruptedInspection(async (options) => {
-			const formerOwnerId = await seedFixtureUser()
-			// pin the commit as the new owner, and delete the former owner's user even if the check fails
-			try {
-				await updateInspectionRow(options.charge.inspectionId, { billedUserId: formerOwnerId })
-				expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
-			} finally {
-				await db.delete(users).where(eq(users.id, formerOwnerId))
-			}
+			await changeTopicOwner({ topicId: options.topicId, ownerId: options.charge.billedUserId })
+			expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
 		})
 
 		// a gap of a provider outage is an interruption too, as are missed checks alone and a run that published no report

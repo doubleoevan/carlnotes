@@ -531,28 +531,6 @@ Each paid reel speech call SHALL have one dated spend row for its actual cost. A
 - **WHEN** two signed-out visitors open the same public profile or the same public Team, window and ordered clip list
 - **THEN** the platform pays for one pair, the visitors share that public pair, and the charge is excluded from user monthly spend and free-plan daily spend
 
-### Requirement: The owner’s share of paid inspection cost counts toward monthly cutoffs
-
-Each cutoff SHALL use the monthly spend from `subscription-billing`. Count only the platform-funded share of paid inspections against the Topic owner’s budget for that month, even when another member starts the inspection. Reads and media under the free public repository allowance use daily funding. Exclude them from personal monthly spend, admission checks and scheduled reserves.
-
-#### Scenario: An Inspection's cost passes the spoken questions cutoff
-
-- **GIVEN** a user on the Enterprise plan whose spend this month is $110 of a $250 budget
-- **WHEN** their Inspection ends at a cost of $21
-- **THEN** their spend is $131, and the spoken questions cutoff at $125 is passed
-
-#### Scenario: A member's Inspection counts in the owner's month
-
-- **GIVEN** an inspection Topic whose owning Team has a member who starts a manual Inspection that costs $21
-- **WHEN** the cutoffs are read
-- **THEN** the owner's monthly spend is $21 higher, and the member's is unchanged
-
-#### Scenario: A deleted Topic's Inspection still counts
-
-- **GIVEN** an owner whose Inspection cost $21 on December 2, and who deletes that inspection Topic on December 5
-- **WHEN** the owner's cutoffs are read on December 6
-- **THEN** the owner's monthly spend still includes the $21
-
 ### Requirement: No cutoff and no spent budget refuses a Fix Prompt
 
 A Fix Prompt SHALL be read at any monthly spend, because code builds it from the stored Inspection Finding at no cost,
@@ -685,51 +663,6 @@ The system SHALL calibrate fixed cents and cents per decimal megabyte for each k
 - **THEN** price the effective selection and script separately, preserve the platform minimum once, finishing reserves, spending limits and runaway guard
 - **AND** require matching estimates in both clients and on the server for the same inputs
 
-### Requirement: Scheduled paid Inspections reserve their cost from manual Inspections
-
-Every cutoff read SHALL return the lower of the plan’s manual Inspection share and one minus remaining scheduled cost divided by the monthly budget, with a floor of zero. For each unpaused paid Inspection Repository, multiply the Topic’s platform-funded estimate by its remaining scheduled Inspections before the UTC month ends. Sum those amounts and exclude customer-funded charges.
-
-#### Scenario: One repository on a $250 budget pauses manual Inspections at 79 percent
-
-- **GIVEN** a user on the Enterprise plan with a 25000 cent budget and one inspection Topic at the 5250 cent
-  estimate, which will be scheduled on Monday December 7, 2026
-- **WHEN** their cutoffs are read on December 3
-- **THEN** the scheduled Inspection cents left are 5250, and the manual Inspections cutoff sits at 79 percent of the
-  budget
-
-#### Scenario: Once the scheduled Inspection is under way, the fixed share applies
-
-- **GIVEN** that Topic's scheduled Inspection started on December 10 and is under way, with its `inspection`
-  reservation open
-- **WHEN** the user's cutoffs are read
-- **THEN** the manual Inspections cutoff sits at 80 percent
-
-#### Scenario: A manual Inspection pauses before the scheduled Inspection is skipped
-
-- **GIVEN** a user on the Enterprise plan whose spend on December 3 is $197.50 of a $250 budget, with one inspection
-  Topic at the 5250 cent estimate, which will be scheduled on December 10
-- **WHEN** they start a manual Inspection
-- **THEN** it is refused as paused, and the $52.50 left pays for the scheduled Inspection on December 10
-
-#### Scenario: A paused Inspection Repository reserves nothing
-
-- **GIVEN** a user on the Enterprise plan whose one Inspection Repository is paused with the reason `archived`
-- **WHEN** their cutoffs are read
-- **THEN** the scheduled Inspection cents left are zero, and the manual Inspections cutoff sits at 80 percent
-
-#### Scenario: The spend meter reads the lowered share
-
-- **GIVEN** a user on the Enterprise plan whose manual Inspections cutoff the reserve has lowered to 79 percent
-- **WHEN** the spend meter reads the user's cutoffs
-- **THEN** the cutoff is returned at 79 percent
-
-#### Scenario: A share never goes below zero
-
-- **GIVEN** a user on the Enterprise plan with a $20 budget override and one inspection Topic at the 2400 cent
-  estimate that is in the reserve
-- **WHEN** their cutoffs are read
-- **THEN** the manual Inspections cutoff sits at 0 percent, and it is not negative
-
 ### Requirement: A paid monthly inspection Topic reserves one scheduled Inspection per UTC month
 
 For a paid inspection Topic whose plan and inspection kind specify monthly frequency, the reserve's count for a Topic
@@ -848,12 +781,87 @@ For scheduled work the system SHALL protect only platform costs from manual plat
 
 ### Requirement: Show an advisory Inspection Budget
 
-An Inspection SHALL show the owner any shortfall. Keep one Run action. Check available funds before dispatch. A reminder alone does not block the run. Preserve the limits of the customer's own provider.
+An Inspection SHALL show the person who would pay any shortfall. Keep one Run action. Check available funds before
+dispatch. A reminder alone does not block the run. Preserve the limits of the customer's own provider.
 
 #### Scenario: A member starts after the reminder
-- **WHEN** the owner has enough money remaining after open holds
-- **THEN** reserve the selected work and keep the owner's balance private from other readers
+- **WHEN** the member has enough money remaining after open holds
+- **THEN** reserve the selected work on the member's Budget
+- **AND** on the owner's own key reserve it on the owner's Budget and keep the owner's balance private
 
 #### Scenario: The first or scheduled read exceeds the remaining Budget
 - **WHEN** available funds cannot cover the required start amount
 - **THEN** refuse the start before a paid call, leave no new hold and start no workflow
+
+### Requirement: An Inspection's cost counts in the month of the person who pays
+
+Each cutoff SHALL use the monthly spend from `subscription-billing`. The platform-funded cost of an Inspection SHALL
+count in the month of the user that it bills: whoever started it on the platform's models, and the Topic's owner for a
+scheduled Inspection or one on the owner's own key. Reads and media under the free public repository allowance use daily
+funding and SHALL count in nobody's month.
+
+#### Scenario: An Inspection's cost passes the spoken questions cutoff
+
+- **GIVEN** a user on the Enterprise plan whose spend this month is $110 of a $250 budget
+- **WHEN** their Inspection ends at a cost of $21
+- **THEN** their spend is $131, and the spoken questions cutoff at $125 is passed
+
+#### Scenario: A teammate's Inspection counts in the teammate's month
+
+- **GIVEN** an inspection Topic on the platform's models, and a teammate who starts an Inspection that costs $21
+- **WHEN** the cutoffs are read
+- **THEN** the teammate's monthly spend is $21 higher, and the owner's is unchanged
+- **AND** the pages that show the owner what a Topic cost this month leave the $21 out
+
+#### Scenario: A deleted Topic's Inspection still counts
+
+- **GIVEN** an owner whose Inspection cost $21 on December 2, and who deletes that inspection Topic on December 5
+- **WHEN** the owner's cutoffs are read on December 6
+- **THEN** the owner's monthly spend still includes the $21
+
+### Requirement: The manual Inspections share leaves room for the scheduled ones
+
+Every cutoff read SHALL return the lower of the plan's manual Inspection share and one minus the remaining scheduled
+cost divided by the monthly budget, and never less than zero. The remaining scheduled cost SHALL be the sum, over the
+owner's unpaused paid Inspection Repositories, of the platform-funded estimate times the scheduled Inspections left in
+the UTC month. The share SHALL be a reminder on the account page and SHALL refuse no start.
+
+#### Scenario: One repository on a $250 budget lowers the share to 79 percent
+
+- **GIVEN** a user on the Enterprise plan with a 25000 cent budget and one inspection Topic at the 5250 cent estimate,
+  which will be scheduled on Monday December 7, 2026
+- **WHEN** their cutoffs are read on December 3
+- **THEN** the scheduled Inspection cents left are 5250, and the manual Inspections cutoff sits at 79 percent of the
+  budget
+
+#### Scenario: Once the scheduled Inspection is under way, the fixed share applies
+
+- **GIVEN** that Topic's scheduled Inspection started on December 10 and is under way, with its `inspection` reservation
+  open
+- **WHEN** the user's cutoffs are read
+- **THEN** the manual Inspections cutoff sits at 80 percent
+
+#### Scenario: A manual Inspection past the share
+
+- **GIVEN** a user on the Enterprise plan past the manual Inspections cutoff whose Budget still covers the estimate
+- **WHEN** they start a manual Inspection
+- **THEN** it starts, and a scheduled Inspection that the rest of the Budget can't cover is skipped with its notice
+
+#### Scenario: A paused Inspection Repository reserves nothing
+
+- **GIVEN** a user on the Enterprise plan whose one Inspection Repository is paused with the reason `archived`
+- **WHEN** their cutoffs are read
+- **THEN** the scheduled Inspection cents left are zero, and the manual Inspections cutoff sits at 80 percent
+
+#### Scenario: The spend meter reads the lowered share
+
+- **GIVEN** a user on the Enterprise plan whose manual Inspections cutoff the reserve has lowered to 79 percent
+- **WHEN** the spend meter reads the user's cutoffs
+- **THEN** the cutoff is returned at 79 percent
+
+#### Scenario: A share never goes below zero
+
+- **GIVEN** a user on the Enterprise plan with a $20 budget override and one inspection Topic at the 2400 cent estimate
+  that is in the reserve
+- **WHEN** their cutoffs are read
+- **THEN** the manual Inspections cutoff sits at 0 percent, and it is not negative

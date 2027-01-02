@@ -183,7 +183,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `accountClosing.ts` — an account's close mark: `markAccountClosing`, `clearAccountClosing`, and `isAccountClosing`
   on `users.closing_at`, `toOpenAccountFilter`, the filter of the users whose account is not closing,
   `deleteAccountCredentials`, which deletes the account's sessions, API keys, OAuth tokens, and
-  podcast feed tokens, and `clearAccountPages`, which clears its profile and Dashboard copies.
+  podcast feed tokens, `keepReportsOnOtherOwnersTopics`, which keeps the Inspections that the account paid for on other
+  owners' Topics, and `clearAccountPages`, which clears its profile and Dashboard copies.
 - `sourceLastRead.ts` — `loadSourceLastReadAt`, the start of the newest succeeded Scan in which a Source read without
   failing, which the X ingester's search window starts from.
 - `topicFeedCaches.ts` — the Redis keys that the Topic feeds are cached under: the home and popular Topic id lists, the
@@ -261,7 +262,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   recorded spend's kinds in cents. Owner-billed film rows in `spends` count as `podcastEpisodeDollars` by the UTC
   time incurred. The pre-release film cost, `topic_videos.cost - topic_videos.cost_in_spend_rows`, counts by film creation
   time. Other user-billed rows count as `otherDollars`. Rows with no user count as `platformDollars` in the all-user sum.
-- `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the Topic's owner, the podcast
+- `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the user who pays, the podcast
   episode, kind, amount and date in the transaction that adds that amount to both film cost columns. The full
   `topic_videos.cost` serves display and the Reaper's zero-cost check.
 - `scheduledScanReads.ts` — the reads of a scan Topic's schedule that the scan sweep and the calendar share:
@@ -441,6 +442,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `topicTransfers.ts` — the filters of `topic_transfer_offers`, which has one row for each offered Topic:
   `isOpenTransferOffer`, `toTransferNoticeFilter` (the offers on a person's Activity), and `toNewTransferNoticeFilter`
   (the ones that count). A trigger renews the badge versions of both people with every write to the table.
+  `toInspectionStartedAfterTakeoverFilter` leaves out the Inspections from before the last takeover of their Topic, and
+  `toTopicVideoBilledUserId` is the user who pays for a film: whoever its podcast episode bills, or the Topic's owner
+  after a takeover. Both read `topic_repositories.taken_over_at`, because an accepted offer is deleted with either
+  account.
 - `noteBadges.ts` — `loadNoteBadges`, the unread edit and comment counts on each note a user may see, `loadNoteCounts`,
   the same counts summed for many users in one grouped read, and `saveNoteRead`, the read time that clears them.
 - `unseenCommentMentions.ts` — the cached read of a user's unseen Comment Mentions: `toUnseenCommentMentionsKey`, its
@@ -603,18 +608,18 @@ The two nullable numeric documents in `schema/inspections.ts` hold stage millise
 
 ## Inspection reports
 
-`inspectionMedia.ts` checks Topic ownership, repository access and payer for recordings. A queued script
-also rechecks the owner's current plan before each dispatch. `inspectionDispatchLimits.ts` allows sibling
-chapters from one edition and blocks unresolved attempts for the same position across model routes. It also lets the
-finder, file read and analysis requests of one batch hold reservations beside each other.
-In `inspectionModelCalls.ts`, `closeInterruptedInspectionAttempts` closes the platform's requests that an earlier
-attempt, or an Inspection that this one continues, left open, for the roles in `repeatableInspectionCallRoles`: the
-finding pass, the architecture read, the checks and the titles. It keeps the holds of the finding pass in the committed
-amount. Each row remembers its hold in `unbilledHoldCents`, so a bill that arrives late replaces it.
-`saveInspectionAttempt` closes a request marked `isResponseLost` the same way if the platform pays for it. The owner is
-never charged for such a request, nor for a closed one outside the finding pass whose answer arrives late. The
-`MAX_LOST_RESPONSES`th one of an Inspection stays open and ends its pass, and so does each one on a customer's key.
-`hasBlockingInspectionAttempt` finds such a request, because no other Inspection can continue one that has it.
+`inspectionMedia.ts` checks repository access, the payer and that nobody took the Topic over since the Inspection's
+start, for recordings. A queued script also rechecks the plans of the Topic's owner and of the payer before each
+dispatch. `inspectionDispatchLimits.ts` allows sibling chapters from one edition and blocks unresolved attempts for the
+same position across model routes. It also lets the finder, file read and analysis requests of one batch hold
+reservations beside each other. In `inspectionModelCalls.ts`, `closeInterruptedInspectionAttempts` closes the platform's
+requests that an earlier attempt, or an Inspection that this one continues, left open, for the roles in
+`repeatableInspectionCallRoles`: the finding pass, the architecture read, the checks and the titles. It keeps the holds
+of the finding pass in the committed amount. Each row remembers its hold in `unbilledHoldCents`, so a bill that arrives
+late replaces it. `saveInspectionAttempt` closes a request marked `isResponseLost` the same way if the platform pays for
+it. The owner is never charged for such a request, nor for a closed one outside the finding pass whose answer arrives
+late. The `MAX_LOST_RESPONSES`th one of an Inspection stays open and ends its pass, and so does each one on a customer's
+key. `hasBlockingInspectionAttempt` finds such a request, because no other Inspection can continue one that has it.
 
 For an Opus retry, `inspectionDispatchLimits.ts` checks the earlier receipts under the Inspection lock.
 Only a confirmed, settled 5.6 rejection can admit the next request. A successful or unresolved receipt blocks
@@ -630,6 +635,9 @@ Migration 0245 sets Claude Opus 5.6 as the default for new Topics and leaves sav
 New Inspections keep their platform reader in
 `inspections.pinnedInspectionModel`. `inspectionExecution.ts` uses that pin before the Topic’s current choice.
 `inspectionBillingPin.ts` reads who pays for an Inspection and the grant that a customer's key gives.
+`loadInspectionPayer` reads the choice of the Topic's owner between the platform's models and an own key.
+`loadInspectionBilling` adds the billed user, who is whoever starts the Inspection on the platform's models and else the
+Topic's owner. `isInspectionCoveredByPlans` in `inspectionPlan.ts` checks the plans of both.
 Customer grants retain their provider and credential pins.
 
 `schema/inspectionFileNotes.ts` defines the encrypted notes and their snapshot links.

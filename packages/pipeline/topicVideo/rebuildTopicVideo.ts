@@ -101,7 +101,7 @@ async function rebuildFilm(podcastEpisodeId: string, signal: AbortSignal): Promi
 
 	// the rebuild event holds ids and the time it took
 	const renderSeconds = (performance.now() - renderStartMs) / 1000
-	trackEvent("episode_video_rebuilt", topicVideoPodcastEpisode.ownerId, {
+	trackEvent("episode_video_rebuilt", topicVideoPodcastEpisode.billedUserId, {
 		topicId: topicVideoPodcastEpisode.topicId,
 		podcastEpisodeId,
 		renderSeconds,
@@ -153,10 +153,10 @@ async function loadRebuildInputs(podcastEpisodeId: string): Promise<RebuildInput
 		return { outcome: "skipped", reason: "current" }
 	}
 
-	// an owner past the cutoff keeps the film that plays now. a film marked rendering plays nothing, so it is rebuilt
-	// whatever its owner spent
-	const { ownerId } = topicVideoPodcastEpisode
-	if (isFilmPlaying && (await isMonthlyBudgetCutoffPassed(ownerId, "podcastEpisodes"))) {
+	// a billed user past the cutoff keeps the film that plays now. a film marked rendering plays nothing, so it is
+	// rebuilt whatever the user spent
+	const { billedUserId } = topicVideoPodcastEpisode
+	if (isFilmPlaying && (await isMonthlyBudgetCutoffPassed(billedUserId, "podcastEpisodes"))) {
 		return { outcome: "skipped", reason: "spend-cutoff" }
 	}
 	return {
@@ -234,7 +234,7 @@ async function saveRebuiltFilm({
 	uploadedKeys,
 }: SaveRebuiltFilmOptions): Promise<boolean> {
 	// the new files are keyed by the current image's hash and the render version the film was rendered at
-	const { podcastEpisodeId, ownerId, imageHash } = topicVideoPodcastEpisode
+	const { podcastEpisodeId, billedUserId, imageHash } = topicVideoPodcastEpisode
 	const costIncurredAt = new Date()
 	const { renderVersion } = readyTopicVideo
 	const attempt = crypto.randomUUID()
@@ -289,7 +289,7 @@ async function saveRebuiltFilm({
 		const saved = await saveTopicVideoWithSpend(
 			{
 				podcastEpisodeId,
-				ownerId,
+				billedUserId,
 				kind: "topicVideoRender",
 				dollars: costDollars,
 				costIncurredAt,

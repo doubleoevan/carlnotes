@@ -8,9 +8,10 @@ import { inspectionCatalogVersion } from "@carlnotes/db/packageSkills"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { customerModelIdentity } from "./inspectionReadEvidence"
-import type { InspectionQuotes, PreviewRepository } from "./inspectionReadPreview"
+import type { InspectionQuotes } from "./inspectionReadPreview"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
+import type { PreviewRepository } from "./previewRepository"
 
 // how long a quote is stored, the lifetime of the signed confirmation that names it
 const STORED_READ_QUOTES_TTL_MS = 15 * MINUTE_MS
@@ -22,14 +23,14 @@ type ReadBillingIdentity = { inspectionPayer: InspectionPayer; inspectionModelAl
  * Loads who pays for a repository's next read and which model the read runs on.
  */
 export async function loadReadBillingIdentity({
-	billedUserId,
+	billingOwnerId,
 	inspectionKind,
 	inspectionModel,
-}: Pick<PreviewRepository, "billedUserId" | "inspectionKind" | "inspectionModel">): Promise<ReadBillingIdentity> {
-	const inspectionPayer = await loadInspectionPayer(billedUserId)
+}: Pick<PreviewRepository, "billingOwnerId" | "inspectionKind" | "inspectionModel">): Promise<ReadBillingIdentity> {
+	const inspectionPayer = await loadInspectionPayer(billingOwnerId)
 	const inspectionModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(billedUserId, inspectionKind)
+			? await customerModelIdentity(billingOwnerId, inspectionKind)
 			: await readInspectionAliasIdentity(inspectionKind, inspectionModel)
 	return { inspectionPayer, inspectionModelAlias }
 }

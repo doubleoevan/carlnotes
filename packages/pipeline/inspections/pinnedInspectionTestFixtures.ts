@@ -9,6 +9,7 @@ export function toPinnedInspection(changedFields: Partial<PinnedInspectionRow> =
 		cost: "0",
 		inspectionId: "inspection-1",
 		topicId: "topic-1",
+		topicOwnerId: "owner-1",
 		billedUserId: "owner-1",
 		inspectionKind: "performance",
 		commitSha: "abc1234",

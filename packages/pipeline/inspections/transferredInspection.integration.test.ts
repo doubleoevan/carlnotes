@@ -61,11 +61,11 @@ isolatedDatabaseTest("a later film, repair and picture of an earlier podcast epi
 
 		// charge a render and a repair to the owner that the podcast episode's film bills
 		const topicVideoPodcastEpisode = await loadTopicVideoPodcastEpisode(podcastEpisodeId)
-		expect(topicVideoPodcastEpisode?.ownerId).toBe(nextOwnerId)
+		expect(topicVideoPodcastEpisode?.billedUserId).toBe(nextOwnerId)
 		for (const filmCostDollars of [0.5, 0.25]) {
 			await saveTopicVideoWithSpend({
 				podcastEpisodeId,
-				ownerId: nextOwnerId,
+				billedUserId: nextOwnerId,
 				kind: "topicVideoRender",
 				dollars: filmCostDollars,
 			})
@@ -90,14 +90,16 @@ isolatedDatabaseTest("a later film, repair and picture of an earlier podcast epi
 isolatedDatabaseTest("a later animation uses the new owner's monthly limit alone", async () => {
 	await withTransferredInspection("performance", async ({ formerOwnerId, nextOwnerId, podcastEpisodeId }) => {
 		expect((await reserveTopicVideoAnimation(nextOwnerId, podcastEpisodeId, "picture")).kind).toBe("reserved")
-		await expect(reserveTopicVideoAnimation(formerOwnerId, podcastEpisodeId, "picture")).rejects.toThrow("film owner")
+		await expect(reserveTopicVideoAnimation(formerOwnerId, podcastEpisodeId, "picture")).rejects.toThrow(
+			"Missing billed user",
+		)
 
 		// expect one use, which counts for the new owner's month
 		const animationUses = await db
-			.select({ ownerId: topicVideoAnimationUses.ownerId })
+			.select({ billedUserId: topicVideoAnimationUses.billedUserId })
 			.from(topicVideoAnimationUses)
 			.where(eq(topicVideoAnimationUses.episodeId, podcastEpisodeId))
-		expect(animationUses).toEqual([{ ownerId: nextOwnerId }])
+		expect(animationUses).toEqual([{ billedUserId: nextOwnerId }])
 	})
 })
 

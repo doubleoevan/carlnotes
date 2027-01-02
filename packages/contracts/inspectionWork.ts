@@ -38,12 +38,14 @@ export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopic
 export type NextInspectionOwner = { userId: string; githubGrantId: string | null }
 
 // a read preview workflow's input. userId is null for the sweep, and the two full flags say which quotes to estimate
+// chosenInspectionModel is the model that the person chose for this read, in place of the Topic's saved model
 // isSmallSelection is true if the selection fits the read preview queue. nextOwner is a Transfer Offer's recipient
 export type InspectionReadPreviewInput = {
 	topicId: string
 	userId: string | null
 	ownerFull: boolean
 	includeFullInspection: boolean
+	chosenInspectionModel?: ReleasedInspectionModel
 	isSmallSelection?: boolean
 	previewKey?: string
 	draft?: { inspectionModel: ReleasedInspectionModel; encryptedModulePaths: string }

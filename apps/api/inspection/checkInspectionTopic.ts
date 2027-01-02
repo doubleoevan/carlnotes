@@ -10,10 +10,13 @@ import { hasInspectionSkills } from "@carlnotes/db/packageSkills"
 import { estimateSkillReviews } from "@carlnotes/pipeline/inspections/estimateSkillReviews"
 import { canUseInspectionFileNotes } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import { skillMetadataPaths } from "@carlnotes/pipeline/inspections/inspectionSkillMetadata"
+import {
+	checkInspectionStart,
+	type InspectionStartRefused,
+} from "@carlnotes/pipeline/inspections/inspectionStartChecks"
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
 import { readArchiveInChildProcess } from "@carlnotes/pipeline/inspections/prepareInspectionSnapshot"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
-import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { isAllowed, topicsRemaining } from "../authorization"
@@ -157,6 +160,7 @@ export async function checkInspectionTopic(
 	const startRefusal =
 		canCreate &&
 		(await checkInspectionStart({
+			topicOwnerId: userId,
 			billedUserId: userId,
 			inspectionPayer,
 			trigger: "creation",
@@ -381,7 +385,7 @@ async function firstEstimate(
 			const files = await readArchiveInChildProcess(archive, reviewPaths)
 			// Use the judgment rate for this payer.
 			const plan = {
-				billedUserId: userId,
+				billingOwnerId: userId,
 				inspectionPayer,
 				canUseFileNotes: inspectionModel === "anthropicStandard" && canUseSharedReads,
 			}

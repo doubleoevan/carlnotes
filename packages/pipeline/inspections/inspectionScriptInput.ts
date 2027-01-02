@@ -46,7 +46,7 @@ export async function loadInspectionScriptInput({
 		toPinnedCheckpointStore(pinned, 0).read(),
 		loadScriptInspectionFindings(pinned, plan, fromStoredReport),
 		pinned.inspectionKind === "upgrades" ? [] : loadInspectionFieldNoteTexts(pinned.topicId),
-		scriptJournalBackground(inspectionId, pinned.topicId, pinned.billedUserId),
+		scriptJournalBackground(inspectionId, pinned.topicId, pinned.topicOwnerId),
 		loadOrProvisionUserLiteLLMKey(billedUserId),
 	])
 

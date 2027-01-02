@@ -17,6 +17,7 @@ const ALLOWED_GUESS_PATHS: Record<string, string> = {
 	"packages/pipeline/inspections/": "an Inspection's own files ask which of the four kinds it is",
 	"packages/core/hooks/useInspectionWorkspaces.ts": "the price of an Inspection depends on its kind",
 	"packages/db/packageSkills.ts": "it joins a published Skill to the Topic that follows its package",
+	"packages/core/components/InspectionStartButton.tsx": "the window's title and its AI models depend on the kind",
 	"packages/core/components/SkillTopicSection.tsx": "it shows the package's name and its Skill",
 	"packages/core/lib/saveTopic.ts": "it checks the package that the edit form sends",
 	"apps/api/topic/createTopic.ts": "it checks and saves the package of a new Topic",

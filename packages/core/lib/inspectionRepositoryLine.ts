@@ -56,7 +56,7 @@ export type RepositoryCommit = { label: string; url: string; subject: string | n
 
 // Each explanation describes a decision already made by the server.
 const READ_REASON: Record<string, string> = {
-	owner: "The owner asked Carl to read the full selection again.",
+	owner: "Somebody asked for a full inspection.",
 	selection: "The selected workspaces changed.",
 	rules: "The rules for this inspection changed.",
 	baseline: "Carl couldn’t verify the last inspection against this commit.",

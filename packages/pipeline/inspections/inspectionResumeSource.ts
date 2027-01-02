@@ -8,6 +8,7 @@ import {
 } from "@carlnotes/db/inspectionMetadata"
 import { hasBlockingInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspections } from "@carlnotes/db/schema/inspections"
+import { toInspectionStartedAfterTakeoverFilter } from "@carlnotes/db/topicTransfers"
 import { and, desc, eq, isNotNull, lt, sql } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { hasCurrentFileRules, INSPECTION_SCOPE_VERSION } from "./inspectionScopes"
@@ -98,8 +99,8 @@ async function loadInspection(inspectionId: string): Promise<InspectionWithoutRe
 	return inspection
 }
 
-// Find the previous Inspection whose saved work fits this one, whatever commit it read. Requiring a saved step looks past
-// each start that failed before its first one, so that it can't hide the saved work before it.
+// Find the previous Inspection whose saved work fits this one, whatever commit it read and whoever paid for it. Requiring
+// a saved step looks past each start that failed before its first one, so that it can't hide the saved work before it.
 async function findResumableInspection({
 	currentInspection,
 	isSavedStepRequired,
@@ -107,7 +108,7 @@ async function findResumableInspection({
 	currentInspection: InspectionWithoutReadEvidence
 	isSavedStepRequired: boolean
 }): Promise<(InspectionWithoutReadEvidence & { hasReadEvidence: boolean }) | null> {
-	const { topicId, billedUserId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
+	const { topicId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
 	if (!topicId || trigger !== "manual" || readMode !== "full" || status !== "running") {
 		return null
 	}
@@ -122,9 +123,9 @@ async function findResumableInspection({
 		.where(
 			and(
 				eq(inspections.topicId, topicId),
-				eq(inspections.billedUserId, billedUserId),
 				eq(inspections.inspectionKind, inspectionKind),
 				lt(inspections.startedAt, startedAt),
+				toInspectionStartedAfterTakeoverFilter(),
 				isSavedStepRequired ? hasSavedStep : undefined,
 			),
 		)

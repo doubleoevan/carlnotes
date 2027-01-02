@@ -101,8 +101,8 @@ export async function transferInspections(
 		transferredTopics.push(await changeInspectionOwner(transaction, { ...options, lockedInspection }))
 	}
 
-	// delete the old requests for a podcast episode or a film, because they would wait forever. a request is filled
-	// only while the Inspection's billed user owns the Topic
+	// delete the old requests for a podcast episode or a film, because they would wait forever. nothing fills a request
+	// of an Inspection that started before the takeover
 	await transaction
 		.delete(inspectionSteps)
 		.where(and(inArray(inspectionSteps.topicId, options.topicIds), pendingMediaRequestFilter))
@@ -240,7 +240,8 @@ async function hasUnfinishedInspectionWork(transaction: DbTransaction, topicIds:
 		return true
 	}
 
-	// check the podcast episodes and films too, because both can be made again long after the report
+	// check the podcast episodes and films too, because both can be made again long after the report. one that changed
+	// within the last day is still at work
 	const [unfinishedPodcastEpisode] = await transaction
 		.select({ id: podcastEpisodes.id })
 		.from(podcastEpisodes)
@@ -341,6 +342,7 @@ async function changeInspectionOwner(
 		.update(inspectionRepositories)
 		.set({
 			ownerId: nextOwnerId,
+			takenOverAt: sql`now()`,
 			githubGrantId,
 			repositoryVisibility,
 			...protectedRepository({ githubOwner, githubName, defaultBranch }, repositoryVisibility),

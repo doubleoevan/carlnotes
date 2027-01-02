@@ -43,24 +43,6 @@ minutes of audio.
 - **WHEN** an inspection podcast episode of 50 planned minutes is encoded
 - **THEN** the encode ends inside its activity's time limit
 
-### Requirement: An inspection podcast episode bills the Topic's owner
-
-Every script call and speech call of an inspection podcast episode SHALL be made on the Topic owner's LiteLLM virtual
-key, and its cost SHALL be written to the Podcast Episode's `cost` with the owner as the billed user. The owner SHALL
-be billed whoever started the Inspection and whatever its trigger, as the Inspection itself bills the owner, which the
-repository-inspections capability rules.
-
-#### Scenario: A member's manual Inspection bills the owner
-
-- **GIVEN** a user who is not an inspection Topic's owner and passes `inspection:start` on it
-- **WHEN** that user starts an Inspection and its Podcast Episode is recorded
-- **THEN** the Podcast Episode's cost counts toward the owner's monthly spend and none of it toward that user's
-
-#### Scenario: A scheduled Inspection bills the owner
-
-- **WHEN** the sweep starts a scheduled Inspection and its Podcast Episode is recorded
-- **THEN** the Podcast Episode's billed user is the Topic's owner
-
 ### Requirement: The host has read the repository and the cohost asks whether each Inspection Finding matters
 
 An inspection podcast episode SHALL use its own hosts prompt, `inspection-podcast-episode-hosts.md`. In it the host is
@@ -1336,3 +1318,31 @@ render runs, until the topic video is ready or failed or its podcast episode is 
 - **GIVEN** an Inspection at its `rendering` stage whose topic video is still rendering
 - **WHEN** an account close deletes its podcast episode
 - **THEN** the next status read ends the stage, and the workflow stops reading instead of reading for up to 30 hours
+
+### Requirement: An inspection podcast episode bills whoever its Inspection bills
+
+Every script call and speech call of an inspection podcast episode that runs on the platform's models SHALL use the
+LiteLLM virtual key of the user that its Inspection bills. Its cost SHALL be written to the Podcast Episode's `cost`
+with that user as the billed user: whoever started the Inspection on the platform's models, and the Topic's owner for a
+scheduled Inspection or one on the owner's own key.
+
+#### Scenario: A member's manual Inspection bills the member
+
+- **GIVEN** a user who is not an inspection Topic's owner and passes `inspection:start` on it
+- **WHEN** that user starts an Inspection on the platform's models and its Podcast Episode is recorded
+- **THEN** the Podcast Episode's cost counts toward that user's monthly spend and none of it toward the owner's
+
+#### Scenario: A scheduled Inspection bills the owner
+
+- **WHEN** the sweep starts a scheduled Inspection and its Podcast Episode is recorded
+- **THEN** the Podcast Episode's billed user is the Topic's owner
+
+#### Scenario: An Inspection on the owner's own key
+
+- **WHEN** a member starts an Inspection on the owner's own key and its Podcast Episode is recorded
+- **THEN** the Podcast Episode's billed user is the Topic's owner
+
+#### Scenario: Work after the Topic got a new owner
+
+- **WHEN** work on the Podcast Episode of an earlier Inspection starts after a takeover
+- **THEN** it bills the Topic's new owner, as the `repository-inspections` capability states

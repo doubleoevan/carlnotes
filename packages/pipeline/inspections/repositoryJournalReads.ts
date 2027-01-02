@@ -181,25 +181,19 @@ export async function repositoryBackground(
 export async function scriptJournalBackground(
 	inspectionId: string,
 	topicId: string,
-	billedUserId: string,
+	ownerId: string,
 ): Promise<string[]> {
 	// load the Inspection's repository map and package changes
 	const [inspectionRow] = await db
 		.select({ evidence: inspections.readEvidence, inspectionPackageChanges: inspections.inspectionPackageChanges })
 		.from(inspections)
-		.where(
-			and(
-				eq(inspections.id, inspectionId),
-				eq(inspections.billedUserId, billedUserId),
-				eq(inspections.topicId, topicId),
-			),
-		)
+		.where(and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId)))
 	const repositoryMap = (inspectionRow?.evidence as { map?: InspectionRepositoryMap } | null)?.map
 	if (!inspectionRow || !repositoryMap) {
 		return []
 	}
 	// Read only material the current ownership pool still permits.
-	const readContext = await repositoryReadContext(topicId, billedUserId, repositoryMap, "script")
+	const readContext = await repositoryReadContext(topicId, ownerId, repositoryMap, "script")
 	if (!inspectionRow.inspectionPackageChanges || !readContext.rankScope) {
 		return readContext.lines
 	}

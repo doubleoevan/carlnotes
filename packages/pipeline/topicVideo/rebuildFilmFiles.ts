@@ -57,7 +57,7 @@ export async function rebuildFilmFiles({
 	signal,
 }: RebuildFilmFilesOptions): Promise<RebuiltFilm> {
 	// the render's own timeline and caption times, from the audio and the chapters
-	const { podcastEpisodeId, ownerId } = topicVideoPodcastEpisode
+	const { podcastEpisodeId, billedUserId } = topicVideoPodcastEpisode
 	const videoChapterRows = await loadVideoChapterRows(podcastEpisodeId)
 	const { segments, captionCues } = await loadVideoAudio({
 		topicVideoPodcastEpisode,
@@ -80,7 +80,7 @@ export async function rebuildFilmFiles({
 				priorVersion: readyTopicVideo.renderVersion,
 				podcastCardAnimationPath,
 				podcastEpisodeId,
-				ownerId,
+				billedUserId,
 				isPlatformBilled: false,
 				isChapterImageGenerationSkipped: true,
 				videoChapterRows: toScanVideoChapterRows(videoChapterRows),
@@ -97,7 +97,7 @@ export async function rebuildFilmFiles({
 		? await downloadVideoChapters({ chaptersKey, workDirectory, signal })
 		: await rebuildVideoChapters({
 				podcastEpisodeId,
-				ownerId,
+				billedUserId,
 				workDirectory,
 				renderVersion: readyTopicVideo.renderVersion,
 				chaptersKey,

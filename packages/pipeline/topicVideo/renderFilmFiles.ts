@@ -74,7 +74,7 @@ export async function renderFilmFiles({
 
 	// each chapter's images: its Resource's, then the generated images it lacks, then the podcast card. the image model
 	// draws the generated ones, so the step runs outside the slot. an inspection's chapters draw their own pictures
-	const { podcastEpisodeId, ownerId, inspectionVisuals } = topicVideoPodcastEpisode
+	const { podcastEpisodeId, billedUserId, inspectionVisuals } = topicVideoPodcastEpisode
 	const shownImageStill = await loadShownImageStill(topicVideoPodcastEpisode)
 	const podcastCardAnimationPath = renderVersion === 4 ? await loadPodcastCardAnimationPath() : undefined
 	const preparedChapterImages = inspectionVisuals
@@ -86,7 +86,7 @@ export async function renderFilmFiles({
 					isChapterImageGenerationSkipped: reuseImages,
 					priorVersion,
 					podcastEpisodeId,
-					ownerId,
+					billedUserId,
 					isPlatformBilled,
 					videoChapterRows: toScanVideoChapterRows(videoChapterRows),
 					segments,
@@ -129,7 +129,7 @@ export async function renderFilmFiles({
 				segments,
 				captionCues,
 				preparedChapterImages,
-				animationBilling: { ownerId, isPlatformBilled },
+				animationBilling: { billedUserId, isPlatformBilled },
 				runOutsideSlot,
 				posterHash:
 					renderVersion === 4
@@ -173,7 +173,7 @@ export async function renderFilmChapters(options: {
 	captionCues: VideoCaptionCue[]
 	preparedChapterImages: PreparedChapterImages
 	posterHash: string | null
-	animationBilling: { ownerId: string; isPlatformBilled: boolean; isStoredAnimationOnly?: boolean }
+	animationBilling: { billedUserId: string; isPlatformBilled: boolean; isStoredAnimationOnly?: boolean }
 	runOutsideSlot?: RunOutsideSlot
 	signal?: AbortSignal
 }): Promise<{ chaptersPath: string | null; scenePlansHash?: string }> {

@@ -35,12 +35,14 @@ import {
 	inspectionReportCardResponse,
 } from "@carlnotes/contracts/inspectionReportCards"
 import {
+	INSPECTION_MODEL_HEADER,
 	type InspectionCreatePayload,
 	type InspectionCreateRefusalResponse,
 	type InspectionCreateResponse,
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
 	type InspectionReadPreview,
+	type InspectionReadPreviewResponse,
 	type InspectionStartRefusalResponse,
 	type InspectionStartResponse,
 	type InspectionStopResponse,
@@ -106,7 +108,11 @@ export async function sendInspectionStart(
 		{ param: { id: topicId } },
 		{
 			headers: preview
-				? { "X-Inspection-Confirmation": preview.confirmation, "X-Inspection-Full": preview.ownerFull ? "1" : "0" }
+				? {
+						"X-Inspection-Confirmation": preview.confirmation,
+						"X-Inspection-Full": preview.ownerFull ? "1" : "0",
+						...toInspectionModelHeader(preview.inspectionModel),
+					}
 				: {},
 		},
 	)
@@ -398,23 +404,44 @@ async function readInspectionResponse<Body extends z.ZodType, Refusal extends z.
 	return readApiResponse(schema, response)
 }
 
-/** Ask the server for the pinned cost before a manual read, polling while the inspections worker estimates it. */
+/**
+ * Asks for the estimates of a manual read on the chosen AI model, or else on the saved one, and polls while the
+ * inspections worker makes them. Returns the refusal if the person can't pay for an Inspection.
+ */
 export async function sendInspectionReadPreview(
 	topicId: string,
-	{ ownerFull = false, signal }: { ownerFull?: boolean; signal?: AbortSignal } = {},
-): Promise<z.infer<typeof inspectionReadPreview>> {
+	{
+		ownerFull = false,
+		inspectionModel,
+		signal,
+	}: { ownerFull?: boolean; inspectionModel?: ReleasedInspectionModel; signal?: AbortSignal } = {},
+): Promise<InspectionReadPreviewResponse | InspectionStartRefusalResponse> {
 	const response = await sendUntilDone(
 		(pendingWait) =>
 			apiClient().api.topics[":id"].inspections.estimate.$post(
 				{ param: { id: topicId } },
 				{
-					headers: { "X-Inspection-Full": ownerFull ? "1" : "0", [PENDING_WAIT_HEADER]: pendingWait },
+					headers: {
+						"X-Inspection-Full": ownerFull ? "1" : "0",
+						[PENDING_WAIT_HEADER]: pendingWait,
+						...toInspectionModelHeader(inspectionModel),
+					},
 					init: { signal },
 				},
 			),
 		signal,
 	)
-	return readApiResponse(inspectionReadPreview, response)
+	return readInspectionResponse({
+		response,
+		schema: inspectionReadPreview,
+		refusalSchema: inspectionStartRefusalResponse,
+		action: "inspection estimate",
+	})
+}
+
+// returns the header that names the model of one Inspection, or none for the saved model
+function toInspectionModelHeader(inspectionModel?: ReleasedInspectionModel): Record<string, string> {
+	return inspectionModel ? { [INSPECTION_MODEL_HEADER]: inspectionModel } : {}
 }
 
 /** Recheck the draft against the same snapshot and file notes as the next Inspection. */

@@ -7,6 +7,7 @@ import { startOfUtcMonth } from "./quotas"
 import { podcastEpisodes, topicVideoAnimationUses } from "./schema/podcast"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
+import { toTopicVideoBilledUserId } from "./topicTransfers"
 
 type AnimationAllowance =
 	| { kind: "full" }
@@ -15,28 +16,28 @@ type AnimationAllowance =
 
 /** Reserves one account slot for the picture or returns the episode that already generated it. */
 export async function reserveTopicVideoAnimation(
-	ownerId: string,
+	billedUserId: string,
 	episodeId: string,
 	sourceImageHash: string,
 ): Promise<AnimationAllowance> {
 	return db.transaction(async (tx) => {
-		// Lock the owner's row, so that two requests for the same owner run one after the other.
-		// The query also checks that the owner owns the podcast episode's Topic.
-		const [owner] = await tx
+		// Lock the billed user's row, so that two requests for the same user run one after the other.
+		// The query also checks that this user pays for the podcast episode's film.
+		const [billedUser] = await tx
 			.select({ plan: users.plan, role: users.role })
 			.from(users)
-			.innerJoin(topics, eq(topics.ownerId, users.id))
-			.innerJoin(podcastEpisodes, and(eq(podcastEpisodes.topicId, topics.id), eq(podcastEpisodes.id, episodeId)))
-			.where(eq(users.id, ownerId))
+			.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, episodeId))
+			.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
+			.where(and(eq(users.id, billedUserId), eq(toTopicVideoBilledUserId(), users.id)))
 			.for("update", { of: users })
-		// require the user to own the Topic of the podcast episode
-		if (!owner) {
-			throw Error("Missing film owner for animation allowance")
+		// require the user to pay for the film
+		if (!billedUser) {
+			throw Error("Missing billed user for animation allowance")
 		}
 
 		// Reuse a known picture even when all the month's slots have been taken.
 		const month = startOfUtcMonth(new Date())
-		const period = and(eq(topicVideoAnimationUses.ownerId, ownerId), eq(topicVideoAnimationUses.month, month))
+		const period = and(eq(topicVideoAnimationUses.billedUserId, billedUserId), eq(topicVideoAnimationUses.month, month))
 		const [known] = await tx
 			.select({ episodeId: topicVideoAnimationUses.episodeId })
 			.from(topicVideoAnimationUses)
@@ -53,21 +54,21 @@ export async function reserveTopicVideoAnimation(
 			.select({ slots: count() })
 			.from(topicVideoAnimationUses)
 			.where(and(period, eq(topicVideoAnimationUses.usesPlanAllowance, true)))
-		const hasPlanSlot = (used?.slots ?? 0) < PLANS[owner.plan].monthlyFilmAnimationLimit
-		if (!hasPlanSlot && !isAdminRole(owner.role)) {
+		const hasPlanSlot = (used?.slots ?? 0) < PLANS[billedUser.plan].monthlyFilmAnimationLimit
+		if (!hasPlanSlot && !isAdminRole(billedUser.role)) {
 			return { kind: "full" }
 		}
 
 		// Record admin reservations too. Only the Free plan's first picture is platform-funded.
 		const [row] = await tx
 			.insert(topicVideoAnimationUses)
-			.values({ month, ownerId, episodeId, sourceImageHash, usesPlanAllowance: hasPlanSlot })
+			.values({ month, billedUserId, episodeId, sourceImageHash, usesPlanAllowance: hasPlanSlot })
 			.returning({ id: topicVideoAnimationUses.id })
 		// require the inserted reservation id
 		if (!row) {
 			throw Error("The animation allowance could not be reserved")
 		}
-		return { kind: "reserved", id: row.id, platformPays: owner.plan === "free" && hasPlanSlot }
+		return { kind: "reserved", id: row.id, platformPays: billedUser.plan === "free" && hasPlanSlot }
 	})
 }
 

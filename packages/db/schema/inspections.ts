@@ -273,6 +273,8 @@ export const inspectionRepositories = pgTable(
 		}),
 		visibilityBeforePause: visibility("visibility_before_pause"),
 		scheduleResumedAt: timestamp("schedule_resumed_at", { withTimezone: true }),
+		// when the owner took the Topic over from a former owner, null for a Topic that was never taken over
+		takenOverAt: timestamp("taken_over_at", { withTimezone: true }),
 		...timestamps(),
 	},
 	// one inspection Topic for each owner, repository, and inspection kind, and a pause that holds both of its columns

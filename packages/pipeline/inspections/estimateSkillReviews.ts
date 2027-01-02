@@ -34,7 +34,7 @@ export async function estimateSkillReviews(
 	skillReviewIdentities: SkillReviewIdentities,
 	files: Map<string, string>,
 	plan: Pick<InspectionReadPlan, "canUseFileNotes" | "prior" | "inspectionPayer"> & {
-		billedUserId: string
+		billingOwnerId: string
 		topicId?: string
 	},
 	signal?: AbortSignal,
@@ -65,7 +65,7 @@ export async function estimateSkillReviews(
 	).inspection
 	const prices =
 		plan.inspectionPayer === "customer"
-			? (await customerInspectionGrant(plan.billedUserId, db, kind))?.rates
+			? (await customerInspectionGrant(plan.billingOwnerId, db, kind))?.rates
 			: await readLiteLLMModelPrices(modelAlias)
 	if (!prices) {
 		throw Error("Inspection model unavailable")

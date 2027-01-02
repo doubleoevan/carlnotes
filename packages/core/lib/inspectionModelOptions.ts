@@ -15,6 +15,13 @@ const INSPECTION_MODEL_NAMES: Record<ReleasedInspectionModel, string> = {
 	openaiStandard: "GPT-6.2 Sol",
 }
 
+// the props of each app's dropdown of the AI models that an Inspection can run on
+export type InspectionModelSelectProps = ReturnType<typeof toInspectionModelField> & {
+	label: string
+	isDisabled: boolean
+	onChange: (value: string) => void
+}
+
 /** Keep the owner's model selection when they switch back from Security's restricted model. */
 export function toInspectionModelField(
 	selection: Partial<Pick<NewInspectionState, "inspectionModel" | "inspectionKind" | "inspectionPreview" | "refusal">>,

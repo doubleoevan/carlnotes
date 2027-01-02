@@ -257,12 +257,12 @@ test("a missing route cannot override an explicit historical model", async () =>
 			scopeBytes: {},
 			mode: "full",
 		})
-	// Discard historical pricing if the Topic changes model while the preview runs.
-	fixtures.exec("update topic_repositories set inspection_model='anthropicStandard' where topic_id='changed'")
-	expect(await loadPlannedEstimateCents()).toBeNull()
-	// Compare the prior read only after the selected model matches again.
-	fixtures.exec("update topic_repositories set inspection_model='anthropicPremium' where topic_id='changed'")
-	expect(await loadPlannedEstimateCents()).toBe(500)
+	// expect the price of the planned model, whatever model the Topic saves
+	for (const savedModel of ["anthropicStandard", "anthropicPremium"]) {
+		fixtures.exec(`update topic_repositories set inspection_model='${savedModel}' where topic_id='changed'`)
+		expect(await loadPlannedEstimateCents()).toBe(500)
+	}
+	// use the past price of a read that recorded no model
 	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
 	expect(await loadPlannedEstimateCents()).toBe(1200)
 })

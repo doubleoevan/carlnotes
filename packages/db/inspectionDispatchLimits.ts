@@ -214,7 +214,7 @@ function assertRetentionRoute(measurement: InspectionModelAttempt, requiresOpus5
 	}
 }
 
-// Recheck the original owner's access on every route, including a queued retry.
+// Recheck the billed user's access on every route, including a queued retry.
 async function verifyScriptAccess(
 	transaction: DbTransaction,
 	{ inspectionId, role }: InspectionModelAttempt,

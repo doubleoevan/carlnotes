@@ -15,9 +15,9 @@ import { INSPECTION_MODEL_PAIRS, planCommitRead, stageReadEvidence } from "./ins
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import type { InspectionReadEvidence, InspectionReadPlan } from "./inspectionReadHistory"
 import { stubPreviewedRepository } from "./inspectionReadPlanTestFixtures"
-import type { PreviewRepository } from "./inspectionReadPreview"
 import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { toFileReply, toFileRequest } from "./parallelFileTestFixtures"
+import type { PreviewRepository } from "./previewRepository"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { toTestFileHash, toTestSourceRead, toTestSourceReaderFile } from "./sourceReadTestFixtures"
 

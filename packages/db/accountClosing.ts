@@ -1,5 +1,5 @@
 // the closing mark on a user's row, which stops the account from signing in or authenticating while its close runs
-// the credentials that a close deletes, the reports that it leaves to the next owners, and the pages that it clears
+// the credentials that a close deletes, the reports that it leaves to the Topics' owners, and the pages that it clears
 
 import { toUserAvatarCacheTag } from "@carlnotes/server/edgePurge"
 import { and, eq, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm"
@@ -60,10 +60,11 @@ export async function deleteAccountCredentials(userId: string): Promise<void> {
 }
 
 /**
- * Keeps the Inspections and podcast episodes that a closing account paid for on the Topics of another owner.
- * The Topic's owner becomes their billed user and the platform their payer, so no sum of the owner changes.
+ * Keeps the Inspections and podcast episodes that a closing account paid for on the Topics of other owners. The account
+ * belongs to a former owner, or to somebody who started an Inspection there. The Topic's owner becomes the billed user
+ * and the platform pays, so no sum of the owner changes. A running Inspection goes on.
  */
-export async function keepReportsOfTransferredTopics(userId: string, handle: DbHandle): Promise<void> {
+export async function keepReportsOnOtherOwnersTopics(userId: string, handle: DbHandle): Promise<void> {
 	// make the Topic's owner the billed user of each podcast episode
 	await handle
 		.update(podcastEpisodes)

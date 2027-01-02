@@ -25,7 +25,7 @@ const response = z.object({ regions: z.array(selection).max(CHAPTER_ANIMATION_CA
  */
 export async function planPictureAnimation(
 	pictures: AnimationCandidate[],
-	billing: { ownerId: string; isPlatformBilled: boolean; recordCost?: (dollars: number) => Promise<void> },
+	billing: { billedUserId: string; isPlatformBilled: boolean; recordCost?: (dollars: number) => Promise<void> },
 	signal?: AbortSignal,
 ): Promise<(PictureAnimation & { sourceImageHash: string })[]> {
 	// Reserve room for both photos and illustrations when a chapter supplies both.
@@ -62,7 +62,7 @@ export async function planPictureAnimation(
 	}
 
 	// Limit planner time, input pictures, model output and attempts.
-	const key = billing.isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(billing.ownerId)
+	const key = billing.isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(billing.billedUserId)
 	const timeout = AbortSignal.timeout(75000)
 	content.push({ type: "text", text: prompt })
 	const { output, usage } = await generateText({

@@ -8,6 +8,7 @@ import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { saveTopicVideoWithSpend } from "@carlnotes/db/spends"
 import { clearPendingObjectDeletions, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
+import { toTopicVideoBilledUserId } from "@carlnotes/db/topicTransfers"
 import {
 	toTopicVideoImageKey,
 	toTopicVideoImageLargeOriginalKey,
@@ -70,9 +71,9 @@ export async function generateTopicVideoImage({
 	podcastEpisodeId,
 	isPlatformBilled = false,
 }: GenerateTopicVideoImageOptions): Promise<string | null> {
-	// the film's image and its Topic's owner, who pays for it
+	// the film's image and the user who pays for it
 	const [topicVideo] = await db
-		.select({ imageHash: topicVideos.imageHash, ownerId: topics.ownerId })
+		.select({ imageHash: topicVideos.imageHash, billedUserId: toTopicVideoBilledUserId() })
 		.from(topicVideos)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
@@ -87,10 +88,10 @@ export async function generateTopicVideoImage({
 		return null
 	}
 
-	// the original from a scene of the podcast episode's own words, on the owner's key or the master key for the
+	// the original from a scene of the podcast episode's own words, on the billed user's key or the master key for the
 	// platform, on the model that generates at the film image's size. the drawn bytes are kept under the film's key,
 	// so a render's next attempt after a failed store draws nothing
-	const litellmApiKey = isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(topicVideo.ownerId)
+	const litellmApiKey = isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(topicVideo.billedUserId)
 	const model = topicImageRegenerateModel()
 	const drawnImageKey = toDrawnImageKey("topic-video", podcastEpisodeId)
 	const original = await generateTopicVideoImageOriginal({ sceneInput, model, litellmApiKey, drawnImageKey })
@@ -109,7 +110,7 @@ export async function generateTopicVideoImage({
 		const published = await saveTopicVideoWithSpend(
 			{
 				podcastEpisodeId,
-				ownerId: topicVideo.ownerId,
+				billedUserId: topicVideo.billedUserId,
 				kind: "topicVideoImage",
 				dollars: isPlatformBilled ? 0 : dollars,
 				costIncurredAt: original.costIncurredAt,

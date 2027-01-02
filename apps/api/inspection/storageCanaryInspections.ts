@@ -175,6 +175,7 @@ export async function verifyDetachedInspectionRetention({
 	await markPartialRead({
 		inspectionId: runningInspection.id,
 		topicId: inspectionTopicId,
+		topicOwnerId,
 		billedUserId: topicOwnerId,
 		inspectionKind: "security",
 		cost: runningInspection.cost,

@@ -33,7 +33,7 @@ test.skipIf(!Bun.which("ffmpeg"))(
 		try {
 			const chapters = await rebuildVideoChapters({
 				podcastEpisodeId: episode,
-				ownerId: "owner",
+				billedUserId: "owner",
 				workDirectory,
 				renderVersion: 4,
 				chaptersKey,

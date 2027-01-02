@@ -384,7 +384,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   Fix Prompt in each finding's popup for a reader who may read fix prompts. Its `InspectionTopicFindings` is the same
   list in the card alone, which `topic/Topic.tsx` shows in an inspection Topic's row on the Topics page.
   `InspectionStartButton.tsx` is the Inspect button at the page's top right, and while an Inspection runs its shimmering
-  label with the pause icon that stops it.
+  label with the pause icon that stops it. `InspectionModelSelect.tsx` is the AI model select of its window and of the
+  new inspection dialog.
   `inspectionFindingElements.tsx` is a finding's row and its popup's elements under the popup's heading, as "Performance
   issue", whose finding heading puts the host's icon by the title with the metadata line right after it, and whose
   rating is the `RatingWithFeedback` primitive with no title. `CommitTooltip.tsx` shows a commit's subject, the first

@@ -110,6 +110,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 
 	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
 	expect(stubbedInspectionTopicCreate.startCheckSpy).toHaveBeenLastCalledWith({
+		topicOwnerId: stubbedInspectionTopicCreate.userId,
 		billedUserId: stubbedInspectionTopicCreate.userId,
 		inspectionPayer: "platform",
 		trigger: "creation",

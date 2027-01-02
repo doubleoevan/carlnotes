@@ -15,7 +15,12 @@ import type {
 import type { TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { type ComponentType, type ReactNode, useRef, useState } from "react"
 import { type TopicTeamField, useTopicTeamChoice } from "../hooks/useTopicTeamChoice"
-import { canChooseInspectionModel, toInspectionModelField, withInspectionModel } from "../lib/inspectionModelOptions"
+import {
+	canChooseInspectionModel,
+	type InspectionModelSelectProps,
+	toInspectionModelField,
+	withInspectionModel,
+} from "../lib/inspectionModelOptions"
 import type { InspectionScheduleFieldProps } from "../lib/inspectionScheduleField"
 import {
 	canCreateInspection,
@@ -67,13 +72,7 @@ export type NewInspectionDialogElements = {
 		onChange: (inspectionKind: string) => void
 		options: typeof INSPECTION_KIND_OPTIONS
 	}>
-	AiModelSelect: ComponentType<
-		ReturnType<typeof toInspectionModelField> & {
-			label: string
-			isDisabled: boolean
-			onChange: (value: string) => void
-		}
-	>
+	AiModelSelect: ComponentType<InspectionModelSelectProps>
 	// the url field. Right Arrow on the web, or a swipe right in the app, fills an empty field with the fill text
 	UrlField: ComponentType<{
 		label: string

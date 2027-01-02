@@ -7,7 +7,7 @@ import {
 	toAccountCloseFailureMessage,
 } from "@carlnotes/contracts/accountCloseWork"
 import { db } from "@carlnotes/db"
-import { clearAccountClosing, clearAccountPages, keepReportsOfTransferredTopics } from "@carlnotes/db/accountClosing"
+import { clearAccountClosing, clearAccountPages, keepReportsOnOtherOwnersTopics } from "@carlnotes/db/accountClosing"
 import { deleteDashboardSnapshotRows, toPersonalDashboardSubjects } from "@carlnotes/db/dashboardSnapshotRows"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -155,7 +155,7 @@ export async function deleteClosedAccountActivity({
 	// record the keys of everything kept in chat, on any topic, of the topic posts written on other users' topics, of
 	// the Dashboards' share images, of the avatar, and of the user's unchecked avatar, then delete the user row
 	// and the unchecked image's row in one transaction, so the keys survive the cascade.
-	// before the delete, keep the reports of the Topics that this account transferred to somebody else
+	// before the delete, keep the reports that this account paid for on the Topics of other owners
 	const { deletedUserRow, objectKeys } = await db.transaction(async (accountDeleteTransaction) => {
 		const chatAttachmentObjectKeys = await loadChatAttachmentObjectKeys({ userId }, accountDeleteTransaction)
 		const topicPostObjectKeys = await loadTopicPostObjectKeys({ authorUserId: userId }, accountDeleteTransaction)
@@ -163,7 +163,7 @@ export async function deleteClosedAccountActivity({
 			accountDeleteTransaction,
 			toPersonalDashboardSubjects(userId),
 		)
-		await keepReportsOfTransferredTopics(userId, accountDeleteTransaction)
+		await keepReportsOnOtherOwnersTopics(userId, accountDeleteTransaction)
 		const [deletedUserRow] = await accountDeleteTransaction.delete(users).where(eq(users.id, userId)).returning({
 			litellmVirtualKey: users.litellmVirtualKey,
 			avatarKey: users.avatarKey,

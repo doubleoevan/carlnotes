@@ -269,10 +269,15 @@ export const inspectionStartRefusalResponse = z.object({
 })
 export type InspectionStartRefusalResponse = z.infer<typeof inspectionStartRefusalResponse>
 
-/** A signed estimate authorizes one exact branch head, selection and read policy. */
+// the request header that names the AI model a person chose for one Inspection
+export const INSPECTION_MODEL_HEADER = "X-Inspection-Model"
+
+/** A signed estimate authorizes one exact branch head, selection, AI model and read policy. */
 const inspectionReadEstimate = z.object({
 	baseCommitSha: z.string().nullable().optional(),
 	payer: inspectionPayer,
+	// the model that the estimate prices, if the person can choose one. an own key runs its owner's model
+	inspectionModel: z.enum(inspectionModels).optional(),
 	platformHoldCents: z.number().int().nonnegative(),
 	customerHoldCents: z.number().int().nonnegative(),
 	mode: z.enum(["full", "incremental"]),
@@ -291,6 +296,7 @@ export type InspectionReadPreview = z.infer<typeof inspectionReadEstimate>
 export const inspectionReadPreview = inspectionReadEstimate.extend({
 	fullInspection: inspectionReadEstimate.optional(),
 })
+export type InspectionReadPreviewResponse = z.infer<typeof inspectionReadPreview>
 
 /** Coverage omitted from the current report. Paths stay on authorized report reads. */
 export type InspectionGap = {

@@ -25,6 +25,7 @@ import { TagPicker } from "@/components/topic/TagPicker"
 import { VisibilitySelect } from "@/components/topic/VisibilitySelect"
 import { isSuggestionAcceptKey } from "@/lib/suggestionAcceptKey"
 import { useTopicFeedReader } from "@/providers/TopicFeedProvider"
+import { InspectionModelSelect } from "./InspectionModelSelect"
 import { InspectionScheduleField } from "./InspectionScheduleField"
 import { openInspectionUpsell } from "./inspectionUpsell"
 
@@ -223,29 +224,14 @@ export const NEW_INSPECTION_DIALOG_ELEMENTS: NewInspectionDialogElements = {
 			</div>
 		</DialogDescription>
 	),
-	AiModelSelect: ({ label, description, value, options, isDisabled, onChange }) => (
+	AiModelSelect: (modelSelectProps) => (
 		<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
 			{/* keep the restriction beside its label when the picker wraps */}
 			<div className="flex items-center gap-2 text-sm">
-				<span className="shrink-0 text-muted-foreground">{label}</span>
-				{description && <span className="text-link">{description}</span>}
+				<span className="shrink-0 text-muted-foreground">{modelSelectProps.label}</span>
+				{modelSelectProps.description && <span className="text-link">{modelSelectProps.description}</span>}
 			</div>
-			<Select value={value} disabled={isDisabled} onValueChange={onChange}>
-				<SelectTrigger size="sm" aria-label={label} aria-description={description}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{options.map((inspectionModelOption) => (
-						<SelectItem
-							key={inspectionModelOption.value}
-							value={inspectionModelOption.value}
-							disabled={inspectionModelOption.isDisabled}
-						>
-							{inspectionModelOption.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
+			<InspectionModelSelect {...modelSelectProps} />
 		</div>
 	),
 	UrlField,

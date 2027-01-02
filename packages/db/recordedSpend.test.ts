@@ -52,7 +52,7 @@ test("owner film charges count once in the month and UTC day paid, including a r
 	})
 	try {
 		// rebuild the old film, then charge its image a second later in the next UTC day
-		const film = { ownerId: "owner", podcastEpisodeId: "october" }
+		const film = { billedUserId: "owner", podcastEpisodeId: "october" }
 		await saveTopicVideoWithSpend({
 			...film,
 			kind: "topicVideoRender",

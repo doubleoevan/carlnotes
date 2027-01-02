@@ -1,6 +1,7 @@
 // a published podcast episode's film: rendered from its own audio on temp files, stored as three parts and the joined
-// film with its captions, and billed to the Topic's owner. a ready film below the current render version is
-// rendered again while it keeps playing, and its files are swapped once the new ones are stored
+// film with its captions, and billed to whoever paid for the podcast episode, or to the Topic's owner after a takeover.
+// a ready film below the current render version is rendered again while it keeps playing, and its files are swapped once
+// the new ones are stored
 
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -53,7 +54,7 @@ export type RenderTopicVideoResult =
 	| { outcome: "rendered"; renderSeconds: number; byteSize: number; generatedChapterImageCount: number }
 	| { outcome: "skipped"; reason: "unpublished" | "ready" | "missing-inputs" | "removed" }
 
-// the podcast episode, whether the platform pays for the film instead of the owner, as the backfill does, whether the
+// the podcast episode, whether the platform pays for the film instead of a user, as the backfill does, whether the
 // backfill started the render, which waits behind every other render for a slot, and a signal that stops the render
 // once it aborts
 
@@ -181,7 +182,7 @@ async function renderFilm({
 			durationSeconds: renderedFilm.durationSeconds,
 			imageHash: topicVideoPodcastEpisode.imageHash,
 			costDollars: isPlatformBilled ? 0 : renderCostDollars,
-			ownerId: topicVideoPodcastEpisode.ownerId,
+			billedUserId: topicVideoPodcastEpisode.billedUserId,
 			costIncurredAt,
 		}
 		await (isRerender ? publishTopicVideoReplacement(renderedRow) : saveTopicVideoReady(renderedRow))

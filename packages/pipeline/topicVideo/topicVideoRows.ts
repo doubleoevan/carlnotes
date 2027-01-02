@@ -175,7 +175,7 @@ type SaveTopicVideoReadyOptions = {
 	durationSeconds: number
 	imageHash: string
 	costDollars: number
-	ownerId: string
+	billedUserId: string
 	costIncurredAt: Date
 }
 
@@ -265,12 +265,12 @@ export async function publishTopicVideoReplacement(renderedFilm: SaveTopicVideoR
 	})
 }
 
-// publish the rendered files and bill the owner's render minutes in the same write as the ready transition
+// publish the rendered files and bill the render minutes in the same write as the ready transition
 function saveRenderedFilm(
 	transaction: DbTransaction,
 	{
 		podcastEpisodeId,
-		ownerId,
+		billedUserId,
 		costIncurredAt,
 		costDollars,
 		where,
@@ -284,7 +284,7 @@ function saveRenderedFilm(
 	return saveTopicVideoWithSpend(
 		{
 			podcastEpisodeId,
-			ownerId,
+			billedUserId,
 			costIncurredAt,
 			dollars: costDollars,
 			kind: "topicVideoRender",
@@ -369,8 +369,8 @@ type TopicVideoSpend = { podcastEpisodeId: string; kind: TopicVideoSpendKind; do
 
 /**
  * Records a cost of a film that the platform paid for: a platform-billed render's minutes, images, and animation plan,
- * and the first animated picture of a Free owner's month. The film row's cost stays as it is, so the cost reaches the
- * day's total and no owner's month. A failed write is reported and leaves the render as it is.
+ * and the first animated picture of a Free user's month. The film row's cost stays as it is, so the cost reaches the
+ * day's total and no user's month. A failed write is reported and leaves the render as it is.
  */
 export async function recordPlatformTopicVideoSpend({
 	podcastEpisodeId,
@@ -386,12 +386,12 @@ export async function recordPlatformTopicVideoSpend({
  * Records a settled chapter image or animation charge for its payer.
  */
 export async function recordTopicVideoSpend({
-	ownerId,
+	billedUserId,
 	...spend
-}: TopicVideoSpend & { ownerId: string | null }): Promise<void> {
-	if (ownerId === null) {
+}: TopicVideoSpend & { billedUserId: string | null }): Promise<void> {
+	if (billedUserId === null) {
 		await recordPlatformTopicVideoSpend(spend)
 	} else {
-		await saveTopicVideoWithSpend({ ...spend, ownerId })
+		await saveTopicVideoWithSpend({ ...spend, billedUserId })
 	}
 }

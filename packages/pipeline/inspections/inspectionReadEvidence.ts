@@ -43,8 +43,8 @@ type InspectionReadPlanInput = {
 	inspectionPayer?: "platform" | "customer"
 	// the model on the customer's key that a running Inspection started with
 	providerModelId?: string | null
-	// the user who pays for the read. it is the Topic's owner unless the read is estimated for a next owner
-	billedUserId?: string
+	// the owner whose billing choice sets the payer: the Topic's owner, or the next owner in an estimate for a takeover
+	billingOwnerId?: string
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
@@ -62,14 +62,14 @@ type InspectionReadPlanInput = {
 
 /**
  * Derives a comparison key without exposing private provider details. A running Inspection passes the model that it
- * started with. Without this model, the key names the billed user's selected model.
+ * started with. Without this model, the key names the model that the owner of the key selected.
  */
 export async function customerModelIdentity(
-	billedUserId: string,
+	billingOwnerId: string,
 	inspectionKind: InspectionKind,
 	pinnedModelId?: string | null,
 ): Promise<string> {
-	const grant = await customerInspectionGrant(billedUserId, db, inspectionKind, { pinnedModelId })
+	const grant = await customerInspectionGrant(billingOwnerId, db, inspectionKind, { pinnedModelId })
 	if (!grant) {
 		throw new Error("Inspection model unavailable")
 	}
@@ -221,13 +221,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const inspectionRepository = await loadInspectionRepositoryWithBaseline(readPlanInput)
 
 	// use the last read only if it is usable on this map version and read the last inspected commit
-	const { decodedBaseline, billedUserId } = inspectionRepository
+	const { decodedBaseline, billingOwnerId } = inspectionRepository
 	const matchingEvidence =
 		decodedBaseline.evidence?.commitSha === inspectionRepository.inspectedCommitSha
 			? decodedBaseline.evidence
 			: undefined
 	// Check model eligibility independently of map compatibility.
-	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(billedUserId))
+	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(billingOwnerId))
 	const canUseFileNotes = await canPlanFileNotes(readPlanInput, inspectionRepository.inspectionModel, inspectionPayer)
 	// Keep the Topic's prior map when a qualified deployment becomes available.
 	const previousReadEvidence =
@@ -242,7 +242,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	// the model identity and the commits since the last read
 	const aiModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(billedUserId, inspectionKind, readPlanInput.providerModelId)
+			? await customerModelIdentity(billingOwnerId, inspectionKind, readPlanInput.providerModelId)
 			: await readInspectionAliasIdentity(inspectionKind, inspectionRepository.inspectionModel)
 	const comparison =
 		previousReadEvidence && previousReadEvidence.commitSha !== commitSha && repositoryReader.compareCommits
@@ -302,12 +302,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	}
 }
 
-// the repository's owner, last inspected commit and chosen model, with the billed user and the decoded baseline
+// the repository's owner, last inspected commit and chosen model, with the owner whose billing choice sets the payer
+// and the decoded baseline
 type InspectionRepositoryWithBaseline = Pick<
 	typeof inspectionRepositories.$inferSelect,
 	"ownerId" | "inspectedCommitSha" | "inspectionModel"
 > & {
-	billedUserId: string
+	billingOwnerId: string
 	decodedBaseline: DecodedReadEvidence
 }
 
@@ -318,10 +319,10 @@ type InspectionRepositoryWithBaseline = Pick<
 async function loadInspectionRepositoryWithBaseline({
 	topicId,
 	pinnedInspectionModel,
-	billedUserId,
+	billingOwnerId,
 }: Pick<
 	InspectionReadPlanInput,
-	"topicId" | "pinnedInspectionModel" | "billedUserId"
+	"topicId" | "pinnedInspectionModel" | "billingOwnerId"
 >): Promise<InspectionRepositoryWithBaseline> {
 	// load the repository's row with its baseline as stored
 	const [inspectionRepository] = await db
@@ -341,7 +342,7 @@ async function loadInspectionRepositoryWithBaseline({
 	return {
 		...repositoryFields,
 		inspectionModel: pinnedInspectionModel ?? repositoryFields.inspectionModel,
-		billedUserId: billedUserId ?? repositoryFields.ownerId,
+		billingOwnerId: billingOwnerId ?? repositoryFields.ownerId,
 		decodedBaseline: decodeReadEvidence(readBaseline, topicId),
 	}
 }

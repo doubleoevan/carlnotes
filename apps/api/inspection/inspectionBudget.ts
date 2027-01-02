@@ -2,20 +2,18 @@ import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
 
 /**
- * Returns the owner’s available Budget in cents for a platform-paid Inspection.
+ * Returns the available Budget in cents of the person who starts an Inspection on the platform's models and pays for it.
+ * Returns null on an own key.
  */
 export async function loadRemainingInspectionBudgetCents(
 	userId: string,
-	ownerId: string,
 	inspectionPayer: InspectionPayer,
 ): Promise<number | null> {
-	return userId === ownerId && inspectionPayer === "platform"
-		? loadUnreservedBudgetCents(ownerId).catch(() => null)
-		: null
+	return inspectionPayer === "platform" ? loadUnreservedBudgetCents(userId).catch(() => null) : null
 }
 
 /**
- * Returns the amount over the Budget when the owner has a known balance.
+ * Returns the amount over the Budget if the person's balance is known.
  */
 export function toInspectionBudgetOverage(
 	remainingCents: number | null,

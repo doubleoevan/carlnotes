@@ -9,6 +9,7 @@ import {
 	type ProviderCredential,
 	supportsInspectionExecution,
 } from "@carlnotes/contracts/inspectionProviders"
+import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq } from "drizzle-orm"
@@ -34,17 +35,43 @@ export type CustomerInspectionGrant = {
 }
 
 /**
- * Returns who pays for a user's Inspections, the customer's own provider account or the platform.
+ * Returns who pays for the model calls of a Topic owner's Inspections: the owner's provider account or the platform.
  */
-export async function loadInspectionPayer(
-	billedUserId: string,
-	handle: DbHandle = db,
-): Promise<"customer" | "platform"> {
+export async function loadInspectionPayer(topicOwnerId: string, handle: DbHandle = db): Promise<InspectionPayer> {
 	const [billingSubscription] = await handle
 		.select({ inspectionPayer: billingSubscriptions.inspectionPayer })
 		.from(billingSubscriptions)
-		.where(eq(billingSubscriptions.userId, billedUserId))
+		.where(eq(billingSubscriptions.userId, topicOwnerId))
 	return billingSubscription?.inspectionPayer ?? "platform"
+}
+
+/**
+ * Returns the payer and the billed user of a new Inspection. The person who starts an Inspection on the platform's
+ * models is the billed user. The Topic's owner is the billed user of a scheduled Inspection and of every Inspection on
+ * the owner's own key.
+ */
+export async function loadInspectionBilling(
+	{ topicOwnerId, startedByUserId }: { topicOwnerId: string; startedByUserId: string | null },
+	handle: DbHandle = db,
+): Promise<{ inspectionPayer: InspectionPayer; billedUserId: string }> {
+	const inspectionPayer = await loadInspectionPayer(topicOwnerId, handle)
+	const isBilledToStarter = inspectionPayer === "platform" && startedByUserId !== null
+	return { inspectionPayer, billedUserId: isBilledToStarter ? startedByUserId : topicOwnerId }
+}
+
+/**
+ * Checks whether a person may start a full Inspection. On the Topic owner's own key only the owner may start one.
+ */
+export function canStartFullInspection({
+	userId,
+	topicOwnerId,
+	inspectionPayer,
+}: {
+	userId: string | null
+	topicOwnerId: string
+	inspectionPayer: InspectionPayer
+}): boolean {
+	return userId === topicOwnerId || inspectionPayer === "platform"
 }
 
 type CustomerInspectionGrantOptions = {
@@ -163,24 +190,24 @@ function areModelRatesChargeable(modelRates: InspectionModelAttempt["rates"]): b
 }
 
 /**
- * Returns the payer columns that a new Inspection saves, with the customer's provider, model and credential version.
- * Throws an error if the customer pays and no grant can run.
+ * Returns the payer columns that a new Inspection saves, with the Topic owner's provider, model and credential version.
+ * Throws an error if the owner's own key pays and no grant can run.
  */
 export async function loadInspectionBillingPin(
-	billedUserId: string,
+	topicOwnerId: string,
 	handle: DbHandle,
 	inspectionKind: InspectionKind = "performance",
 ): Promise<
 	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
 > {
 	// an Inspection that the platform pays for saves only its payer
-	const inspectionPayer = await loadInspectionPayer(billedUserId, handle)
+	const inspectionPayer = await loadInspectionPayer(topicOwnerId, handle)
 	if (inspectionPayer === "platform") {
 		return { inspectionPayer }
 	}
 
 	// an Inspection that the customer pays for also saves the grant's provider, model and credential version
-	const customerGrant = await customerInspectionGrant(billedUserId, handle, inspectionKind)
+	const customerGrant = await customerInspectionGrant(topicOwnerId, handle, inspectionKind)
 	if (!customerGrant) {
 		throw new Error("Inspection provider unavailable")
 	}

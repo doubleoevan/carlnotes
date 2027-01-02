@@ -435,7 +435,7 @@ test.each(["matching", "replaced", "changed-poster", "legacy"] as const)(
 		expect(downloadedKeys).toEqual(["old.mp4"])
 		expect(encode).toHaveBeenCalledWith(
 			expect.objectContaining({
-				animationBilling: { ownerId: "owner-1", isPlatformBilled: false, isStoredAnimationOnly: true },
+				animationBilling: { billedUserId: "owner-1", isPlatformBilled: false, isStoredAnimationOnly: true },
 			}),
 		)
 		expect(rewrite).toHaveBeenCalledWith(expect.objectContaining({ chaptersPath: "safe-chapters.mp4" }))

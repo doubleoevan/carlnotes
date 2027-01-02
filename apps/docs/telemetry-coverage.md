@@ -841,7 +841,9 @@ This is one table for the feature author and reviewer. Its first four groups com
 
 ## Inspection coverage and spending
 
-Web and mobile share the model picker in New and Edit. A changed price reuses `visit_inspection_estimate_shown`.
+Web and mobile share the model picker in New, Edit and the Inspect window. A changed price reuses
+`visit_inspection_estimate_shown`, which the Inspect window sends once for each estimate that it shows. A refused plan
+sends none. After a teammate's start, check that `inspections.owner_id` and the hold name the teammate.
 Check all four platform choices after save and reload. Check the single Security option and the hidden picker
 on connected keys and non-owner edits. A draft returns only a price. Verify a forbidden edit has no repository
 write and a save produces no `inspection_requested` event. After a save of another model, check that the next read is

@@ -136,6 +136,7 @@ function toPinnedRun(inspectionKind: "security" | "performance") {
 		status: "running",
 		paused: null,
 		topicInspectionModel: "anthropicStandard",
+		topicOwnerId: "owner",
 	}
 }
 

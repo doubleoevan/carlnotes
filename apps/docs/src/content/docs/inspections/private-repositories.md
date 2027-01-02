@@ -31,8 +31,8 @@ An inspection sends the relevant code, file names and context to the model provi
 | Google | Prompts, context and outputs for the episode audio | 55 days, for abuse monitoring |
 
 - These services exclude your content from general model training. Google can train abuse detection systems on it.
-- If CarlNotes pays for a GPT inspection, OpenAI gets the code for the first read. Anthropic gets the cited code for the
-  fix guidance and the rechecks.
+- If a GPT inspection runs on CarlNotes' account, OpenAI gets the code for the first read. Anthropic gets the cited code
+  for the fix guidance and the rechecks.
 - With [your own key](/docs/inspections/costs-models-and-schedule/#use-your-own-key) the code stays with your provider.
 - CarlNotes keeps the inspection text, the issues and the takeaways encrypted.
 - No inspection reads `auth.json`, `.bundle/config`, `config/master.key` or an encrypted `*.yml.enc` file.

@@ -1,6 +1,7 @@
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
 	type InspectionStartButtonElements,
+	type InspectionStartRequests,
 	InspectionStartButton as SharedInspectionStartButton,
 } from "@carlnotes/core/components/InspectionStartButton"
 import { cn } from "@carlnotes/nightshift/classNames"
@@ -10,17 +11,19 @@ import { IconButton } from "@/components/common/IconButton"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
 import { HIGHLIGHTED_PAGE_BUTTON_CLASS, RAIL_ICON_INSET } from "@/lib/styleClasses"
+import { InspectionModelSelect } from "./InspectionModelSelect"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
 import { InspectionIcon } from "./inspectionIcon"
 
 // the Brew button's highlighted look with the Health Code icon, and its shimmering running label with Brew's stop icon
 const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 	Repository: INSPECTION_REPOSITORY_LINE_ELEMENTS,
-	Dialog: ({ title, description, isEstimating, children, payerNote, onClose, onConfirm }) => (
+	AiModelSelect: InspectionModelSelect,
+	Dialog: ({ title, description, isEstimating, children, payerNote, modelSelect, onClose, onConfirm }) => (
 		<Dialog open onOpenChange={(open) => !open && onClose()}>
 			<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
 				<DialogTitle>{title}</DialogTitle>
-				<DialogDescription aria-live="polite">
+				<DialogDescription aria-live="polite" className="min-h-6">
 					{isEstimating ? (
 						<span className="coffee-loading shimmer-text inline-block font-semibold">{description}</span>
 					) : (
@@ -31,17 +34,20 @@ const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 					{children}
 				</fieldset>
 				{payerNote && <p className="text-sm text-muted-foreground">{payerNote}</p>}
-				<DialogFooter>
-					<Button variant="ghost" onClick={onClose}>
-						Cancel
-					</Button>
-					<Button
-						className="disabled:pointer-events-auto disabled:cursor-not-allowed"
-						disabled={!onConfirm}
-						onClick={onConfirm}
-					>
-						Inspect
-					</Button>
+				<DialogFooter className="flex-wrap items-center">
+					{modelSelect && <div className="mr-auto">{modelSelect}</div>}
+					<div className="flex gap-2">
+						<Button variant="ghost" onClick={onClose}>
+							Cancel
+						</Button>
+						<Button
+							className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+							disabled={!onConfirm}
+							onClick={onConfirm}
+						>
+							Inspect
+						</Button>
+					</div>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
@@ -93,18 +99,21 @@ const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 
 /**
  * The web's Inspect button at an inspection Topic's top right, in the action bar's slot for Brew, with a toast for a
- * refused or failed start or stop.
+ * refused or failed start or stop. A story gives its requests.
  */
 export function InspectionStartButton({
 	topic,
+	requests,
 	onReloadTopicPage,
 }: {
-	topic: TopicResponse
+	topic: Pick<TopicResponse, "id" | "canStartInspection" | "inspectionRepository" | "inspectionKind">
+	requests?: InspectionStartRequests
 	onReloadTopicPage: () => void | Promise<void>
 }) {
 	return (
 		<SharedInspectionStartButton
 			topic={topic}
+			requests={requests}
 			onReloadTopicPage={onReloadTopicPage}
 			onWarning={(message) => toast.error(message)}
 			elements={INSPECTION_START_BUTTON_ELEMENTS}

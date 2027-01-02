@@ -188,7 +188,7 @@ test("a scheduled Inspection whose preview ends with no quote starts nothing and
 	const stageSummary = await runScheduledInspectionsStage()
 
 	// the preview has no user waiting. nothing starts or is counted and no notice is sent
-	expect(previewSpy).toHaveBeenCalledWith("topic-1", null, false)
+	expect(previewSpy).toHaveBeenCalledWith("topic-1", null, { ownerFull: false })
 	expect(startInspectionModule.startInspection).not.toHaveBeenCalled()
 	expect(stageSummary).toMatchObject({ scheduled: 1, started: 0, skippedForBudget: 0, failed: 0 })
 	expect(noticeDeliveryIds).toEqual([])

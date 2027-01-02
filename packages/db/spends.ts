@@ -49,7 +49,7 @@ export async function recordSpend(
 
 type SaveTopicVideoWithSpendOptions = {
 	podcastEpisodeId: string
-	ownerId: string
+	billedUserId: string
 	kind: TopicVideoSpendKind
 	// describe the charge and optional update conditions
 	dollars: number
@@ -64,7 +64,7 @@ type SaveTopicVideoWithSpendOptions = {
 export async function saveTopicVideoWithSpend(
 	{
 		podcastEpisodeId,
-		ownerId,
+		billedUserId,
 		kind,
 		dollars,
 		costIncurredAt = new Date(),
@@ -99,7 +99,7 @@ export async function saveTopicVideoWithSpend(
 			return false
 		}
 		// record the spend after saving
-		await recordSpend({ kind, dollars: cost, userId: ownerId, podcastEpisodeId, costIncurredAt }, handle)
+		await recordSpend({ kind, dollars: cost, userId: billedUserId, podcastEpisodeId, costIncurredAt }, handle)
 		return true
 	}
 	return transaction ? save(transaction) : db.transaction(save)

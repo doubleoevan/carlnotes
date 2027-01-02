@@ -46,7 +46,7 @@ export type AdminUserRow = {
 	// the app's own month-to-date totals in cents, split by what produced them
 	scanSpendCents: number
 	chatSpendCents: number
-	// the Inspections the user owns, whoever started them
+	// the Inspections that the user pays for
 	inspectionSpendCents: number
 	// the per-user override in cents (null means the plan value), and the resulting monthly budget
 	budgetOverrideCents: number | null

@@ -318,7 +318,7 @@ export const topicVideoAnimationUses = pgTable(
 	"topic_video_motion_uses",
 	{
 		id: primaryId(),
-		ownerId: text("owner_id")
+		billedUserId: text("owner_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
 		month: timestamp("month", { withTimezone: true }).notNull(),
@@ -327,8 +327,8 @@ export const topicVideoAnimationUses = pgTable(
 		episodeId: text("episode_id").references(() => podcastEpisodes.id, { onDelete: "set null" }),
 	},
 	(table) => [
-		uniqueIndex("topic_video_motion_uses_owner_month_asset").on(table.ownerId, table.month, table.sourceImageHash),
-		index("topic_video_animation_uses_plan_allowance_idx").on(table.ownerId, table.month, table.usesPlanAllowance),
+		uniqueIndex("topic_video_motion_uses_owner_month_asset").on(table.billedUserId, table.month, table.sourceImageHash),
+		index("topic_video_animation_uses_plan_allowance_idx").on(table.billedUserId, table.month, table.usesPlanAllowance),
 		index("topic_video_motion_uses_episode_idx").on(table.episodeId),
 	],
 )

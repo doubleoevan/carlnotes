@@ -187,7 +187,7 @@ test("the estimate of an incremental read leaves out a review that another model
 	for (const reviewedIdentity of reviewedIdentities) {
 		const skillAnswers = await reviewSkillOnce(reviewedIdentity)
 		const readPlan = {
-			billedUserId: "owner-1",
+			billingOwnerId: "owner-1",
 			inspectionPayer: "platform" as const,
 			prior: { skillAnswers } as InspectionPriorRead,
 		}

@@ -93,6 +93,8 @@ async function readInspectionExecution(
 			isPlatformSponsored: inspections.isPlatformSponsored,
 			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			topicInspectionModel: inspectionRepositories.inspectionModel,
+			// the user whose billing choice sets the payer. a deleted Topic leaves only the billed user
+			topicOwnerId: sql<string | null>`coalesce(${inspectionRepositories.ownerId}, ${inspections.billedUserId})`,
 		})
 		.from(inspections)
 		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
@@ -104,12 +106,12 @@ async function readInspectionExecution(
 		inspectionRow.progressRevision != null &&
 		inspectionRow.stage === "recording"
 
-	// require the same payer for active work and pending script retries
+	// require the payer that the Topic's owner has now for active work and pending script retries
 	if (
-		!inspectionRow?.billedUserId ||
+		!inspectionRow?.topicOwnerId ||
 		inspectionRow.paused ||
 		(inspectionRow.status !== "running" && !inspectionRow.isScriptPending && !isFinishingRecording) ||
-		(await loadInspectionPayer(inspectionRow.billedUserId, handle)) !== inspectionRow.inspectionPayer
+		(await loadInspectionPayer(inspectionRow.topicOwnerId, handle)) !== inspectionRow.inspectionPayer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}

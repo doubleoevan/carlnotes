@@ -53,7 +53,7 @@ const GENERATED_CHAPTER_IMAGE_FRAMINGS = [
 // the signal that stops the image generations
 export type GeneratedChapterImageBilling = {
 	podcastEpisodeId: string
-	ownerId: string
+	billedUserId: string
 	isPlatformBilled: boolean
 	signal?: AbortSignal
 }
@@ -154,7 +154,7 @@ export async function deleteOlderStyleGeneratedChapterImages({
 // key is given
 type ChapterImageGeneration = GeneratedChapterImageRef & {
 	podcastEpisodeId: string
-	ownerId: string
+	billedUserId: string
 	signal?: AbortSignal
 	isChapterImageGenerationSkipped: boolean
 	// what the image generation reads and bills
@@ -169,7 +169,7 @@ type ChapterImageGeneration = GeneratedChapterImageRef & {
 // and nothing else. a chapter whose Finding was filtered out has the title alone
 async function loadChapterImageGenerations({
 	podcastEpisodeId,
-	ownerId,
+	billedUserId,
 	isPlatformBilled,
 	signal,
 	generatedChapterImageRefs,
@@ -194,11 +194,11 @@ async function loadChapterImageGenerations({
 			),
 		)
 
-	// the owner's key, loaded once by the first image that is generated, or the master key if the platform pays, and the
-	// model that generates the image
+	// the billed user's key, loaded once by the first image that is generated, or the master key if the platform pays, and
+	// the model that generates the image
 	let litellmApiKeyLoad: Promise<string | undefined> | undefined
 	const loadLitellmApiKey = (): Promise<string | undefined> => {
-		litellmApiKeyLoad ??= isPlatformBilled ? Promise.resolve(undefined) : loadOrProvisionUserLiteLLMKey(ownerId)
+		litellmApiKeyLoad ??= isPlatformBilled ? Promise.resolve(undefined) : loadOrProvisionUserLiteLLMKey(billedUserId)
 		return litellmApiKeyLoad
 	}
 	const model = topicImageModel()
@@ -218,7 +218,7 @@ async function loadChapterImageGenerations({
 		}
 		const framingIndex = generatedChapterImageRef.imageNumber % GENERATED_CHAPTER_IMAGE_FRAMINGS.length
 		const framing = GENERATED_CHAPTER_IMAGE_FRAMINGS[framingIndex] ?? TOPIC_VIDEO_IMAGE_FRAMING
-		const billing = { podcastEpisodeId, ownerId, isPlatformBilled, signal }
+		const billing = { podcastEpisodeId, billedUserId, isPlatformBilled, signal }
 		return [
 			{
 				...generatedChapterImageRef,
@@ -307,7 +307,7 @@ async function loadOrGenerateChapterImage(
 async function generateUncheckedChapterImage(
 	{
 		podcastEpisodeId,
-		ownerId,
+		billedUserId,
 		sceneInput,
 		framing,
 		model,
@@ -325,7 +325,7 @@ async function generateUncheckedChapterImage(
 	const dollars = topicImageCostDollars(model)
 	await recordTopicVideoSpend({
 		podcastEpisodeId,
-		ownerId: isPlatformBilled ? null : ownerId,
+		billedUserId: isPlatformBilled ? null : billedUserId,
 		kind: "topicVideoChapterImage",
 		dollars,
 		costIncurredAt,

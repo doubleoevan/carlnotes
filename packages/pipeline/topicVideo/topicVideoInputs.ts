@@ -16,6 +16,7 @@ import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { getAttachmentBytes } from "@carlnotes/db/store"
+import { toTopicVideoBilledUserId } from "@carlnotes/db/topicTransfers"
 import { toTopicVideoImageKey, toTopicVideoImageLargeOriginalKey } from "@carlnotes/db/topicVideoKeys"
 import { loadUncheckedImageHashes } from "@carlnotes/db/uncheckedImages"
 import { and, asc, eq, sql } from "drizzle-orm"
@@ -34,8 +35,8 @@ const PODCAST_CARD_IMAGE_HASH = "podcast-card"
 export type TopicVideoPodcastEpisode = {
 	podcastEpisodeId: string
 	topicId: string
-	// the Topic's owner, who pays for the film even if a former owner paid for the podcast episode
-	ownerId: string
+	// the user who pays for the film
+	billedUserId: string
 	// the stored audio and the script, either missing on a podcast episode that cannot render
 	audioKey: string | null
 	script: PodcastEpisodeScript | null
@@ -89,7 +90,7 @@ export async function loadTopicVideoPodcastEpisode(
 	const [podcastEpisodeRow] = await handle
 		.select({
 			topicId: podcastEpisodes.topicId,
-			ownerId: topics.ownerId,
+			billedUserId: toTopicVideoBilledUserId(),
 			status: podcastEpisodes.status,
 			title: podcastEpisodes.title,
 			season: podcastEpisodes.season,
@@ -144,7 +145,7 @@ export async function loadTopicVideoPodcastEpisode(
 	return {
 		podcastEpisodeId,
 		topicId,
-		ownerId: podcastEpisodeRow.ownerId,
+		billedUserId: podcastEpisodeRow.billedUserId,
 		isCaptionEncryptionRequired: podcastEpisodeRow.isCaptionEncryptionRequired,
 		audioKey: podcastEpisodeRow.audioKey,
 		script: podcastEpisodeRow.script,

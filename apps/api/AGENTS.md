@@ -414,7 +414,12 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
   repository and its size, 402 for the budget refusals, and 503 as paused for an admin's pause. A manual start on a
   Topic with no Inspection Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
-  an Inspection under way as already under way. `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata.
+  an Inspection under way as already under way. `POST /api/topics/:id/inspections/estimate` prices the next read and a
+  full one for the person who would pay, whom `loadInspectionBilling` names, and refuses a payer whose plan has no
+  inspections before it reads anything. Both routes take the model of that one Inspection from `X-Inspection-Model` and
+  use the saved one without it. A start needs the confirmation of a price if it asks for a full read, if it names a
+  model, or if anybody but the Topic's owner sends it.
+  `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata.
   `inspectionFrequencies.ts` returns how often each inspection Topic runs, for the lists that show a frequency for every
   Topic: `list_topics` and the activity rows. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
   the inspection kind, the repository line with the last Inspection's commit and status and the saved module paths, null
@@ -424,13 +429,12 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicMemoryCount` with `canRateTopicMemories` from `topicMemory:rate`, and for a signed-in user alone whether they
   pass `fixPrompt:read` and `inspectionFinding:update`. `inspectionFieldNotesPage.ts` reads a page of an inspection
   Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs, and
-  with the real names of the private package servers that the Topic's findings keep.
-  `inspectionFindingsRoute.ts` serves `GET /api/topics/:id/inspection-findings` and
-  `GET /api/topics/:id/inspection-findings/:findingId` and `GET /api/topics/:id/inspection-findings/by-id`, up to 50
-  findings by id in one read, to whoever may view the Topic, each finding with its title and
-  the reader's own thumbs and kept by no cache, through `inspectionFindingsRead.ts` over the row select, filters, and
-  finding shape in `inspectionFindingRows.ts`, which shows a private package server's real name in place of its
-  placeholder and keeps each text inside the contract's length, a page with whether a signed-in
+  with the real names of the private package servers that the Topic's findings keep. `inspectionFindingsRoute.ts` serves
+  `GET /api/topics/:id/inspection-findings` and `GET /api/topics/:id/inspection-findings/:findingId` and `GET
+  /api/topics/:id/inspection-findings/by-id`, up to 50 findings by id in one read, to whoever may view the Topic, each
+  finding with its title and the reader's own thumbs and kept by no cache, through `inspectionFindingsRead.ts` over the
+  row select, filters, and finding shape in `inspectionFindingRows.ts`, which shows a private package server's real name
+  in place of its placeholder and keeps each text inside the contract's length, a page with whether a signed-in
   reader may read Fix Prompts and update the findings, which the Topics page's list reads, mark fixed, dismiss, and
   restore through `inspectionFindingUpdates.ts`, and `POST /api/topics/:id/inspection-findings/:findingId/rating`, any
   signed-in viewer's thumbs or null to clear them, through `inspectionFindingRatings.ts`, which stores them and nothing

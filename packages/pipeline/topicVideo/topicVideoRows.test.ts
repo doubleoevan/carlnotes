@@ -41,7 +41,7 @@ const RERENDERED_FILM = {
 	durationSeconds: 60.4,
 	imageHash: "image-1",
 	costDollars: 0.125,
-	ownerId: "owner-1",
+	billedUserId: "owner-1",
 	costIncurredAt: new Date("2026-11-12T23:59:59Z"),
 }
 
@@ -132,7 +132,7 @@ test.each(["topicVideoAnimation", "topicVideoAnimationPlan"] as const)(
 	async (kind) => {
 		// one real charge, followed by a zero-cost call on the same film
 		const sentQueries = stubConnectionPool(({ text }) => (text.startsWith("update") ? [["film-1"]] : []))
-		const spend = { kind, ownerId: "owner-1", podcastEpisodeId: "episode-1", dollars: 0.09123456 }
+		const spend = { kind, billedUserId: "owner-1", podcastEpisodeId: "episode-1", dollars: 0.09123456 }
 		await recordTopicVideoSpend(spend)
 		await recordTopicVideoSpend({ ...spend, dollars: 0 })
 		expect(toTableUpdates(sentQueries, "topic_videos")).toHaveLength(1)
@@ -192,7 +192,7 @@ test("the failure mark clears its topic's visitor pages, so the next page read s
 	spyOn(monitoring, "reportError").mockImplementation(() => {})
 	spyOn(topicVideoInputs, "loadTopicVideoPodcastEpisode").mockResolvedValue({
 		topicId: "topic-1",
-		ownerId: "owner-1",
+		billedUserId: "owner-1",
 	} as Awaited<ReturnType<typeof topicVideoInputs.loadTopicVideoPodcastEpisode>>)
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
 	stubConnectionPool(() => [])

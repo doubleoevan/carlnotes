@@ -1,7 +1,9 @@
 // the inspection routes: the preview and the create of an inspection Topic, and an editor's manual start of an
 // Inspection of an inspection Topic
 
+import { inspectionModels } from "@carlnotes/contracts/enums"
 import {
+	INSPECTION_MODEL_HEADER,
 	type InspectionCreateRefusalResponse,
 	type InspectionCreateResponse,
 	type InspectionReadPreview,
@@ -14,13 +16,16 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
+import { loadInspectionBilling } from "@carlnotes/db/inspectionBillingPin"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import {
+	type InspectionReadOptions,
 	type InspectionReadQuote,
 	previewInspectionRead,
 	previewInspectionReadOptions,
 } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
-import { type InspectionStartRefusalKind, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
+import type { InspectionStartRefusalKind } from "@carlnotes/pipeline/inspections/inspectionStartChecks"
+import { startInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { stopTopicInspection } from "@carlnotes/pipeline/inspections/stopInspection"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -28,6 +33,7 @@ import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import type { ContentfulStatusCode } from "hono/utils/http-status"
+import { z } from "zod"
 import { isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { isSignedConfirmation, toSignedConfirmation } from "../mcp/signedConfirmations"
@@ -47,8 +53,11 @@ import { loadRemainingInspectionBudgetCents, toInspectionBudgetOverage } from ".
 // what a start returns if Temporal is unavailable
 const INSPECTION_UNAVAILABLE_ERROR = "inspections are temporarily unavailable, try again in a minute"
 
-// the status of each refusal: the owner's plan is forbidden, a pause or an unchanged commit is a conflict, the budget
-// refusals are a 402, and an admin's pause reads as paused with a 503
+// what an estimate and a start return for a model that no list offers
+const UNKNOWN_INSPECTION_MODEL_ERROR = "Choose an AI model from the list."
+
+// the status of each refusal: a plan without Inspections is forbidden, a pause or an unchanged commit is a conflict,
+// the budget refusals are a 402, and an admin's pause reads as paused with a 503
 const REFUSAL_STATUSES: Record<InspectionStartRefusalKind, ContentfulStatusCode> = {
 	planWithoutInspections: 403,
 	unchanged: 409,
@@ -152,14 +161,30 @@ export const inspectionsRoute = new Hono<AppEnv>()
 
 		// an inspection Topic this user may start Inspections on
 		const topicId = context.req.param("id")
-		if ((await toStartAccessStatus(userId, topicId)) !== "allowed") {
+		const startAccess = await loadStartAccess(userId, topicId)
+		if (startAccess.status !== "allowed") {
 			return context.json({ error: "forbidden" }, 403)
 		}
 
+		// the kind of read and the model that the request names
+		const readOptions = toInspectionReadOptions(context)
+		if (!readOptions) {
+			return context.json({ error: UNKNOWN_INSPECTION_MODEL_ERROR }, 400)
+		}
+
+		// refuse a person who would pay and whose plan has no Inspections, before the estimate's work
+		const { billedUserId } = await loadInspectionBilling({
+			topicOwnerId: startAccess.topicOwnerId,
+			startedByUserId: userId,
+		})
+		if (!(await isAllowed(billedUserId, "inspection:create"))) {
+			const refusalResponse: InspectionStartRefusalResponse = { refusal: "planWithoutInspections" }
+			return context.json(refusalResponse, REFUSAL_STATUSES.planWithoutInspections)
+		}
+
 		// the quotes for the next read and for a full Inspection
-		const ownerFull = context.req.header("X-Inspection-Full") === "1"
 		const options = await previewInspectionReadOptions(topicId, userId, {
-			ownerFull,
+			...readOptions,
 			includeFullInspection: true,
 			pendingWait: toPendingWait(context.req.header(PENDING_WAIT_HEADER)),
 		}).catch(() => null)
@@ -170,12 +195,8 @@ export const inspectionsRoute = new Hono<AppEnv>()
 			return context.json({ error: "Inspection estimate unavailable." }, 409)
 		}
 
-		// Keep the owner's balance private from editors.
-		const remainingBudgetCents = await loadRemainingInspectionBudgetCents(
-			userId,
-			options.quote.ownerId,
-			options.quote.payer,
-		)
+		// compare the prices with the Budget of the person who would pay
+		const remainingBudgetCents = await loadRemainingInspectionBudgetCents(userId, options.quote.payer)
 		// a quote's preview with its signed confirmation
 		const toPreview = (quote: InspectionReadQuote): InspectionReadPreview => {
 			const confirmation = toSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote } })
@@ -193,6 +214,7 @@ export const inspectionsRoute = new Hono<AppEnv>()
 				ownerFull: quote.ownerFull,
 				confirmation,
 				payer: quote.payer,
+				...(quote.payer === "platform" ? { inspectionModel: quote.inspectionModel } : {}),
 				baseCommitSha: quote.baseline,
 				platformHoldCents: quote.platformHoldCents,
 				customerHoldCents: quote.customerHoldCents,
@@ -212,29 +234,26 @@ export const inspectionsRoute = new Hono<AppEnv>()
 
 		// an inspection Topic this user may start Inspections on
 		const topicId = context.req.param("id")
-		const accessStatus = await toStartAccessStatus(userId, topicId)
+		const { status: accessStatus } = await loadStartAccess(userId, topicId)
 		if (accessStatus !== "allowed") {
 			return context.json({ error: accessStatus === 404 ? "not found" : "forbidden" }, accessStatus)
 		}
 
-		// the start, billed to the Topic's owner
-		const confirmation = context.req.header("X-Inspection-Confirmation")
-		const full = context.req.header("X-Inspection-Full") === "1"
-		const quote = confirmation ? await previewInspectionRead(topicId, userId, full).catch(() => null) : undefined
-
-		// refuse a full or confirmed start whose quote no longer matches its signed confirmation
-		if (
-			(full || confirmation) &&
-			(!quote || !isSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote }, confirmation }))
-		) {
-			return context.json({ error: "Inspect again to confirm the current cost estimate." }, 409)
+		// the kind of read and the model that the request names
+		const readOptions = toInspectionReadOptions(context)
+		if (!readOptions) {
+			return context.json({ error: UNKNOWN_INSPECTION_MODEL_ERROR }, 400)
 		}
-		const startResult = await startInspection({
-			topicId,
-			trigger: "manual",
-			startedByUserId: userId,
-			quote: quote ?? undefined,
-		})
+
+		// start on the quote that the person confirmed
+		const confirmation = context.req.header("X-Inspection-Confirmation")
+		const quote = await loadConfirmedQuote({ topicId, userId, readOptions, confirmation })
+		const startResult =
+			quote === null
+				? { status: "previewRequired" as const }
+				: await startInspection({ topicId, trigger: "manual", startedByUserId: userId, quote })
+
+		// a start that needs a new estimate, and a failed one
 		if (startResult.status === "previewRequired") {
 			return context.json({ error: "Inspect again to confirm the current cost estimate." }, 409)
 		}
@@ -265,7 +284,7 @@ export const inspectionsRoute = new Hono<AppEnv>()
 
 		// whoever may start an Inspection on the Topic may stop its running one
 		const topicId = context.req.param("id")
-		const accessStatus = await toStartAccessStatus(userId, topicId)
+		const { status: accessStatus } = await loadStartAccess(userId, topicId)
 		if (accessStatus !== "allowed") {
 			return context.json({ error: accessStatus === 404 ? "not found" : "forbidden" }, accessStatus)
 		}
@@ -284,11 +303,50 @@ export const inspectionsRoute = new Hono<AppEnv>()
 		return context.json(stopResponse)
 	})
 
+// the full read and the AI model that a request asks for
+type RequestedReadOptions = Pick<InspectionReadOptions, "ownerFull" | "chosenInspectionModel">
+
 /**
- * Returns whether a user may start or stop an inspection Topic's Inspections, or the status that refuses it: 404 for a
- * missing Topic or one that is not an inspection Topic, and 403 for a user the gate refuses.
+ * Returns the full read and the AI model that a request asks for in its headers. Returns null for an unknown model.
  */
-async function toStartAccessStatus(userId: string, topicId: string): Promise<"allowed" | 404 | 403> {
+function toInspectionReadOptions(context: Context<AppEnv>): RequestedReadOptions | null {
+	const chosenModel = z.enum(inspectionModels).optional().safeParse(context.req.header(INSPECTION_MODEL_HEADER))
+	return chosenModel.success
+		? { ownerFull: context.req.header("X-Inspection-Full") === "1", chosenInspectionModel: chosenModel.data }
+		: null
+}
+
+/**
+ * Returns the quote that a person confirmed, or undefined for a start that confirms none. Returns null if the quote
+ * changed after the confirmation, or if a start that asks for a full read or for an AI model confirms none.
+ */
+async function loadConfirmedQuote({
+	topicId,
+	userId,
+	readOptions,
+	confirmation,
+}: {
+	topicId: string
+	userId: string
+	readOptions: RequestedReadOptions
+	confirmation: string | undefined
+}): Promise<InspectionReadQuote | null | undefined> {
+	if (!confirmation) {
+		return readOptions.ownerFull || readOptions.chosenInspectionModel ? null : undefined
+	}
+	const quote = await previewInspectionRead(topicId, userId, readOptions).catch(() => null)
+	const confirmedSubject = { purpose: "inspection-read", subject: { userId, ...quote }, confirmation } as const
+	return quote && isSignedConfirmation(confirmedSubject) ? quote : null
+}
+
+/**
+ * Returns the owner of an inspection Topic whose Inspections a user may start and stop, or the status that refuses the
+ * user: 404 for a missing Topic or one that is not an inspection Topic, and 403 for a user the gate refuses.
+ */
+async function loadStartAccess(
+	userId: string,
+	topicId: string,
+): Promise<{ status: "allowed"; topicOwnerId: string } | { status: 404 | 403 }> {
 	// the Topic and its Inspection Repository
 	const topic = await loadViewableTopic(userId, topicId)
 	const [inspectionRepository] = await db
@@ -296,11 +354,13 @@ async function toStartAccessStatus(userId: string, topicId: string): Promise<"al
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 	if (!topic || !inspectionRepository) {
-		return 404
+		return { status: 404 }
 	}
 
 	// the gate asks for edit rights and the owner's plan
-	return (await isAllowed(userId, "inspection:start", topic)) ? "allowed" : 403
+	return (await isAllowed(userId, "inspection:start", topic))
+		? { status: "allowed", topicOwnerId: topic.ownerId }
+		: { status: 403 }
 }
 
 /**

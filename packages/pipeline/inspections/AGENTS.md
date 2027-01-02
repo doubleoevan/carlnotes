@@ -206,7 +206,10 @@ only those calls. `inspectionMapTestFixtures.ts` builds a source file as the sou
 incremental read between two maps. `inspectionReadPlanTestFixtures.ts` plans a read of the next commit against a stored
 baseline.
 
-`inspectionReadPreview.ts` schedules and caches existing Topics' quotes. `estimateInspectionRead.ts` prices the selected files and both start choices. A person's preview for an existing Topic runs on the inspections worker through
+`inspectionReadPreview.ts` schedules and caches existing Topics' quotes. A quote is for the person who would pay and for
+one model, the chosen one or else the saved one. `previewRepository.ts` loads the repository that a preview reads and
+checks who may ask for a full read or another model. `estimateInspectionRead.ts` prices the selected files and both start
+choices. A person's preview for an existing Topic runs on the inspections worker through
 `runInspectionReadPreviewWorkflow`. The new Topic dialog prices a pinned archive in the API's reader child when the catalog has published entries. The sweep measures the selection from
 the tree and reads one of 50,000,000 bytes or less in its own process, one at a time and with 45 seconds and 512 MiB for
 the source reader. A client that sends `X-Pending-Wait` waits 4 seconds a request and polls, one that does not waits 90
@@ -852,7 +855,7 @@ as stored package evidence and applies Git attributes before measuring. Include 
 code, manifests, configuration, rulebooks and tests. `inspectionFilePriority.ts` puts manifests, rules, runtime paths
 and relevant tests in that order, sorts by UTF-8 path order inside a group and keeps the files that fit the size limit.
 A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`. Performance, Security and
-Quality are at 12 and Tech Stack at 15.
+Code Quality are at 13 and Tech Stack at 17.
 Performance and Tech Stack leave out the files that a language's test rule matches, such as `isRustTest`, and Quality
 and Security keep them behind production code. For Tech Stack a picked Cargo member also reads the `Cargo.toml` of each
 folder above it, because any of them can be its workspace root, and a picked .NET project every MSBuild settings file of

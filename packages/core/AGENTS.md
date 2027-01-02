@@ -560,14 +560,16 @@ at the right, the estimate a muted "Estimated" through `toInspectionEstimateLabe
 and a price that flashes as it changes. The new inspection dialog and both apps' edit form of an inspection Topic draw
 it. The same model picker sits below both estimates. `hooks/useInspectionWorkspaces.ts` keeps the owner's draft
 model and workspace selection, reprices it locally, and reconciles the range with the worker's price for those
-files. Only the owner on platform billing can save the model. `components/InspectionStartButton` is the Inspect button at the page's top right, which
-shows the available incremental and full inspection estimates for the same commit. The reader confirms one before
-starting. The existing control shows the waiting state until the read starts, then shows "Carl is inspecting…" with the stop control.
-`lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its
-First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
-first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts` supplies the pencil action through `toTopicEditAction`.
-`shouldOpenEditFormDirectly` of a Topic kind's definition skips the choice for Inspections and Skills on Topic and
-episode pages. `toEditTopicTitle`
+files. Only the owner on platform billing can save the model. `components/InspectionStartButton` is the Inspect button
+at the page's top right. Its window shows the incremental and the full estimate for the same commit, the AI model select
+and who pays, and the person confirms one estimate before the start. `hooks/useInspectionEstimates.ts` asks for the
+estimates of the chosen model, stops an earlier request and keeps the chosen read. `lib/inspectionStartStories.ts` holds
+the window's sample answers. The existing control shows the waiting state until the read starts, then shows "Carl is
+inspecting…" with the stop control. `lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly
+default and the Weekly option on eligible plans, its First, Second, Third, and Last weeks and its weekdays, and
+`toInspectionScheduleLabel`, the Clipboard's "Monthly on the first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts`
+supplies the pencil action through `toTopicEditAction`. `shouldOpenEditFormDirectly` of a Topic kind's definition skips
+the choice for Inspections and Skills on Topic and episode pages. `toEditTopicTitle`
 keeps Edit your inspection and uses Edit skill for a saved Skill. `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspection" for an inspection Topic.
 `components/InspectionWorkspacesPopover` is the count of the workspaces an Inspection read, which opens their list: each
 app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a

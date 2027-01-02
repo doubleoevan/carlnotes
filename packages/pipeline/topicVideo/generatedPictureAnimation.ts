@@ -29,12 +29,12 @@ export async function applyGeneratedPictureAnimation(options: {
 	plan: VideoScenePlan
 	images: VideoSegmentImage[]
 	directory: string
-	ownerId: string
+	billedUserId: string
 	isRetry: boolean
 	signal?: AbortSignal
 }): Promise<string | undefined> {
 	// a chapter with no picture to animate keeps its montage
-	const { plan, images, directory, ownerId, isRetry, signal } = options
+	const { plan, images, directory, billedUserId, isRetry, signal } = options
 	const region = selectGeneratedAnimation(plan)
 	if (!region) {
 		return
@@ -52,8 +52,8 @@ export async function applyGeneratedPictureAnimation(options: {
 			region.sourceImageHash,
 			isRetry,
 			async () => {
-				// Reuse a paid shot across this owner's films. One slot funds the exact image for the UTC month.
-				const allowance = await reserveTopicVideoAnimation(ownerId, plan.episode, region.sourceImageHash)
+				// Reuse a paid shot across this user's films. One slot funds the exact image for the UTC month.
+				const allowance = await reserveTopicVideoAnimation(billedUserId, plan.episode, region.sourceImageHash)
 				if (allowance.kind === "full") {
 					return null
 				}
@@ -65,7 +65,7 @@ export async function applyGeneratedPictureAnimation(options: {
 				try {
 					const apiKey = allowance.platformPays
 						? Bun.env.LITELLM_MASTER_KEY
-						: await loadOrProvisionUserLiteLLMKey(ownerId)
+						: await loadOrProvisionUserLiteLLMKey(billedUserId)
 					if (!apiKey) {
 						throw Error("The platform film model key is missing")
 					}
@@ -91,7 +91,7 @@ export async function applyGeneratedPictureAnimation(options: {
 						recordCost: (dollars) =>
 							recordTopicVideoSpend({
 								podcastEpisodeId: plan.episode,
-								ownerId: allowance.platformPays ? null : ownerId,
+								billedUserId: allowance.platformPays ? null : billedUserId,
 								kind: "topicVideoAnimation",
 								dollars,
 							}),

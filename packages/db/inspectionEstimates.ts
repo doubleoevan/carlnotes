@@ -32,7 +32,6 @@ type EstimatedTopic = {
 }
 
 type PlannedInspectionWork = {
-	isDraft?: boolean
 	inspectionModel: InspectionModel
 	bytes: number
 	scopeBytes: Record<string, number>
@@ -58,11 +57,7 @@ export async function loadInspectionEstimateCents(
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 
-	// Use the preview’s own fallback if its model changed during the source read.
-	if (
-		!inspectionRepository ||
-		(plannedWork && !plannedWork.isDraft && plannedWork.inspectionModel !== inspectionRepository.inspectionModel)
-	) {
+	if (!inspectionRepository) {
 		return null
 	}
 
@@ -266,7 +261,7 @@ async function loadSucceededInspectionCostsByTopicId(
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		// join the subscription of the Topic's owner, who pays for the next Inspection
+		// join the subscription of the Topic's owner, whose billing choice sets the payer of the next Inspection
 		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspectionRepositories.ownerId))
 		.where(
 			and(

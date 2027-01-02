@@ -1,33 +1,31 @@
 import { sendInspectionReadPreview, sendInspectionStart, sendInspectionStop } from "@carlnotes/client/inspectionClient"
+import type { ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import { INSPECTION_KIND_NAMES, type InspectionReadPreview } from "@carlnotes/contracts/inspections"
 import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
-import { type ComponentProps, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
-import { toInspectionEstimateFailedLine, toInspectionStartRefusalLine } from "../lib/inspectionRepositoryActions"
+import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react"
+import { type InspectionEstimates, useInspectionEstimates } from "../hooks/useInspectionEstimates"
+import { type InspectionModelSelectProps, toInspectionModelField } from "../lib/inspectionModelOptions"
+import { toInspectionStartRefusalLine } from "../lib/inspectionRepositoryActions"
 import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
 import { toInspectionOverageLabel } from "../lib/labels"
-import { inspectionPriceText } from "../lib/newInspection"
+import { inspectionPriceText, NEW_INSPECTION_COPY } from "../lib/newInspection"
 import type { InspectionRepositoryLineElements } from "./InspectionRepositoryLine"
-
-type InspectionEstimates = Awaited<ReturnType<typeof sendInspectionReadPreview>>
-type InspectionDialogState = {
-	topicId: string
-	estimates?: InspectionEstimates
-	selected?: InspectionReadPreview
-	failed?: boolean
-}
 
 export type InspectionStartButtonElements = {
 	Repository: Pick<InspectionRepositoryLineElements, "Text" | "Link">
+	// the window. its bottom row has the AI model dropdown at the left, and Cancel and Inspect at the right
 	Dialog: ComponentType<{
 		title: string
 		description: ReactNode
 		isEstimating: boolean
 		payerNote?: string
+		modelSelect?: ReactNode
 		children: ReactNode
 		onClose: () => void
 		onConfirm?: () => void
 	}>
+	AiModelSelect: ComponentType<InspectionModelSelectProps>
 	Choice: ComponentType<{ label: string; detail: string; cost?: string; isSelected: boolean; onSelect?: () => void }>
 	Trigger: ComponentType<{ label: string; onPress: () => void }>
 	Running: ComponentType<{ label: string; stopLabel: string; onStop: (() => void) | null }>
@@ -54,17 +52,17 @@ type PendingInspectionAction = { action: "startInspection" | "stopInspection"; f
 
 /**
  * An inspection Topic's Inspect button at the top right of its page, in the slot where a Topic that runs Scans has
- * Brew. It shows for whoever may start an Inspection, and the reader confirms a inspection estimate before starting. A start refreshes the
- * page again. While an Inspection runs it is the running label with a stop control. A start or a stop holds its look
- * until the page read shows the Inspection's status change, and a refusal or a failure shows as a warning. A story
- * gives its requests.
+ * Brew. It shows for whoever may start an Inspection, and the person confirms an estimate before the start. A start
+ * refreshes the page again. While an Inspection runs it is the running label with a stop control. A start or a stop
+ * holds its look until the page read shows the Inspection's status change, and a refusal or a failure shows as a
+ * warning. A story gives its requests.
  */
 export function InspectionStartButton({
 	topic,
 	requests = API_REQUESTS,
 	onReloadTopicPage,
 	onWarning,
-	elements: { Trigger, Running, Dialog, Choice, Repository },
+	elements: { Trigger, Running, ...dialogElements },
 }: {
 	topic: InspectionStartTopic
 	requests?: InspectionStartRequests
@@ -72,10 +70,16 @@ export function InspectionStartButton({
 	onWarning: (message: string) => void
 	elements: InspectionStartButtonElements
 }) {
+	// the open window's estimates, and the one that Inspect confirms
+	const { inspectionEstimates, openEstimates, closeEstimates, chooseInspectionModel, chooseReadMode } =
+		useInspectionEstimates({
+			topicId: topic.id,
+			pauseReason: topic.inspectionRepository?.pauseReason,
+			sendReadPreview: requests.sendInspectionReadPreview,
+		})
+	const selectedEstimate = inspectionEstimates && toInspectionReadChoices(inspectionEstimates).selected
+
 	// the send under way, which applies only while the latest Inspection's status is the one it was sent from
-	const [dialog, setDialog] = useState<InspectionDialogState | null>(null)
-	const activeDialog = dialog?.topicId === topic.id ? dialog : null
-	const selected = activeDialog?.selected
 	const [pendingInspectionAction, setPendingInspectionAction] = useState<PendingInspectionAction | null>(null)
 	const inspectionStatus = topic.inspectionRepository?.inspectionStatus ?? null
 	const pendingAction = pendingInspectionAction?.fromStatus === inspectionStatus ? pendingInspectionAction.action : null
@@ -85,12 +89,12 @@ export function InspectionStartButton({
 		setPendingInspectionAction({ action, fromStatus: inspectionStatus })
 		try {
 			if (action === "startInspection") {
-				if (!selected) {
+				if (!selectedEstimate) {
 					setPendingInspectionAction(null)
 					return
 				}
-				setDialog(null)
-				const startResult = await requests.sendInspectionStart(topic.id, selected)
+				closeEstimates()
+				const startResult = await requests.sendInspectionStart(topic.id, selectedEstimate)
 				if ("refusal" in startResult) {
 					setPendingInspectionAction(null)
 					onWarning(toInspectionStartRefusalLine(startResult))
@@ -110,27 +114,6 @@ export function InspectionStartButton({
 		}
 	}
 
-	// A late response belongs only to the opening that requested it, and a closed dialog ends its polls.
-	const estimateAbortController = useRef<AbortController | null>(null)
-	useEffect(() => () => estimateAbortController.current?.abort(), [])
-	const closeInspectionDialog = (): void => {
-		estimateAbortController.current?.abort()
-		setDialog(null)
-	}
-	const openInspection = async (): Promise<void> => {
-		estimateAbortController.current?.abort()
-		const abortController = new AbortController()
-		estimateAbortController.current = abortController
-		const pending = { topicId: topic.id }
-		setDialog(pending)
-		try {
-			const estimates = await requests.sendInspectionReadPreview(topic.id, { signal: abortController.signal })
-			const { incremental, full } = toInspectionReadChoices(estimates)
-			setDialog((current) => (current === pending ? { ...pending, estimates, selected: incremental ?? full } : current))
-		} catch {
-			setDialog((current) => (current === pending ? { ...pending, failed: true } : current))
-		}
-	}
 	// a Topic without a repository, or a reader who may not start an Inspection and sees none running, shows nothing
 	const canStartInspection = topic.canStartInspection === true
 	const isRunning = inspectionStatus === "running" || pendingAction === "startInspection"
@@ -154,15 +137,16 @@ export function InspectionStartButton({
 
 	return (
 		<>
-			<Trigger label={INSPECTION_START_BUTTON_COPY.startLabel} onPress={() => void openInspection()} />
-			{activeDialog && (
+			<Trigger label={INSPECTION_START_BUTTON_COPY.startLabel} onPress={openEstimates} />
+			{inspectionEstimates && (
 				<InspectionReadDialog
-					activeDialog={activeDialog}
-					kind={topic.inspectionKind}
+					inspectionEstimates={inspectionEstimates}
+					inspectionKind={topic.inspectionKind}
 					repository={topic.inspectionRepository}
-					elements={{ Dialog, Choice, Repository }}
-					onSelect={(inspection) => setDialog({ ...activeDialog, selected: inspection })}
-					onClose={closeInspectionDialog}
+					elements={dialogElements}
+					onChooseModel={chooseInspectionModel}
+					onChooseReadMode={chooseReadMode}
+					onClose={closeEstimates}
 					onConfirm={() => void handleInspectionAction("startInspection")}
 				/>
 			)}
@@ -170,59 +154,77 @@ export function InspectionStartButton({
 	)
 }
 
-// Both apps submit the exact signed estimate the reader selected.
+// Both apps submit the exact signed estimate the person selected.
 function InspectionReadDialog({
-	activeDialog,
-	kind,
+	inspectionEstimates,
+	inspectionKind,
 	repository,
-	elements: { Dialog, Choice, Repository },
-	onSelect: selectInspectionRead,
+	elements: { Dialog, Choice, Repository, AiModelSelect },
+	onChooseModel,
+	onChooseReadMode,
 	onClose,
 	onConfirm,
 }: {
-	activeDialog: InspectionDialogState
-	kind: InspectionStartTopic["inspectionKind"]
+	inspectionEstimates: InspectionEstimates
+	inspectionKind: InspectionStartTopic["inspectionKind"]
 	repository: NonNullable<InspectionStartTopic["inspectionRepository"]>
-	elements: Pick<InspectionStartButtonElements, "Dialog" | "Choice" | "Repository">
-	onSelect: (inspection: InspectionReadPreview) => void
+	elements: Omit<InspectionStartButtonElements, "Trigger" | "Running">
+	onChooseModel: (inspectionModel: ReleasedInspectionModel) => void
+	onChooseReadMode: (readMode: InspectionReadPreview["mode"]) => void
 	onClose: () => void
 	onConfirm: () => void
 }) {
-	const { estimates, selected } = activeDialog
-	const { incremental, full, reason } = toInspectionReadChoices(estimates)
-	function choiceProps(
+	// the two inspections to choose from, with the prices hidden while the ones for another model load
+	const { estimates, isEstimating, failedLine } = inspectionEstimates
+	const { incremental, full, selected, reason } = toInspectionReadChoices(inspectionEstimates)
+	const choiceProps = (
 		estimate?: InspectionReadPreview,
-	): Pick<ComponentProps<typeof Choice>, "cost" | "isSelected" | "onSelect"> {
-		return {
-			cost: estimate && `Estimate: ${inspectionPriceText(estimate)}`,
-			isSelected: !!estimate && selected === estimate,
-			onSelect: estimate ? () => selectInspectionRead(estimate) : undefined,
+	): Pick<ComponentProps<typeof Choice>, "cost" | "isSelected" | "onSelect"> => ({
+		cost: estimate && `Estimate: ${isEstimating ? "…" : inspectionPriceText(estimate)}`,
+		isSelected: !!estimate && selected === estimate,
+		onSelect: estimate && (() => onChooseReadMode(estimate === full ? "full" : "incremental")),
+	})
+
+	// the AI models to choose from, and the estimates of another choice
+	const modelField = toEstimateModelField(inspectionEstimates, inspectionKind)
+	const handleModelChange = (value: string): void => {
+		const chosenOption = modelField?.options.find((option) => option.value === value)
+		if (chosenOption && chosenOption.value !== modelField?.value) {
+			onChooseModel(chosenOption.value)
 		}
 	}
+
 	return (
 		<Dialog
-			title={kind && kind !== "unknown" ? `${INSPECTION_KIND_NAMES[kind]} Inspection` : "Inspection"}
-			isEstimating={!estimates && !activeDialog.failed}
+			title={
+				inspectionKind && inspectionKind !== "unknown"
+					? `${INSPECTION_KIND_NAMES[inspectionKind]} Inspection`
+					: "Inspection"
+			}
+			isEstimating={isEstimating}
 			description={
-				activeDialog.failed ? (
-					toInspectionEstimateFailedLine(repository.pauseReason)
-				) : estimates ? (
-					<InspectionCommitLine estimate={estimates} repository={repository} elements={Repository} />
-				) : (
+				failedLine ??
+				(isEstimating || !estimates ? (
 					"Estimating inspection costs…"
+				) : (
+					<InspectionCommitLine estimate={estimates} repository={repository} elements={Repository} />
+				))
+			}
+			payerNote={selected && toPayerNote(isEstimating ? { payer: selected.payer } : selected)}
+			modelSelect={
+				modelField && (
+					<AiModelSelect
+						{...modelField}
+						label={NEW_INSPECTION_COPY.aiModelLabel}
+						isDisabled={false}
+						onChange={handleModelChange}
+					/>
 				)
 			}
-			payerNote={
-				selected?.overBudgetCents
-					? `${toInspectionOverageLabel(selected.overBudgetCents)}.`
-					: selected?.payer === "customer"
-						? "The owner’s model key covers the inspection. The coffee fund covers the podcast and film."
-						: undefined
-			}
 			onClose={onClose}
-			onConfirm={selected ? onConfirm : undefined}
+			onConfirm={selected && !isEstimating ? onConfirm : undefined}
 		>
-			{estimates && (
+			{estimates && !failedLine && (
 				<>
 					<Choice
 						label="Incremental inspection"
@@ -231,13 +233,39 @@ function InspectionReadDialog({
 					/>
 					<Choice
 						label="Full inspection"
-						detail={full ? "Read all the selected code again." : "Only the owner can request a full inspection."}
+						detail={
+							full
+								? "Read all the selected code again."
+								: "Only the owner can start a full inspection on their own key."
+						}
 						{...choiceProps(full)}
 					/>
 				</>
 			)}
 		</Dialog>
 	)
+}
+
+// Returns the dropdown of AI models for the estimates, or null if the person can't choose. An own key runs its owner's
+// model, so its estimate names none and hides the dropdown.
+function toEstimateModelField(
+	{ estimates, chosenInspectionModel }: InspectionEstimates,
+	inspectionKind: InspectionStartTopic["inspectionKind"],
+): ReturnType<typeof toInspectionModelField> | null {
+	if (!estimates?.inspectionModel || !inspectionKind || inspectionKind === "unknown") {
+		return null
+	}
+	return toInspectionModelField({ inspectionKind, inspectionModel: chosenInspectionModel ?? estimates.inspectionModel })
+}
+
+// Say whose money the inspection costs, or how far its price is over the person's own Budget.
+function toPayerNote({ payer, overBudgetCents }: Pick<InspectionReadPreview, "payer" | "overBudgetCents">): string {
+	if (overBudgetCents) {
+		return `${toInspectionOverageLabel(overBudgetCents)}.`
+	}
+	return payer === "customer"
+		? "The owner’s model key covers the inspection. The owner’s coffee fund covers the podcast and film."
+		: "Your coffee fund pays for this inspection."
 }
 
 // Use the full GitHub SHA for each destination and show seven characters as in the repository header.
@@ -267,10 +295,12 @@ function InspectionCommitLine({
 	)
 }
 
-// An unchanged commit requires an owner's explicit full inspection. A mandatory full inspection is available to editors too.
-function toInspectionReadChoices(estimates?: InspectionEstimates): {
+// An unchanged commit leaves only the full inspection. The selected inspection is the one that the person chose if the
+// current estimates offer it, or else the incremental one.
+function toInspectionReadChoices({ estimates, failedLine, chosenReadMode }: InspectionEstimates): {
 	incremental?: InspectionReadPreview
 	full?: InspectionReadPreview
+	selected?: InspectionReadPreview
 	reason: string
 } {
 	const unchanged = estimates && estimates.baseCommitSha === estimates.commitSha
@@ -279,5 +309,8 @@ function toInspectionReadChoices(estimates?: InspectionEstimates): {
 	const reason = unchanged
 		? "No new commits since the last inspection."
 		: (inspectionReadReason(estimates?.reasons) ?? "First full inspection is required.")
-	return { incremental, full, reason }
+
+	// a failed estimate leaves nothing to start
+	const selected = chosenReadMode === "full" ? (full ?? incremental) : (incremental ?? full)
+	return { incremental, full, selected: failedLine ? undefined : selected, reason }
 }

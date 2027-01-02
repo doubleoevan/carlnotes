@@ -7,6 +7,7 @@ import {
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
+import { canStartFullInspection } from "@carlnotes/db/inspectionBillingPin"
 import {
 	countUncheckedInspectionFindings,
 	loadInspectionEstimateCents,
@@ -20,35 +21,31 @@ import { estimateSkillReviews } from "./estimateSkillReviews"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { planInspectionRead, shouldUseFileNotes } from "./inspectionReadEvidence"
-import type {
-	InspectionQuotes,
-	InspectionReadOptions,
-	InspectionReadQuote,
-	PreviewRepository,
-} from "./inspectionReadPreview"
+import type { InspectionQuotes, InspectionReadOptions, InspectionReadQuote } from "./inspectionReadPreview"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { loadSkillReviewIdentities } from "./inspectionSkillHistory"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { InspectionSourceReaderOptions } from "./inspectionSourceReader"
+import type { PreviewRepository } from "./previewRepository"
 
 // read the selection and estimate the next read. estimate a full read as well if asked
 export async function estimateInspectionRead(
 	{ topicId, reader, repository, commitSha, ...repositoryRowFields }: PreviewRepository,
 	userId: string | null,
-	{ ownerFull, includeFullInspection }: Required<InspectionReadOptions>,
+	{ ownerFull, includeFullInspection = false }: Omit<InspectionReadOptions, "chosenInspectionModel">,
 	readerOptions: Pick<InspectionSourceReaderOptions, "signal" | "timeLimitMs" | "memoryLimitBytes">,
 ): Promise<InspectionQuotes | null> {
 	// read the snapshot files
-	const { inspectionKind, inspectionModel, modulePaths, ownerId, billedUserId, baseline } = repositoryRowFields
+	const { inspectionKind, inspectionModel, modulePaths, ownerId, billingOwnerId, baseline } = repositoryRowFields
 	const skillFiles = new Map<string, string>()
 	const readSource = { reader, topicId, repository, commitSha, modulePaths, inspectionKind, skillFiles }
 	const { snapshotFiles, designerFiles } = splitDesignerFiles(await readInspectionSnapshot(readSource))
 
 	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
-		billedUserId,
+		billingOwnerId,
 		pinnedInspectionModel: inspectionModel,
 		reader,
 		topicId,
@@ -63,7 +60,9 @@ export async function estimateInspectionRead(
 	})
 	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
 	// Keep today's estimate for subject sessions and price only qualified note reuse.
-	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
+	const { inspectionPayer } = plan
+	const offerFullInspection =
+		includeFullInspection && !ownerFull && canStartFullInspection({ userId, topicOwnerId: ownerId, inspectionPayer })
 	const needsFullEstimate = ownerFull || offerFullInspection || mode === "full"
 	const useNotes = shouldUseFileNotes(plan, mode)
 	// count the present owner's file notes for a next owner too, because the next owner gets a copy of these notes
@@ -95,7 +94,6 @@ export async function estimateInspectionRead(
 		}
 		return loadInspectionEstimateCents(topicId, db, {
 			inspectionModel,
-			isDraft: repositoryRowFields.isDraft,
 			mode: readMode,
 			bytes: readBytes,
 			alias: plan.aiModelAlias,
@@ -133,7 +131,7 @@ export async function estimateInspectionRead(
 				inspectionKind,
 				skillReviewIdentities,
 				new Map([...snapshotFiles, ...skillFiles]),
-				{ ...plan, topicId, billedUserId },
+				{ ...plan, topicId, billingOwnerId },
 				readerOptions.signal,
 			),
 		)
@@ -160,13 +158,12 @@ export async function estimateInspectionRead(
 		const estimateCents = baseCents + reviewPrice[readMode] + uncheckedFindingsCents
 		// Preserve the recording reserve for customer keys.
 		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
-		const platformHoldCents =
-			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
+		const platformHoldCents = inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
 		return {
 			repositoryRevision: repositoryRowFields.repositoryRevision,
 			policyKey: inspectionPolicyKey(inspectionKind),
 			inspectionModel,
-			payer: plan.inspectionPayer,
+			payer: inspectionPayer,
 			platformHoldCents,
 			customerHoldCents: reservedCents - platformHoldCents,
 			topicId,

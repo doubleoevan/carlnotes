@@ -185,7 +185,7 @@ export async function findInspectionFindingsActivity({
 					// load the repository context for this read
 					const repositoryReadContextResult = await repositoryReadContext(
 						pinnedInspection.topicId,
-						pinnedInspection.billedUserId,
+						pinnedInspection.topicOwnerId,
 						inspectionReadPlan.map,
 						"read",
 					).catch(async (error) => {

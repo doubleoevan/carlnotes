@@ -100,18 +100,31 @@ test("a manual start with a baseline cannot bypass confirmation by omitting the 
 	expectNothingWritten()
 })
 
-test("a changed model or policy invalidates the quote before any spend", async () => {
+test("a quote with older rules is refused before any spend", async () => {
 	// refuse a quote with the policy key of older source reader rules
 	expect((await startManual(OWNER_ID, { ...FULL_READ_QUOTE, policyKey: "1.6" })).status).toBe("refused")
 	expectNothingWritten()
 
-	// Reject the earlier Fable quote even if its policy and commit still match.
-	const fableQuote = { ...FULL_READ_QUOTE, inspectionModel: "anthropicPremium" as const }
-	expect(await startManual(OWNER_ID, fableQuote)).toEqual({ status: "previewRequired" })
-	expectNothingWritten()
-
-	// Admit the new Opus quote for this commit.
+	// admit the quote with the current rules
 	expect((await startManual(OWNER_ID, FULL_READ_QUOTE)).status).toBe("started")
+})
+
+test("a manual start runs on the confirmed model and leaves the saved model alone", async () => {
+	// confirm a read on Fable while the saved model is Opus
+	const fableQuote = { ...FULL_READ_QUOTE, inspectionModel: "anthropicPremium" as const }
+	expect((await startManual(OWNER_ID, fableQuote)).status).toBe("started")
+	const inspectionInsertQuery = sentQueries.find(({ text }) => text.startsWith('insert into "inspections"'))
+	expect(inspectionInsertQuery?.values).toContain("anthropicPremium")
+	expect(inspectionInsertQuery?.values).not.toContain("anthropicStandard")
+	expect(sentQueries.some(({ text }) => text.startsWith('update "topic_repositories"'))).toBe(false)
+})
+
+test("a scheduled start needs a new preview if the saved model changed after its quote", async () => {
+	// quote Fable while the saved model is Opus
+	const fableQuote = { ...INCREMENTAL_READ_QUOTE, inspectionModel: "anthropicPremium" as const }
+	const scheduledStart = { topicId: TOPIC_ID, trigger: "scheduled", startedByUserId: null } as const
+	expect(await startInspection({ ...scheduledStart, quote: fableQuote })).toEqual({ status: "previewRequired" })
+	expectNothingWritten()
 })
 
 test.each(["recording", "film", "speech"])("a %s pause leaves report admission open", async (pause) => {
@@ -206,7 +219,10 @@ test("a start during an Inspection returns it, and two starts a moment apart lea
 
 	// two editors at once: the second insert meets the first row
 	stubbedTables.inspectionRows = []
-	const [firstStart, secondStart] = await Promise.all([startManual("editor-1"), startManual("editor-2")])
+	const [firstStart, secondStart] = await Promise.all([
+		startManual("editor-1", INCREMENTAL_READ_QUOTE),
+		startManual("editor-2", INCREMENTAL_READ_QUOTE),
+	])
 	const runningRows = stubbedTables.inspectionRows.filter((inspectionRow) => inspectionRow.status === "running")
 	expect(runningRows).toHaveLength(1)
 	expect([firstStart, secondStart]).toContainEqual({ status: "underWay", inspectionId: String(runningRows[0]?.id) })
@@ -234,13 +250,37 @@ test("a pause during admission prevents a reservation and workflow", async () =>
 	expect(reserveSpy).not.toHaveBeenCalled()
 })
 
-test("a member's manual start bills the owner", async () => {
-	// the row and the reservation are the owner's, and the member is who started it
-	await startManual("member-1")
+test("a teammate's full read bills the teammate, whatever is left in the owner's Budget", async () => {
+	// start the confirmed read while only the teammate has a Budget left
+	unreservedSpy.mockImplementation(async (userId) => (userId === "teammate-1" ? 11_500 : 0))
+	expect((await startManual("teammate-1", FULL_READ_QUOTE)).status).toBe("started")
 	expect(stubbedTables.inspectionRows).toMatchObject([
-		{ ownerId: OWNER_ID, startedByUserId: "member-1", status: "running" },
+		{ billedUserId: "teammate-1", startedByUserId: "teammate-1", status: "running" },
 	])
-	expect(reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER_ID }))
+	expect(reserveSpy.mock.calls.map(([{ userId }]) => userId)).toEqual(["teammate-1"])
+	expect(unreservedSpy).not.toHaveBeenCalledWith(OWNER_ID)
+
+	// check the owner's plan for the repository and the teammate's plan for Inspections
 	expect(planSpy).toHaveBeenCalledWith(OWNER_ID, "execution", 42, { inspectionKind: "performance" })
+	expect(planSpy).toHaveBeenCalledWith("teammate-1", "access", undefined, { inspectionKind: "performance" })
 	expect(cutoffSpy).not.toHaveBeenCalled()
+})
+
+test("a teammate without a plan, enough Budget or a confirmed price starts nothing", async () => {
+	// only the owner's plan includes Inspections
+	planSpy.mockImplementation(async (userId) => userId === OWNER_ID)
+	expect(await startManual("teammate-1", FULL_READ_QUOTE)).toEqual({
+		status: "refused",
+		refusal: "planWithoutInspections",
+	})
+	planSpy.mockResolvedValue(true)
+
+	// only the owner has enough Budget
+	unreservedSpy.mockImplementation(async (userId) => (userId === OWNER_ID ? 11_500 : 0))
+	expect(await startManual("teammate-1", FULL_READ_QUOTE)).toEqual({ status: "refused", refusal: "short" })
+	unreservedSpy.mockResolvedValue(11_500)
+
+	// the teammate would pay a price that they never saw
+	expect(await startManual("teammate-1")).toEqual({ status: "previewRequired" })
+	expectNothingWritten()
 })

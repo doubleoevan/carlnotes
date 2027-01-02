@@ -31,7 +31,7 @@ type RenderVideoSceneOptions = {
 	isRetry: boolean
 	// the pictures already animated in this film, and the animation's billing
 	localAnimationAssets?: Set<string>
-	animationBilling?: { ownerId: string; isPlatformBilled: boolean; isStoredAnimationOnly?: boolean }
+	animationBilling?: { billedUserId: string; isPlatformBilled: boolean; isStoredAnimationOnly?: boolean }
 	resolvePlan?: typeof saveVideoScenePlan
 	onEncodedPlan?: (planHash: string) => void
 	// runs the planner's call and a paid clip's generation outside the render's slot
@@ -108,7 +108,7 @@ export async function renderVideoScene({
 							const recordCost = (dollars: number): Promise<void> =>
 								recordTopicVideoSpend({
 									podcastEpisodeId,
-									ownerId: animationBilling.isPlatformBilled ? null : animationBilling.ownerId,
+									billedUserId: animationBilling.isPlatformBilled ? null : animationBilling.billedUserId,
 									kind: "topicVideoAnimationPlan",
 									dollars,
 								})
@@ -128,7 +128,7 @@ export async function renderVideoScene({
 				: undefined,
 			signal,
 		)
-		// A paid animation uses the owner's monthly allowance. Approved host loops have their own artwork.
+		// A paid animation uses the billed user's monthly allowance. Approved host loops have their own artwork.
 		const animatedSourceImageHash =
 			chapter.hasPublicSceneSource && animationBilling && !animationBilling.isPlatformBilled
 				? await runOutsideSlot(() =>
@@ -136,7 +136,7 @@ export async function renderVideoScene({
 							plan,
 							images,
 							directory,
-							ownerId: animationBilling.ownerId,
+							billedUserId: animationBilling.billedUserId,
 							isRetry: isRetry || !!animationBilling.isStoredAnimationOnly,
 							signal,
 						}),
@@ -270,7 +270,9 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 		// Passing the animation planner's key to the chat model as an option leaves the renderer unchanged.
 		fileHash === "a57da395bebf7fd15badeeaa50d98aea04924f502f5237a2b70446f09b282973" ||
 		// adding the XML parser that reads Maven Central to the pipeline manifest leaves the renderer unchanged
-		fileHash === "853a4c083935067c0ad34a9a31c7c562e469a575fcc0cbe82bab0160302feea9"
+		fileHash === "853a4c083935067c0ad34a9a31c7c562e469a575fcc0cbe82bab0160302feea9" ||
+		// renaming the field of the user who pays for an animation leaves the renderer unchanged
+		fileHash === "cf5ac528614a2edaaf7a54b51e105a18687318844fc60cb254052021de1bee1f"
 	) {
 		return "bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e"
 	}

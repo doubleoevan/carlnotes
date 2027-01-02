@@ -7,7 +7,8 @@ import {
 } from "@carlnotes/core/components/InspectionStartButton"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { CirclePause } from "lucide-react-native"
-import { Pressable, View } from "react-native"
+import { Platform, Pressable, View } from "react-native"
+import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Sheet } from "@/components/common/Sheet"
 import { ShimmerText } from "@/components/common/ShimmerText"
 import { Button } from "@/components/primitives/button"
@@ -20,10 +21,13 @@ import { InspectionIcon } from "./inspectionIcon"
 // the Brew button's highlighted look with the Health Code icon, and its shimmering running label with Brew's stop icon
 const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 	Repository: INSPECTION_REPOSITORY_LINE_ELEMENTS,
-	Dialog: ({ title, description, isEstimating, children, payerNote, onClose, onConfirm }) => (
+	AiModelSelect: ({ description: _, ...choiceProps }) => (
+		<ChoiceSelect {...choiceProps} presentation={Platform.OS === "android" ? "sheet" : "dropdown"} />
+	),
+	Dialog: ({ title, description, isEstimating, children, payerNote, modelSelect, onClose, onConfirm }) => (
 		<Sheet title={title} onClose={onClose}>
 			<View className="gap-4">
-				<View accessibilityLiveRegion="polite">
+				<View accessibilityLiveRegion="polite" className="min-h-6">
 					{isEstimating ? (
 						<ShimmerText isHighlighted className="text-sm font-semibold text-foreground">
 							{description}
@@ -38,13 +42,16 @@ const INSPECTION_START_BUTTON_ELEMENTS: InspectionStartButtonElements = {
 					{children}
 				</View>
 				{payerNote && <Text className="text-sm text-muted-foreground">{payerNote}</Text>}
-				<View className="flex-row justify-end gap-2">
-					<Button accessibilityLabel="Cancel" variant="ghost" onPress={onClose}>
-						<Text>Cancel</Text>
-					</Button>
-					<Button accessibilityLabel="Inspect" disabled={!onConfirm} onPress={onConfirm}>
-						<Text>Inspect</Text>
-					</Button>
+				<View className="flex-row flex-wrap items-center justify-end gap-2">
+					{modelSelect && <View className="mr-auto">{modelSelect}</View>}
+					<View className="flex-row gap-2">
+						<Button accessibilityLabel="Cancel" variant="ghost" onPress={onClose}>
+							<Text>Cancel</Text>
+						</Button>
+						<Button accessibilityLabel="Inspect" disabled={!onConfirm} onPress={onConfirm}>
+							<Text>Inspect</Text>
+						</Button>
+					</View>
 				</View>
 			</View>
 		</Sheet>

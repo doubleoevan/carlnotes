@@ -83,6 +83,26 @@ export async function hasInspectionPlan(
 }
 
 /**
+ * Returns true if the plans cover an Inspection. The plan of the Topic's owner has to cover the repository, and the
+ * plan of another billed user has to include Inspections.
+ */
+export async function isInspectionCoveredByPlans({
+	topicOwnerId,
+	billedUserId,
+	githubRepositoryId,
+	...planOptions
+}: InspectionPlanOptions & {
+	topicOwnerId: string
+	billedUserId: string
+	githubRepositoryId?: number
+}): Promise<boolean> {
+	return (
+		(await hasInspectionPlan(topicOwnerId, "execution", githubRepositoryId, planOptions)) &&
+		(billedUserId === topicOwnerId || hasInspectionPlan(billedUserId, "access", undefined, planOptions))
+	)
+}
+
+/**
  * Returns true if a new repository would exceed the user's repository limit.
  * It counts the distinct repositories of the inspection Topics that the user owns now. An admin has no limit.
  */

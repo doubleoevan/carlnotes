@@ -1,19 +1,13 @@
+import type { ReleasedInspectionModel } from "@carlnotes/contracts/enums"
 import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimates"
-import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
 import { type InspectionSelection, inspectionSelectionPayload } from "@carlnotes/contracts/inspectionRepositories"
 import { INSPECTION_RECORDING_RESERVATION_CENTS, toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import type { InspectionReadPreviewInput, NextInspectionOwner } from "@carlnotes/contracts/inspectionWork"
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
-import { db } from "@carlnotes/db"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
-import { authorizedRepositoryColumns, isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
-import { memoizeInRequest } from "@carlnotes/db/requestMemo"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
-import { eq } from "drizzle-orm"
 import {
 	INSPECTION_READ_PREVIEW_POLL_WAIT_MS,
 	INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS,
@@ -24,9 +18,8 @@ import { estimateInspectionRead } from "./estimateInspectionRead"
 import { canUseInspectionFileNotes } from "./inspectionReadEvidence"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
-import { createNextOwnerReader, inspectionRepositoryReader } from "./installedRepositoryReader"
-import { measureRepository, toStoredModulePaths } from "./measureRepository"
-import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
+import { measureRepository } from "./measureRepository"
+import { loadPreviewRepository, type PreviewRepository } from "./previewRepository"
 import { loadReadBillingIdentity, loadReadQuotes, saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
 
 export type InspectionReadQuote = {
@@ -62,11 +55,11 @@ export type InspectionReadQuote = {
 export async function previewInspectionRead(
 	topicId: string,
 	userId: string | null,
-	ownerFull: boolean,
+	readOptions: Omit<InspectionReadOptions, "includeFullInspection">,
 ): Promise<InspectionReadQuote | null> {
 	// the sweep waits for the whole preview
 	const inspectionQuotes = await previewInspectionReadOptions(topicId, userId, {
-		ownerFull,
+		...readOptions,
 		includeFullInspection: userId !== null,
 		pendingWait: userId === null ? undefined : "final",
 	})
@@ -74,9 +67,14 @@ export async function previewInspectionRead(
 }
 
 /**
- * Describes a preview of the next read and a full read on one snapshot. Only the owner can request a full read.
+ * Describes a preview of the next read and a full read on one snapshot, on the model that the person chose for the read
+ * or else on the Topic's saved model. ownerFull asks for a full read alone.
  */
-export type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
+export type InspectionReadOptions = {
+	ownerFull: boolean
+	includeFullInspection?: boolean
+	chosenInspectionModel?: ReleasedInspectionModel
+}
 export type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
 
 // the largest selection that the sweep reads itself and that the read preview queue takes. the inspections worker reads
@@ -101,6 +99,7 @@ export async function previewInspectionReadOptions(
 	{
 		ownerFull,
 		includeFullInspection = false,
+		chosenInspectionModel,
 		pendingWait,
 		draft,
 		nextOwner,
@@ -111,7 +110,8 @@ export async function previewInspectionReadOptions(
 	},
 ): Promise<InspectionQuotes | "pending" | null> {
 	// a Topic that cannot be inspected has no quote
-	const previewRepository = await loadPreviewRepository({ topicId, userId, ownerFull, draft, nextOwner })
+	const previewRequest = { topicId, userId, ownerFull, chosenInspectionModel, nextOwner }
+	const previewRepository = await loadPreviewRepository({ ...previewRequest, draft })
 	if (!previewRepository) {
 		return null
 	}
@@ -137,9 +137,8 @@ export async function previewInspectionReadOptions(
 
 		// run or join the preview on the worker for as long as this caller can wait
 		const previewInput: InspectionReadPreviewInput = {
-			topicId,
-			userId,
-			...readOptions,
+			...previewRequest,
+			includeFullInspection,
 			isSmallSelection,
 			previewKey: previewWorkflowKey(previewRepository),
 			draft: draft
@@ -148,7 +147,6 @@ export async function previewInspectionReadOptions(
 						encryptedModulePaths: encryptPrivateText(JSON.stringify(draft.modulePaths)),
 					}
 				: undefined,
-			nextOwner,
 		}
 		return (
 			(await runInspectionReadPreviewWorkflow(previewInput, toPreviewWaitMs(userId, pendingWait))) ??
@@ -181,7 +179,7 @@ function toPreviewWaitMs(userId: string | null, pendingWait: PendingWait | undef
 	return pendingWait ? INSPECTION_READ_PREVIEW_POLL_WAIT_MS : INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS
 }
 
-// load a person's stored quotes for a read. the quotes of a next read hold the owner's full read too
+// load a person's stored quotes for a read. the quotes of a next read hold the full read too
 async function loadStoredQuotes(
 	previewRepository: PreviewRepository,
 	userId: string,
@@ -208,6 +206,7 @@ export async function previewInspectionReadHere(
 		userId,
 		ownerFull,
 		includeFullInspection = false,
+		chosenInspectionModel,
 		draft: protectedDraft,
 		previewKey,
 		nextOwner,
@@ -221,7 +220,14 @@ export async function previewInspectionReadHere(
 				modulePaths: JSON.parse(decryptPrivateText(protectedDraft.encryptedModulePaths) ?? "null"),
 			})
 		: undefined
-	const previewRepository = await loadPreviewRepository({ topicId, userId, ownerFull, draft, nextOwner })
+	const previewRepository = await loadPreviewRepository({
+		topicId,
+		userId,
+		ownerFull,
+		chosenInspectionModel,
+		draft,
+		nextOwner,
+	})
 	if (!previewRepository || (previewKey && previewKey !== previewWorkflowKey(previewRepository))) {
 		return null
 	}
@@ -247,97 +253,6 @@ export async function previewInspectionReadHere(
 		}
 		return toFailedEstimateQuotes({ previewRepository, ownerFull })
 	}
-}
-
-// the repository of a Topic that can be inspected, at the commit of its default branch, with the repository row's
-// fields that an estimate reads
-export type PreviewRepository = Pick<
-	typeof inspectionRepositories.$inferSelect,
-	"inspectableBytes" | "topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
-> & {
-	repositoryRevision?: number
-	isDraft?: boolean
-	// the user who pays for the read. this is the next owner of an offered Topic, and the Topic's owner otherwise
-	billedUserId: string
-	nextOwner?: NextInspectionOwner
-	reader: RepositoryReader
-	repository: RepositoryMetadata
-	commitSha: string
-	baseline: string | null
-}
-
-// load the Topic's repository row, the reader, GitHub's metadata of the repository and its default branch's commit.
-// return null if the Topic cannot be inspected or the user may not ask for a full read
-async function loadPreviewRepository({
-	topicId,
-	userId,
-	ownerFull,
-	draft,
-	nextOwner,
-}: Pick<InspectionReadPreviewInput, "topicId" | "userId" | "ownerFull" | "nextOwner"> & {
-	draft?: InspectionSelection
-}): Promise<PreviewRepository | null> {
-	// read the authorized repository
-	const [row] = await db
-		.select(authorizedRepositoryColumns)
-		.from(inspectionRepositories)
-		.where(eq(inspectionRepositories.topicId, topicId))
-	// reject missing or paused repositories and unauthorized full reads
-	if (!row || isPreviewBlocked(row, nextOwner) || ((ownerFull || draft) && row.ownerId !== userId)) {
-		return null
-	}
-	const { inspectionKind, inspectionModel, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha } = row
-	// Recheck the billing mode and allowed model before opening GitHub.
-	if (
-		draft &&
-		(!isInspectionModelAllowed(inspectionKind, draft.inspectionModel) ||
-			(await loadInspectionPayer(ownerId)) !== "platform")
-	) {
-		return null
-	}
-	// read the current repository metadata once for each request, because a next owner's request estimates every
-	// Inspection of the repository
-	const reader = nextOwner ? await createNextOwnerReader(row, nextOwner) : await inspectionRepositoryReader(topicId)
-	const repositoryKey = JSON.stringify([nextOwner ?? topicId, githubRepositoryId, row.repositoryVisibility])
-	const repository = await memoizeInRequest(`preview-repository:${repositoryKey}`, () =>
-		reader.readRepositoryById(githubRepositoryId),
-	)
-	// check archive status and repository identity
-	if (
-		repository.isArchived ||
-		repository.githubRepositoryId !== githubRepositoryId ||
-		(repository.visibility !== "public" && reader.installedRepositoryId !== githubRepositoryId)
-	) {
-		return null
-	}
-
-	// resolve the commit of the default branch
-	const commitSha = await memoizeInRequest(`preview-commit:${repositoryKey}`, () =>
-		reader.readDefaultBranchCommit(repository),
-	)
-	const repositoryRowFields = {
-		inspectableBytes: row.inspectableBytes,
-		inspectionKind,
-		inspectionModel: draft?.inspectionModel ?? inspectionModel,
-		modulePaths: draft ? toStoredModulePaths(draft.modulePaths) : modulePaths,
-		repositoryRevision: row.updatedAt?.getTime(),
-		isDraft: !!draft,
-		ownerId,
-		billedUserId: nextOwner?.userId ?? ownerId,
-		nextOwner,
-		baseline: inspectedCommitSha,
-	}
-	return { topicId, reader, repository, commitSha, ...repositoryRowFields }
-}
-
-// check whether no read can start. the present owner's lost access doesn't stop a next owner's read
-function isPreviewBlocked(
-	repositoryRow: Pick<typeof inspectionRepositories.$inferSelect, "pausedAt" | "pauseReason" | "accessChange">,
-	nextOwner: NextInspectionOwner | undefined,
-): boolean {
-	return nextOwner
-		? repositoryRow.pausedAt !== null && repositoryRow.pauseReason !== "unavailable"
-		: isInspectionBlocked(repositoryRow)
 }
 
 // return the quote after a failed estimate. an owner gets the kind's default estimate and can start with it. a next

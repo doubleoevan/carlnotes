@@ -9,11 +9,11 @@ import { toRetainedPosterHash } from "./videoScenePlan"
 import { canReusePublishedVideoChapters } from "./videoSceneStorage"
 import type { VideoSegment } from "./videoTimeline"
 
-// the podcast episode, its owner, the folder the rebuild works in, the render version and the chapters part the film
-// plays now, what the chapters show, and the signal that stops the encodes
+// the podcast episode, its film's billed user, the folder the rebuild works in, the render version and the chapters part
+// the film plays now, what the chapters show, and the signal that stops the encodes
 type RebuildVideoChaptersOptions = {
 	podcastEpisodeId: string
-	ownerId: string
+	billedUserId: string
 	workDirectory: string
 	// the chapters part the film plays now
 	renderVersion: number
@@ -34,7 +34,7 @@ export async function rebuildVideoChapters(
 ): Promise<{ path: string; scenePlansHash?: string }> {
 	const {
 		podcastEpisodeId,
-		ownerId,
+		billedUserId,
 		workDirectory,
 		renderVersion,
 		chaptersKey,
@@ -67,7 +67,7 @@ export async function rebuildVideoChapters(
 				segments,
 				captionCues,
 				preparedChapterImages,
-				animationBilling: { ownerId, isPlatformBilled: false, isStoredAnimationOnly: true },
+				animationBilling: { billedUserId, isPlatformBilled: false, isStoredAnimationOnly: true },
 				posterHash,
 				signal,
 			})

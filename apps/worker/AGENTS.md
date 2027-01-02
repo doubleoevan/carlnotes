@@ -353,9 +353,9 @@ job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
   day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
   exports so it runs on the `inspections` queue. It writes the `episodes` row of kind `inspection` whatever the Topic's
-  podcast switch and the owner's podcast cutoff hold, bills the Topic's owner, and runs every activity on the podcast
-  episode queues: the plan, the outline, one script call a chapter, the saved script, the publish, and the image on
-  `episode-recordings`, a scheduled Inspection's chapters on the Flex tier on `episode-scheduled-chapters` and any other
+  podcast switch and the owner's podcast cutoff hold, bills whoever its Inspection bills, and runs every activity on the
+  podcast episode queues: the plan, the outline, one script call a chapter, the saved script, the publish, and the image
+  on `episode-recordings`, a scheduled Inspection's chapters on the Flex tier on `episode-scheduled-chapters` and any other
   Inspection's on the standard tier on `episode-recordings`, and the encode with the theme cues and chapter markers on
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts` beside
@@ -504,7 +504,7 @@ has a slot of its own. A selected upgrade checks for outstanding new films befor
 render while a new film waits for a film Worker. A newly arrived film can wait for a backfill render that has already
 started. The automatic backfill stays at version 3.
 
-For a new version 4 film, the video model can animate one eligible public Finding’s generated picture for five seconds. Free accounts get one unique picture per UTC month, Plus gets three and Premium gets seven. An admin owner can generate additional pictures on their model key. The platform pays for the first Free picture each month. Optional platform-paid upgrades skip video generation. The worker stops calling the animation model after it selects eight distinct local effects across the film. The reusable host steam uses neither allowance.
+For a new version 4 film, the video model can animate one eligible public Finding’s generated picture for five seconds. Free accounts get one unique picture per UTC month, Plus gets three and Premium gets seven. An admin who pays for the film can generate additional pictures on their model key. The platform pays for the first Free picture each month. Optional platform-paid upgrades skip video generation. The worker stops calling the animation model after it selects eight distinct local effects across the film. The reusable host steam uses neither allowance.
 
 The Scan smoke test renders the full Finding and independent shared link safety prompts through `scanPromptChecks.ts`.
 

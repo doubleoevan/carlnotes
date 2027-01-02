@@ -101,11 +101,7 @@ export async function previewInspectionTopic(
 
 	// the preview, with the new Topic's default title
 	const { repository, modules, inspectableBytes, estimateCents } = checked
-	const remainingBudgetCents = await loadRemainingInspectionBudgetCents(
-		request.userId,
-		request.userId,
-		checked.inspectionPayer,
-	)
+	const remainingBudgetCents = await loadRemainingInspectionBudgetCents(request.userId, checked.inspectionPayer)
 	const { githubOwner, githubName } = repository
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
 	// Describe the available frequencies for this plan.

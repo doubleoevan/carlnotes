@@ -60,7 +60,7 @@ export const INCREMENTAL_READ_QUOTE: InspectionReadQuote = {
 // an Inspection row as the stub keeps it
 type StubInspectionRow = {
 	id: string
-	ownerId: string
+	billedUserId: string
 	startedByUserId: string | null
 	status: string
 	failureReason: string | null
@@ -103,7 +103,7 @@ const headReader = { readDefaultBranchCommit: async () => HEAD_COMMIT_SHA } as u
 export function toSucceededRow(overrides: Partial<StubInspectionRow> = {}): StubInspectionRow {
 	return {
 		id: "succeeded-1",
-		ownerId: OWNER_ID,
+		billedUserId: OWNER_ID,
 		startedByUserId: null,
 		status: "succeeded",
 		failureReason: null,
@@ -143,7 +143,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 		return stubbedTables.inspectionRows
 			.filter((inspectionRow) => inspectionRow.id === values.at(-1))
 			.map((inspectionRow) => [
-				inspectionRow.ownerId,
+				inspectionRow.billedUserId,
 				"platform",
 				"performance",
 				null,
@@ -155,8 +155,10 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 				null,
 				false,
 				false,
+				false,
 				inspectionRow.pinnedInspectionModel ?? null,
 				"anthropicStandard",
+				OWNER_ID,
 			])
 	}
 	// the Inspection under way and the last succeeded Inspection
@@ -175,7 +177,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 
 	// the insert
 	if (text.startsWith('insert into "inspections"')) {
-		return insertStubRow(values)
+		return insertStubRow({ text, values })
 	}
 
 	return updateStubRow(text, values)
@@ -202,23 +204,30 @@ function updateStubRow(statementText: string, statementValues: unknown[]): unkno
 	return []
 }
 
-// the insert's row. the one-running index turns the insert into nothing while an Inspection is under way.
-// the values are in the order of the insert's fields. the fields include the owner and who started the Inspection
-function insertStubRow(values: unknown[]): unknown[] {
+// the insert's row. the one-running index turns the insert into nothing while an Inspection is under way
+function insertStubRow({ text, values }: SentQuery): unknown[] {
 	// an Inspection under way
 	if (stubbedTables.inspectionRows.some((inspectionRow) => inspectionRow.status === "running")) {
 		return []
 	}
 
-	// the new running row
-	const [inspectionId, , , , , , , , , , , , , ownerId, startedByUserId] = values.map((columnValue) =>
-		columnValue === null ? null : String(columnValue),
+	// pair each column with the value of its placeholder. a column that the insert leaves to its default has none
+	const [, columnList = "", placeholderList = ""] = /\((.+?)\) values \((.+?)\)/.exec(text) ?? []
+	const placeholders = placeholderList.split(", ")
+	const insertedValues = new Map(
+		columnList
+			.split(", ")
+			.map((columnName, columnIndex) => [columnName, values[Number(placeholders[columnIndex]?.slice(1)) - 1]]),
 	)
+
+	// the new running row
+	const inspectionId = String(insertedValues.get('"id"'))
+	const startedByUserId = insertedValues.get('"started_by_user_id"')
 	stubbedTables.inspectionRows.push({
 		...toSucceededRow(),
-		id: String(inspectionId),
-		ownerId: String(ownerId),
-		startedByUserId: startedByUserId ?? null,
+		id: inspectionId,
+		billedUserId: String(insertedValues.get('"owner_id"')),
+		startedByUserId: startedByUserId ? String(startedByUserId) : null,
 		status: "running",
 	})
 	return [[inspectionId]]
@@ -273,7 +282,8 @@ export function stubInspectionStartForEachTest(): void {
 }
 
 /**
- * Starts the Inspection by hand as the owner or as the given user. A test can pass the quote that this user confirmed.
+ * Starts the Inspection by hand as the owner or as the given user. A test passes the quote that this user confirmed,
+ * which everybody but the owner needs.
  */
 export function startManual(
 	startedByUserId = OWNER_ID,

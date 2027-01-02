@@ -8,7 +8,7 @@ import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { spends } from "@carlnotes/db/schema/spends"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { INSPECTION_FIXTURE_COMMIT_SHA } from "./inspectionRecoveryFixtures"
 import { withInspectionFixture } from "./inspectionRecoveryTestFixtures"
 
@@ -49,11 +49,14 @@ export async function seedFixtureUser(userFields: Partial<typeof users.$inferIns
 }
 
 /**
- * Gives a Topic and its repository another owner, and leaves every other row as it is.
+ * Gives a Topic and its repository another owner now, and leaves every other row as it is.
  */
 export async function changeTopicOwner({ topicId, ownerId }: { topicId: string; ownerId: string }): Promise<void> {
 	await db.update(topics).set({ ownerId }).where(eq(topics.id, topicId))
-	await db.update(inspectionRepositories).set({ ownerId }).where(eq(inspectionRepositories.topicId, topicId))
+	await db
+		.update(inspectionRepositories)
+		.set({ ownerId, takenOverAt: sql`now()` })
+		.where(eq(inspectionRepositories.topicId, topicId))
 }
 
 /**

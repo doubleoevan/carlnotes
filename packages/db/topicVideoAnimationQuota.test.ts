@@ -69,14 +69,14 @@ test("reuses another film's exact picture before checking the monthly limit", as
 test("a missing owner or a removed origin cannot generate a second animation", async () => {
 	stubConnectionPool()
 	await expect(reserveTopicVideoAnimation("different-owner", "episode", "picture")).rejects.toThrow(
-		"Missing film owner",
+		"Missing billed user",
 	)
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) => (text.includes('from "users"') ? [["free", "user"]] : [[null]]))
 	expect(await reserveTopicVideoAnimation("owner", "episode", "picture")).toEqual({ kind: "full" })
 })
 
-// model the locked Topic owner and the month's reservations across successive calls
+// model the locked billed user and the month's reservations across successive calls
 function stubAnimationReservations(plan: Plan, role: "user" | "admin", used: number): SentQuery[] {
 	// Keep the included reservations so a later release affects the next admission.
 	const included = new Set<string>()

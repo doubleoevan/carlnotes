@@ -7,8 +7,8 @@ sidebar:
   order: 5
 ---
 
-You see an estimate before you start an inspection, and Carl stops at a limit that follows from it. The topic's owner
-pays for the work, even if a teammate starts the inspection.
+You see an estimate before you start an inspection, and Carl stops at a limit that follows from it. Whoever presses
+**Inspect** pays for the inspection from their own coffee fund.
 
 ## The estimate
 
@@ -22,13 +22,25 @@ and the AI model that you pick.
 - **Over your Budget.** If the estimate exceeds your remaining Budget, Carl shows the difference. Choose fewer
   workspaces, change the model or wait for your Budget to reset.
 
+## Who pays
+
+| Who starts the inspection | Who pays |
+| --- | --- |
+| You press **Inspect** | You, for an incremental or a full inspection with its podcast and film |
+| The schedule or a push to GitHub | The topic's owner |
+| Anybody, on a topic whose owner [uses their own key](#use-your-own-key) | The topic's owner |
+
+- **Your plan.** You need an [Enterprise plan](/docs/account/plans-and-limits/) to start an inspection that you pay for.
+- **The results stay with the topic.** The next inspection reads only what changed, whoever paid for the last one.
+- **Full inspections.** On a topic that uses its owner's key, only the owner can start one.
+
 ## Spending limits
 
 Carl checks your Budget before he starts. He first subtracts what other work has reserved.
 
-| Who pays for the models | What you need before the start |
+| The models run on | What you need before the start |
 | --- | --- |
-| CarlNotes | Your available Budget covers the estimate, and at least $35 |
+| CarlNotes' account | Your available Budget covers the estimate, and at least $35 |
 | Your own key | Your provider limit covers the model work, and your Budget covers $15 for the recording |
 
 Carl spends up to twice the confirmed estimate on looking for issues, within the funds reserved. An inspection with no
@@ -40,20 +52,23 @@ go on.
 
 ## AI models
 
-Choose **AI model** below the estimate. The topic keeps your choice for later inspections.
+Choose **AI model** below the estimate of a new inspection. The topic keeps your choice for later inspections. In the
+window that **Inspect** opens, **AI model** changes that one inspection, and Carl shows its new price.
 
 | Inspection | Models |
 | --- | --- |
 | Performance, Code Quality and Tech Stack | Claude Opus 5.6 (the default), Claude Fable 5.2, GPT-6.2 Astra and GPT-6.2 Sol |
 | Security | Claude Opus alone. Carl starts with Opus 5.6 and can retry a call on 5.5 |
 
-The model you choose looks for issues. If CarlNotes pays for the models, these do the rest:
+The model you choose looks for issues. Unless you use your own key, these do the rest:
 
 - **Reviews and rechecks.** Claude Opus reviews the issues it found itself. If you choose another model, Claude Fable
   5.2 reviews the cited code.
 - **The podcast.** The default model writes the script.
 
 ### Change the model
+
+To change the model of every later inspection:
 
 1. Open **Edit inspection** from the topic's action menu.
 2. As the owner, choose **AI model** below the estimate. The price changes as you choose.
@@ -103,8 +118,9 @@ A new inspection runs monthly. Choose **Weekly** if your plan offers it for that
   starts at most once a day, and weekly if he gets no push events from the GitHub App.
 - **Move or skip.** Carl's Calendar shows each scheduled inspection, and you can move or skip one there.
 - **Sooner.** The topic's owner and the members of its team can choose **Inspect** on the topic. They see the estimate
-  before they start.
-- **A short Budget.** If your Budget can't pay for a scheduled inspection, Carl skips it and emails you once that month.
+  before they start, and [whoever starts it pays](#who-pays).
+- **A short Budget.** If the owner's Budget can't pay for a scheduled inspection, Carl skips it and emails the owner
+  once that month.
 
 If you switch to a smaller plan, choose which repositories stay active. Paused inspections keep their history.
 
@@ -120,7 +136,7 @@ Carl reads everything again in these cases:
 - The change is too broad, or the last full read is too old.
 - You added or removed a rule file such as AGENTS.md, for Code Quality. A changed rule file needs no full read.
 - An earlier inspection read one of your languages as plain text. Carl reads it in full once.
-- You are the owner and choose **Full inspection**, which also reads a commit that Carl has read before.
+- You choose **Full inspection**, which also reads a commit that Carl has read before.
 
 A scheduled inspection that needs a full read switches by itself. Carl checks your available Budget before he starts.
 
@@ -140,6 +156,7 @@ With your own key your provider bills the model calls, and your CarlNotes subscr
 | Google Vertex AI | The project, the location and the service account JSON |
 
 - CarlNotes checks access without sending your repository code. Use **Refresh** to check again.
+- You pay for every inspection of your topics, also if a teammate starts it.
 - The connected model decides the choice, so the **AI model** field stays hidden.
 - Security needs Claude Opus on Anthropic, Amazon Bedrock or Google Vertex AI.
 - If no tested model is available, inspections wait. CarlNotes never switches the bill to another account.

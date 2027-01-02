@@ -92,7 +92,7 @@ export async function markTopicVideoFailed({
 
 	// the failure event holds ids and a short reason code only
 	if (topicVideoPodcastEpisode) {
-		trackEvent("episode_video_render_failed", topicVideoPodcastEpisode.ownerId, {
+		trackEvent("episode_video_render_failed", topicVideoPodcastEpisode.billedUserId, {
 			topicId: topicVideoPodcastEpisode.topicId,
 			podcastEpisodeId,
 			reason: toRenderFailureReason(reason),

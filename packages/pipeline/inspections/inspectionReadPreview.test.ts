@@ -12,13 +12,13 @@ import * as temporalClient from "../temporalClient"
 import {
 	type InspectionQuotes,
 	type InspectionReadQuote,
-	type PreviewRepository,
 	previewInspectionRead,
 	previewInspectionReadHere,
 	previewInspectionReadOptions,
 } from "./inspectionReadPreview"
 import * as inspectionSnapshot from "./inspectionSnapshot"
 import * as installedReader from "./installedRepositoryReader"
+import type { PreviewRepository } from "./previewRepository"
 import type { RepositoryReader } from "./repositoryReader"
 import { saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
 
@@ -121,14 +121,19 @@ test("a start reuses the quote it confirms, and a new commit is estimated again"
 	await storeQuotes("commit-2")
 
 	// the next read and the full read both come from the one stored estimate
-	expect(await previewInspectionRead("topic-1", "owner-1", false)).toMatchObject({ estimateCents: 120 })
-	expect(await previewInspectionRead("topic-1", "owner-1", true)).toMatchObject({ ownerFull: true, estimateCents: 900 })
+	expect(await previewInspectionRead("topic-1", "owner-1", { ownerFull: false })).toMatchObject({ estimateCents: 120 })
+	expect(await previewInspectionRead("topic-1", "owner-1", { ownerFull: true })).toMatchObject({
+		ownerFull: true,
+		estimateCents: 900,
+	})
 	expect(runOnWorker).not.toHaveBeenCalled()
 
 	// another person, and a commit pushed since, have no stored quote
-	await previewInspectionRead("topic-1", "editor-1", false)
+	await previewInspectionRead("topic-1", "editor-1", { ownerFull: false })
 	defaultBranchCommitSha = "commit-3"
-	expect(await previewInspectionRead("topic-1", "owner-1", false)).toMatchObject({ commitSha: "commit-3" })
+	expect(await previewInspectionRead("topic-1", "owner-1", { ownerFull: false })).toMatchObject({
+		commitSha: "commit-3",
+	})
 	expect(runOnWorker).toHaveBeenCalledTimes(2)
 })
 

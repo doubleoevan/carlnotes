@@ -104,14 +104,18 @@ export const topicVideosRoute = new Hono<AppEnv>()
 	})
 
 /**
- * Starts a rebuild of a film drawn from an image it no longer shows, unless the Topic's owner, who pays for it, is past
- * the podcast episode spend cutoff. A film with its own image shows that image, so a changed podcast episode image
+ * Starts a rebuild of a film drawn from an image it no longer shows, unless the user who pays for it is past the
+ * podcast episode spend cutoff. A film with its own image shows that image, so a changed podcast episode image
  * never rebuilds it. A stale film is checked at most once a minute. A failed start is reported, and the film that
  * plays now stays.
  */
 export async function startStaleFilmRebuild(
 	{ podcastEpisodeRow, topic }: Pick<AccessiblePodcastEpisode, "podcastEpisodeRow" | "topic">,
-	{ renderedImageHash, imageHash: topicVideoImageHash }: Pick<ReadyTopicVideoFiles, "renderedImageHash" | "imageHash">,
+	{
+		renderedImageHash,
+		imageHash: topicVideoImageHash,
+		billedUserId,
+	}: Pick<ReadyTopicVideoFiles, "renderedImageHash" | "imageHash" | "billedUserId">,
 ): Promise<void> {
 	// the image the film shows now: its own, or else the one its podcast episode shows
 	const { imageHash } = toShownImage({
@@ -127,14 +131,14 @@ export async function startStaleFilmRebuild(
 		return
 	}
 
-	// a stale film rebuilds on the spend of the Topic's owner, checked once a minute for each podcast episode on every
+	// a stale film rebuilds on the spend of its billed user, checked once a minute for each podcast episode on every
 	// replica. a check that Redis could not count still runs
 	try {
 		const staleFilmCheckWaitMs = await takeRateLimitSlot({
 			key: `stale-film-check:${podcastEpisodeRow.id}`,
 			slotMs: STALE_FILM_CHECK_MS,
 		})
-		if (staleFilmCheckWaitMs || (await isMonthlyBudgetCutoffPassed(topic.ownerId, "podcastEpisodes"))) {
+		if (staleFilmCheckWaitMs || (await isMonthlyBudgetCutoffPassed(billedUserId, "podcastEpisodes"))) {
 			return
 		}
 

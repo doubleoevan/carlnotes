@@ -5,6 +5,8 @@ import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpi
 import { db } from "@carlnotes/db"
 import { isCaptionEncryptionRequiredSql } from "@carlnotes/db/protectedFiles"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
+import { topics } from "@carlnotes/db/schema/topics"
+import { toTopicVideoBilledUserId } from "@carlnotes/db/topicTransfers"
 import { and, eq } from "drizzle-orm"
 
 // the film's and the captions' types, and the field a platform player's JSON names each url in
@@ -14,8 +16,8 @@ export const TOPIC_VIDEO_CAPTIONS_FILE = {
 	urlFieldName: "captionsUrl",
 } as const
 
-// a ready film's stored keys, size, the image its intro and sign-off were drawn from, and its own image, null for a
-// film that shows its podcast episode's image
+// a ready film's stored keys, size, the image its intro and sign-off were drawn from, its own image, null for a film
+// that shows its podcast episode's image, and the user who pays for a rebuild
 export type ReadyTopicVideoFiles = {
 	filmKey: string
 	captionsKey: string | null
@@ -24,6 +26,7 @@ export type ReadyTopicVideoFiles = {
 	byteSize: number | null
 	renderedImageHash: string | null
 	imageHash: string | null
+	billedUserId: string
 }
 
 // the podcast episode, and whether the user may edit it
@@ -79,7 +82,7 @@ export async function hasReadyTopicVideo(topicId: string): Promise<boolean> {
  * Loads a podcast episode's ready film's files, or null.
  */
 export async function loadReadyTopicVideoFiles(podcastEpisodeId: string): Promise<ReadyTopicVideoFiles | null> {
-	// the ready row
+	// the ready row, with the podcast episode and its Topic for the billed user
 	const [readyFilmRow] = await db
 		.select({
 			filmKey: topicVideos.filmKey,
@@ -87,10 +90,12 @@ export async function loadReadyTopicVideoFiles(podcastEpisodeId: string): Promis
 			byteSize: topicVideos.byteSize,
 			renderedImageHash: topicVideos.renderedImageHash,
 			imageHash: topicVideos.imageHash,
+			billedUserId: toTopicVideoBilledUserId(),
 			isCaptionEncryptionRequired: isCaptionEncryptionRequiredSql,
 		})
 		.from(topicVideos)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
+		.leftJoin(topics, eq(topics.id, podcastEpisodes.topicId))
 		.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), eq(topicVideos.status, "ready")))
 
 	// a ready row always has its film

@@ -17,10 +17,10 @@ import {
 	type InspectionFileNote,
 } from "./inspectionFileNotes"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
-import type { PreviewRepository } from "./inspectionReadPreview"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { type LeadJudgmentInstructions, loadLeadJudgmentInstructions } from "./leadJudgmentInstructions"
 import { previewInspectionLeads } from "./previewInspectionLeads"
+import type { PreviewRepository } from "./previewRepository"
 import { loadRecheckableInspectionFindings } from "./recheckInspectionFindings"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 

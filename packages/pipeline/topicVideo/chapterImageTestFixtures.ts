@@ -21,7 +21,7 @@ export const ORIGINAL: topicImageOriginals.RenderedTopicImageOriginal = {
 export const STORED_JPEG = new Uint8Array([4, 5, 6])
 
 // the film's podcast episode and its owner, who pays
-export const OWNER_BILLING = { podcastEpisodeId: "episode-1", ownerId: "owner-1", isPlatformBilled: false }
+export const OWNER_BILLING = { podcastEpisodeId: "episode-1", billedUserId: "owner-1", isPlatformBilled: false }
 
 // a spy on one module function
 type Spy = ReturnType<typeof spyOn>

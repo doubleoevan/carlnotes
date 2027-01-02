@@ -16,7 +16,7 @@ import { topicImageRenders } from "./schema/topicImages"
 import { topicPostDiscussions } from "./schema/topicPosts"
 import { users } from "./schema/users"
 
-// recorded dollars by kind. Podcast Episodes include owner-billed films and Topic Post Discussions.
+// recorded dollars by kind. Podcast Episodes include their films and Topic Post Discussions.
 // only the sum across every user includes calls billed to the platform
 export type RecordedSpend = {
 	scanDollars: number
@@ -65,7 +65,7 @@ const CHAT_TURN_COST_OPTIONS: SumCostSinceOptions = {
 	userColumn: chatTurns.userId,
 	timeColumn: chatTurns.createdAt,
 }
-// an Inspection bills the person who owned its Topic at its start, and its row stays after the Topic is deleted
+// an Inspection bills its billed user, who started it or owns the Topic. its row stays after the Topic is deleted
 const INSPECTION_COST_OPTIONS: SumCostSinceOptions = {
 	table: inspections,
 	userColumn: inspections.billedUserId,

@@ -88,7 +88,7 @@ export async function pinnedPackageChangeRead({
 				JSON.stringify([
 					model,
 					journalScope,
-					pinned.billedUserId,
+					pinned.topicOwnerId,
 					topicId,
 					repository.githubRepositoryId,
 					repository.visibility,
@@ -105,7 +105,7 @@ export async function pinnedPackageChangeRead({
 	}
 	return {
 		repositoryUrl: `${toGitHubRepositoryUrl(repository)}/blob/${commitSha}`,
-		performanceSites: () => performanceSites(topicId, pinned.billedUserId, commitSha),
+		performanceSites: () => performanceSites(topicId, pinned.topicOwnerId, commitSha),
 		rankScope: rankHash?.digest("hex"),
 		asOf: pinned.startedAt,
 		metadata,

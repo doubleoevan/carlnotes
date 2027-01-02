@@ -1,15 +1,19 @@
 // the manual start and stop route tests cover a visitor, a missing Topic, a Topic that is not an inspection Topic, an
-// editor that the gate refuses, each start and stop result's status and body and a preview that ends with no quote
+// editor that the gate refuses, each start and stop result's status and body, a preview that ends with no quote, and
+// the model, the plan and the price of the person who pays
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { INSPECTION_MODEL_HEADER, type InspectionReadPreview } from "@carlnotes/contracts/inspections"
 import { PENDING_WAIT_HEADER } from "@carlnotes/contracts/pendingWork"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as inspectionReadPreview from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
 import * as stopInspectionModule from "@carlnotes/pipeline/inspections/stopInspection"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { toSignedInApp } from "../testSession"
+import * as inspectionBudget from "./inspectionBudget"
 import { inspectionsRoute } from "./inspectionsRoute"
 
 // the editor, and whether the stubbed Topic and its Inspection Repository exist
@@ -21,6 +25,29 @@ let isInspectionTopic: boolean
 let startSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "startInspection">>
 let stopSpy: ReturnType<typeof spyOn<typeof stopInspectionModule, "stopTopicInspection">>
 let gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
+// the previews of an estimate and of its start, which stubEstimate sets
+let previewOptionsSpy: ReturnType<typeof spyOn<typeof inspectionReadPreview, "previewInspectionReadOptions">>
+let previewSpy: ReturnType<typeof spyOn<typeof inspectionReadPreview, "previewInspectionRead">>
+
+// a read on the platform's models
+const READ_QUOTE: inspectionReadPreview.InspectionReadQuote = {
+	inspectionModel: "openaiStandard",
+	topicId: "topic-1",
+	ownerId: "owner",
+	ownerFull: false,
+	mode: "full",
+	selection: "all",
+	commitSha: "a".repeat(40),
+	alias: "fixture",
+	estimateCents: 700,
+	payer: "platform",
+	platformHoldCents: 700,
+	customerHoldCents: 0,
+	changedBytes: 100,
+	totalBytes: 100,
+	reasons: ["first"],
+	baseline: null,
+}
 
 // a Topic and its Inspection Repository, each found unless a test says otherwise
 beforeEach(() => {
@@ -53,6 +80,25 @@ afterEach(() => {
 // a start request by the editor
 async function postStart(): Promise<Response> {
 	return await toSignedInApp(inspectionsRoute, EDITOR_ID).request("/topics/topic-1/inspections", { method: "POST" })
+}
+
+// a request with headers of its own, by a caller with a rate limit window of their own
+async function postInspectionRequest(
+	userId: string,
+	inspectionsPath: string,
+	headers: HeadersInit = {},
+): Promise<Response> {
+	const topicPath = `/topics/topic-1${inspectionsPath}`
+	return await toSignedInApp(inspectionsRoute, userId).request(topicPath, { method: "POST", headers })
+}
+
+// quote every read at the same price, for a person with Budget left
+function stubEstimate(): void {
+	previewOptionsSpy = spyOn(inspectionReadPreview, "previewInspectionReadOptions").mockResolvedValue({
+		quote: READ_QUOTE,
+	})
+	previewSpy = spyOn(inspectionReadPreview, "previewInspectionRead").mockResolvedValue(READ_QUOTE)
+	spyOn(inspectionBudget, "loadRemainingInspectionBudgetCents").mockResolvedValue(10_000)
 }
 
 // a stop request by the editor
@@ -140,6 +186,88 @@ test("an estimate whose preview ends with no quote is unavailable, and nothing s
 	// the preview was asked for the caller's next read and a full read. no Inspection started
 	const previewOptions = { ownerFull: false, includeFullInspection: true }
 	expect(previewSpy).toHaveBeenCalledWith("topic-1", "estimate-editor", previewOptions)
+	expect(startSpy).not.toHaveBeenCalled()
+})
+
+test("an estimate and its start run on the chosen model, and an unknown model is refused", async () => {
+	// estimate a full read on the chosen model
+	stubEstimate()
+	const chosenModelHeaders = { "X-Inspection-Full": "1", [INSPECTION_MODEL_HEADER]: READ_QUOTE.inspectionModel }
+	const estimateResponse = await postInspectionRequest("model-editor", "/inspections/estimate", chosenModelHeaders)
+	const inspectionPreview = (await estimateResponse.json()) as InspectionReadPreview
+	expect(inspectionPreview).toMatchObject({ inspectionModel: READ_QUOTE.inspectionModel, estimateCents: 700 })
+	const chosenRead = { ownerFull: true, chosenInspectionModel: READ_QUOTE.inspectionModel }
+	expect(previewOptionsSpy.mock.calls.at(-1)?.[2]).toMatchObject({ ...chosenRead, includeFullInspection: true })
+
+	// start with the estimate's confirmation, and expect the same read
+	const confirmedHeaders = { ...chosenModelHeaders, "X-Inspection-Confirmation": inspectionPreview.confirmation }
+	expect((await postInspectionRequest("model-editor", "/inspections", confirmedHeaders)).status).toBe(200)
+	expect(previewSpy).toHaveBeenCalledWith("topic-1", "model-editor", chosenRead)
+	expect(startSpy.mock.calls).toEqual([
+		[{ topicId: "topic-1", trigger: "manual", startedByUserId: "model-editor", quote: READ_QUOTE }],
+	])
+
+	// refuse a model that no list offers, in both requests
+	for (const inspectionsPath of ["/inspections/estimate", "/inspections"]) {
+		const unknownModelResponse = await postInspectionRequest("model-editor", inspectionsPath, {
+			[INSPECTION_MODEL_HEADER]: "gpt-1",
+		})
+		expect([unknownModelResponse.status, await unknownModelResponse.json()]).toEqual([
+			400,
+			{ error: "Choose an AI model from the list." },
+		])
+	}
+	expect(startSpy).toHaveBeenCalledTimes(1)
+})
+
+test("an estimate asks for the plan of the person who would pay", async () => {
+	// refuse the editor, who would pay on the platform's models, before the estimate's work
+	stubEstimate()
+	gateSpy.mockImplementation(async (_userId, capability) => capability !== "inspection:create")
+	const refusedResponse = await postInspectionRequest("plan-editor", "/inspections/estimate")
+	expect([refusedResponse.status, await refusedResponse.json()]).toEqual([403, { refusal: "planWithoutInspections" }])
+	expect(gateSpy.mock.calls.at(-1)).toEqual(["plan-editor", "inspection:create"])
+	expect(previewOptionsSpy).not.toHaveBeenCalled()
+
+	// ask for the owner's plan if the owner's own key pays, and name no model of ours
+	gateSpy.mockClear()
+	gateSpy.mockResolvedValue(true)
+	spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
+	previewOptionsSpy.mockResolvedValue({ quote: { ...READ_QUOTE, payer: "customer" } })
+	const ownerKeyResponse = await postInspectionRequest("plan-editor", "/inspections/estimate")
+	expect(gateSpy.mock.calls.at(-1)).toEqual(["owner", "inspection:create"])
+	expect(await ownerKeyResponse.json()).not.toHaveProperty("inspectionModel")
+})
+
+test("a start needs the confirmation of today's price, and a full read or a chosen model always needs one", async () => {
+	// confirm the estimate of a teammate, and raise the price after it
+	stubEstimate()
+	const estimateResponse = await postInspectionRequest("price-editor", "/inspections/estimate")
+	const { confirmation } = (await estimateResponse.json()) as InspectionReadPreview
+	previewSpy.mockResolvedValue({ ...READ_QUOTE, estimateCents: 900 })
+	const raisedPriceResponse = await postInspectionRequest("price-editor", "/inspections", {
+		"X-Inspection-Confirmation": confirmation,
+	})
+	expect([raisedPriceResponse.status, await raisedPriceResponse.json()]).toEqual([
+		409,
+		{ error: "Inspect again to confirm the current cost estimate." },
+	])
+
+	// send another person's confirmation
+	previewSpy.mockResolvedValue(READ_QUOTE)
+	const otherPersonResponse = await postInspectionRequest("other-editor", "/inspections", {
+		"X-Inspection-Confirmation": confirmation,
+	})
+	expect(otherPersonResponse.status).toBe(409)
+
+	// ask for a full read and for another model without a confirmation
+	const chosenReadHeaders: Record<string, string>[] = [
+		{ "X-Inspection-Full": "1" },
+		{ [INSPECTION_MODEL_HEADER]: READ_QUOTE.inspectionModel },
+	]
+	for (const headers of chosenReadHeaders) {
+		expect((await postInspectionRequest("price-editor", "/inspections", headers)).status).toBe(409)
+	}
 	expect(startSpy).not.toHaveBeenCalled()
 })
 

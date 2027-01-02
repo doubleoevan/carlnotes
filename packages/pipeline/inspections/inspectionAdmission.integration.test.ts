@@ -222,14 +222,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				includeFullInspection: true,
 				isSmallSelection: true,
 			}
-			expect(await previewInspectionRead(topicId, charge.billedUserId, false)).toBe(workerQuotes.quote)
+			expect(await previewInspectionRead(topicId, charge.billedUserId, { ownerFull: false })).toBe(workerQuotes.quote)
 			const previewKey = runOnWorker.mock.calls[0]?.[0].previewKey
 			expect(previewKey).toMatch(/^[0-9a-f]{64}$/)
 			expect(runOnWorker).toHaveBeenCalledWith({ ...previewInput, previewKey, draft: undefined }, 4_000)
 			expect(readSnapshot).not.toHaveBeenCalled()
 
 			// a scheduled preview has no request waiting and waits for the whole preview
-			await previewInspectionRead(topicId, null, false)
+			await previewInspectionRead(topicId, null, { ownerFull: false })
 			const scheduledInput = {
 				...previewInput,
 				previewKey,
