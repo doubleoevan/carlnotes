@@ -1,6 +1,6 @@
 // writes that a person could make before a takeover and that arrive during it, on a disposable database.
 // no such write lets a former reader in again or changes what belongs to the next owner
-import { expect, spyOn } from "bun:test"
+import { expect } from "bun:test"
 import { TERMS_VERSION } from "@carlnotes/contracts/terms"
 import { updateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { toDeviceProperties } from "@carlnotes/contracts/userAgent"
@@ -10,7 +10,6 @@ import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { signUnsubscribeToken } from "@carlnotes/emails/unsubscribe"
-import * as dashboardRebuild from "@carlnotes/pipeline/dashboardRebuild"
 import {
 	isolatedDatabaseTest,
 	setUpInspectionRecoveryTests,
@@ -239,9 +238,6 @@ for (const { title, sendRequest, expectedResult } of [
 	expectedResult: object | string
 }[]) {
 	isolatedDatabaseTest(`${title} during a takeover goes through, and so does the takeover`, async () => {
-		// the deletion of a Team also rebuilds the platform's Dashboard
-		spyOn(dashboardRebuild, "rebuildPlatformDashboard").mockResolvedValue(undefined)
-
 		// both end, and only the new owner has the Inspection
 		await withOfferedSecurityInspection(async (offeredInspection) => {
 			const writeResponse = await expectOnlyNextOwnerAccess(offeredInspection, () => sendRequest(offeredInspection))

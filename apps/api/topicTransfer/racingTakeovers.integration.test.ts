@@ -7,7 +7,6 @@ import * as inspectionRetention from "@carlnotes/db/inspectionRetention"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import * as store from "@carlnotes/db/store"
 import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import {
 	isolatedDatabaseTest,
@@ -177,7 +176,6 @@ isolatedDatabaseTest("a deletion that starts first leaves nothing to take over",
 			(pausedFunction) => spyOn(inspectionRetention, "clearTopicInspectionContent").mockImplementation(pausedFunction),
 			clearTopicInspectionContent,
 		)
-		spyOn(store, "listStoredObjectKeys").mockResolvedValue([])
 		const transactionSpy = spyOn(db, "transaction")
 		const deletedTopicCleanup = deleteTopicWithDeferredCleanup({
 			topic,

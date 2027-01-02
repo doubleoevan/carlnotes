@@ -1,5 +1,5 @@
 // the takeovers that change nothing, on a disposable database: every reason, and the refusal that the recipient gets
-import { expect, spyOn } from "bun:test"
+import { expect } from "bun:test"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { TransferAcceptRefusal } from "@carlnotes/contracts/topicTransfers"
@@ -10,7 +10,6 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { topicTransferOffers } from "@carlnotes/db/schema/topicTransfers"
 import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"
-import * as objectStore from "@carlnotes/db/store"
 import { seedInspectionRecoveryFixture } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import {
 	isolatedDatabaseTest,
@@ -307,7 +306,6 @@ isolatedDatabaseTest("a film that is missing for more than a day doesn't stop a 
 })
 
 isolatedDatabaseTest("a recording and a film that are stuck for more than a day end with the takeover", async () => {
-	spyOn(objectStore, "listStoredObjectKeys").mockResolvedValue([])
 	await withOfferedRepository(async (offeredRepository) => {
 		const { senderUserId, topicIdByInspectionKind, addUser } = offeredRepository
 		const recipientUserId = await addUser()

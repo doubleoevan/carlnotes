@@ -18,6 +18,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { topicTransferOffers } from "@carlnotes/db/schema/topicTransfers"
 import { users } from "@carlnotes/db/schema/users"
 import * as caches from "@carlnotes/db/statusReadCaches"
+import * as store from "@carlnotes/db/store"
 import * as pages from "@carlnotes/db/visitorPageCaches"
 import type { EmailMessage } from "@carlnotes/emails/email"
 import * as emailModule from "@carlnotes/emails/email"
@@ -83,13 +84,18 @@ export async function withOfferedRepository(
 	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
 	Bun.env.BETTER_AUTH_URL = TEST_APP_URL
 
-	// stub every call that leaves the process
+	// stub every call to the caches, the object storage, IndexNow and GitHub
 	spyOn(caches, "clearStatusReads").mockResolvedValue(undefined)
 	spyOn(pages, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
-	spyOn(dashboardRebuild, "rebuildTopicDashboards").mockResolvedValue(undefined)
 	spyOn(edgePurge, "purgeEdgeCacheTagsWithDeferredRetry").mockResolvedValue(undefined)
+	spyOn(store, "listStoredObjectKeys").mockResolvedValue([])
 	spyOn(indexNow, "notifyIndexNow").mockResolvedValue(undefined)
 	stubGitHubRepositoryReader("public")
+
+	// stub every rebuild of a Dashboard, because a rebuild starts a workflow
+	spyOn(dashboardRebuild, "rebuildTopicDashboards").mockResolvedValue(undefined)
+	spyOn(dashboardRebuild, "rebuildTopicDashboardsById").mockResolvedValue(undefined)
+	spyOn(dashboardRebuild, "rebuildPlatformDashboard").mockResolvedValue(undefined)
 
 	// keep each email instead of sending it
 	const sentEmails: EmailMessage[] = []
