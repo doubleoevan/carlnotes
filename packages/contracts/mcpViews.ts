@@ -51,7 +51,7 @@ export const MCP_VIEWS = [
 export type McpView = (typeof MCP_VIEWS)[number]
 
 // the version of the MCP view bundle a running api builds, always above every stored version
-export const MCP_VIEW_VERSION = 12
+export const MCP_VIEW_VERSION = 13
 
 /**
  * Returns an MCP view's ui resource uri at a version, the current one by default.

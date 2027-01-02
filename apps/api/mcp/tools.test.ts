@@ -1,7 +1,7 @@
 // tool registration tests: the tool list and its annotations, what every mcp client and its model read in the tool
 // descriptions, and the follow tool's calls
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { MCP_VIEW_META_KEY } from "@carlnotes/contracts/mcpViews"
+import { MCP_VIEW_META_KEY, MCP_VIEW_VERSION } from "@carlnotes/contracts/mcpViews"
 import { searchRequestPayload } from "@carlnotes/contracts/search"
 import * as subscriptions from "../topic/subscriptions"
 import * as findingResults from "./findingResults"
@@ -188,33 +188,34 @@ test("each MCP view tool returns its structured result and text, with or without
 test("each tool that names an MCP view names its view", () => {
 	const mcpViewToolNames = [...toRegisteredTools(VISITOR)]
 		.filter(([, { config }]) => (config as { _meta?: { ui?: { resourceUri?: string } } })._meta?.ui?.resourceUri)
+		// leave out the current version, because each freeze of the MCP views raises it
 		.map(([toolName, { config }]) => [
 			toolName,
-			(config as { _meta: { ui: { resourceUri: string } } })._meta.ui.resourceUri,
+			(config as { _meta: { ui: { resourceUri: string } } })._meta.ui.resourceUri.replace(`?v=${MCP_VIEW_VERSION}`, ""),
 		])
 	expect(mcpViewToolNames).toEqual([
-		["list_topics", "ui://carlnotes/topics.html?v=12"],
-		["read_topic_feed", "ui://carlnotes/findings.html?v=12"],
-		["search_topic_findings", "ui://carlnotes/findings.html?v=12"],
-		["search", "ui://carlnotes/search.html?v=12"],
-		["edit_topic", "ui://carlnotes/topic.html?v=12"],
-		["create_topic", "ui://carlnotes/topic.html?v=12"],
-		["set_topic_image", "ui://carlnotes/topic.html?v=12"],
-		["read_notes", "ui://carlnotes/note.html?v=12"],
-		["save_note", "ui://carlnotes/note.html?v=12"],
-		["read_team", "ui://carlnotes/team.html?v=12"],
-		["read_profile", "ui://carlnotes/profile.html?v=12"],
-		["read_activity", "ui://carlnotes/activity.html?v=12"],
-		["read_account", "ui://carlnotes/account.html?v=12"],
-		["send_to_topic", "ui://carlnotes/topic.html?v=12"],
-		["suggest_topics", "ui://carlnotes/suggest-topics.html?v=12"],
-		["read_updates", "ui://carlnotes/updates.html?v=12"],
-		["start_scan", "ui://carlnotes/scan.html?v=12"],
-		["read_scan_status", "ui://carlnotes/scan.html?v=12"],
-		["read_topic_memories", "ui://carlnotes/topic-memories.html?v=12"],
-		["read_news", "ui://carlnotes/news.html?v=12"],
-		["read_topic_posts", "ui://carlnotes/topic-posts.html?v=12"],
-		["read_topic_post", "ui://carlnotes/topic-post.html?v=12"],
-		["read_dashboard", "ui://carlnotes/dashboard.html?v=12"],
+		["list_topics", "ui://carlnotes/topics.html"],
+		["read_topic_feed", "ui://carlnotes/findings.html"],
+		["search_topic_findings", "ui://carlnotes/findings.html"],
+		["search", "ui://carlnotes/search.html"],
+		["edit_topic", "ui://carlnotes/topic.html"],
+		["create_topic", "ui://carlnotes/topic.html"],
+		["set_topic_image", "ui://carlnotes/topic.html"],
+		["read_notes", "ui://carlnotes/note.html"],
+		["save_note", "ui://carlnotes/note.html"],
+		["read_team", "ui://carlnotes/team.html"],
+		["read_profile", "ui://carlnotes/profile.html"],
+		["read_activity", "ui://carlnotes/activity.html"],
+		["read_account", "ui://carlnotes/account.html"],
+		["send_to_topic", "ui://carlnotes/topic.html"],
+		["suggest_topics", "ui://carlnotes/suggest-topics.html"],
+		["read_updates", "ui://carlnotes/updates.html"],
+		["start_scan", "ui://carlnotes/scan.html"],
+		["read_scan_status", "ui://carlnotes/scan.html"],
+		["read_topic_memories", "ui://carlnotes/topic-memories.html"],
+		["read_news", "ui://carlnotes/news.html"],
+		["read_topic_posts", "ui://carlnotes/topic-posts.html"],
+		["read_topic_post", "ui://carlnotes/topic-post.html"],
+		["read_dashboard", "ui://carlnotes/dashboard.html"],
 	])
 })

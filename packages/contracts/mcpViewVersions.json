@@ -13,5 +13,27 @@
 			"topic-post",
 			"dashboard"
 		]
+	},
+	{
+		"version": 12,
+		"mcpViews": [
+			"search",
+			"topic",
+			"findings",
+			"suggest-topics",
+			"updates",
+			"scan",
+			"news",
+			"topic-posts",
+			"topic-post",
+			"dashboard",
+			"note",
+			"team",
+			"profile",
+			"activity",
+			"account",
+			"topics",
+			"topic-memories"
+		]
 	}
 ]
