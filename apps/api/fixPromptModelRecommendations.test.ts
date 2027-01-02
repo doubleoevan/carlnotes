@@ -14,7 +14,7 @@ import { toJsonRequest, toSignedInApp } from "./testSession"
 // agent, model, effort, note
 const SEEDED_ROWS = [
 	["performance", "default", "large", 0, "Claude Code", "Fable 5.2", "high", null],
-	["performance", "default", "large", 1, "Codex", "GPT-6.2 Astra", "high", null],
+	["performance", "default", "large", 1, "Codex", "GPT-6.3 Astra", "high", null],
 	["performance", "default", "large", 2, "Claude Code", "Opus 5.5", "high", "without Fable access"],
 ]
 
@@ -202,7 +202,7 @@ test("a Security row names Claude Code on Opus, and the read returns Security's 
 	// a Codex row and a Claude Code row on Fable are refused, with the rows unchanged
 	const securityPayload = { ...NEW_ROW_PAYLOAD, inspectionKind: "security" as const }
 	for (const refusedPayload of [
-		{ ...securityPayload, codingAgent: "Codex", modelName: "GPT-6.2 Astra" },
+		{ ...securityPayload, codingAgent: "Codex", modelName: "GPT-6.3 Astra" },
 		{ ...securityPayload, codingAgent: "Claude Code", modelName: "Fable 5.2" },
 	]) {
 		expect(await requestRecommendations("admin-1", "", toJsonRequest(refusedPayload))).toBe(400)

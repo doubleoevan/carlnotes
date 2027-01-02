@@ -103,7 +103,7 @@ const STORY_FIX_PROMPT: FixPrompt = {
 	],
 	modelLines: [
 		{ codingAgent: "Claude Code", modelName: "Fable 5.2", modelEffortName: "high", note: null },
-		{ codingAgent: "Codex", modelName: "GPT-6.2 Astra", modelEffortName: "high", note: null },
+		{ codingAgent: "Codex", modelName: "GPT-6.3 Astra", modelEffortName: "high", note: null },
 		{ codingAgent: "Claude Code", modelName: "Opus 5.5", modelEffortName: "high", note: "without Fable access" },
 	],
 }

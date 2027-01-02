@@ -67,7 +67,7 @@ describe("the dialog's words", () => {
 		// a later coding agent, listed first, follows the earlier one
 		const claudeCodeLine = { codingAgent: "Claude Code", modelName: "Fable 5.2", modelEffortName: "high", note: null }
 		const opusLine = { codingAgent: "Claude Code", modelName: "Opus 5.5", modelEffortName: "high", note: null }
-		const codexLine = { codingAgent: "Codex", modelName: "GPT-6.2 Astra", modelEffortName: "high", note: null }
+		const codexLine = { codingAgent: "Codex", modelName: "GPT-6.3 Astra", modelEffortName: "high", note: null }
 		expect(toAlphabeticalFixPromptModelLines([codexLine, opusLine, claudeCodeLine])).toEqual([
 			claudeCodeLine,
 			opusLine,

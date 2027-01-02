@@ -34,9 +34,9 @@ await seedOnce(
  (id,inspection_kind,case_name,fix_effort,position,coding_agent,model_name,effort_name)
  select gen_random_uuid()::text,'upgrades','default',effort::inspection_fix_effort,position,agent,model,level
  from (values
- ('small',1,'Claude Code','Sonnet 5.5','medium'),('small',2,'Codex','GPT-6 Astra','medium'),
- ('medium',1,'Claude Code','Sonnet 5.5','medium'),('medium',2,'Codex','GPT-6 Astra','medium'),
- ('large',1,'Claude Code','Opus 5.5','high'),('large',2,'Codex','GPT-6 Astra','high')
+ ('small',1,'Claude Code','Sonnet 5.5','medium'),('small',2,'Codex','GPT-6.3 Astra','medium'),
+ ('medium',1,'Claude Code','Sonnet 5.5','medium'),('medium',2,'Codex','GPT-6.3 Astra','medium'),
+ ('large',1,'Claude Code','Opus 5.5','high'),('large',2,'Codex','GPT-6.3 Astra','high')
  ) lines(effort,position,agent,model,level) on conflict do nothing`,
 )
 // Seed Security's Claude Code lines once, after the migration that adds the kind commits, and keep later admin edits
