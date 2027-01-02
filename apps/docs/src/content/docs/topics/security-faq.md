@@ -30,7 +30,7 @@ Yes. Your account owner adds an Anthropic, OpenAI, AWS Bedrock or Google Vertex 
 
 Not from your package files. In a private repository a model reads a placeholder there, such as
 `private-server-4f2a9c1b`, and you read the real name. [Private package
-servers](/docs/topics/health-code-inspections/#private-package-servers) lists what the placeholders cover.
+servers](/docs/inspections/private-repositories/#private-package-servers) lists what the placeholders cover.
 
 ## What does the GitHub App ask for?
 

@@ -35,7 +35,7 @@ a day.
 
 
 All three Enterprise plans include Premium and [Health Code Inspections](/docs/topics/health-code-inspections/). Choose one public or private GitHub repository on Enterprise, up to three on Growth or up to ten on Scale. New inspections default to monthly. All three plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance, Security and Code Quality inspections. Scale also lets any inspection run on every push to the default branch, at most once a day, for a repository with the GitHub App.
-[Security inspections](/docs/topics/health-code-inspections/#security-inspections) run monthly on Enterprise and weekly
+[Security inspections](/docs/inspections/what-carl-checks/#security) run monthly on Enterprise and weekly
 on Growth and Scale.
 
 Buy Enterprise on the web. The mobile app shows the prices. With your own key, you pay your model provider directly for inspection model calls. CarlNotes still bills the subscription.
