@@ -104,7 +104,7 @@ function toPodcastEpisodeRow({
 	return {
 		id,
 		topicId,
-		ownerId: topicOwnerId,
+		billedUserId: topicOwnerId,
 		scanId: `${id}-scan`,
 		status: "published",
 		title: "A quieter grinder",

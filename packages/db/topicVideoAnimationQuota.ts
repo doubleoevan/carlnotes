@@ -5,6 +5,7 @@ import { and, count, eq } from "drizzle-orm"
 import { db } from "./index"
 import { startOfUtcMonth } from "./quotas"
 import { podcastEpisodes, topicVideoAnimationUses } from "./schema/podcast"
+import { topics } from "./schema/topics"
 import { users } from "./schema/users"
 
 type AnimationAllowance =
@@ -19,14 +20,16 @@ export async function reserveTopicVideoAnimation(
 	sourceImageHash: string,
 ): Promise<AnimationAllowance> {
 	return db.transaction(async (tx) => {
-		// Serialize admission across this owner's Topics and check who owns the episode.
+		// Lock the owner's row, so that two requests for the same owner run one after the other.
+		// The query also checks that the owner owns the podcast episode's Topic.
 		const [owner] = await tx
 			.select({ plan: users.plan, role: users.role })
 			.from(users)
-			.innerJoin(podcastEpisodes, and(eq(podcastEpisodes.id, episodeId), eq(podcastEpisodes.ownerId, users.id)))
+			.innerJoin(topics, eq(topics.ownerId, users.id))
+			.innerJoin(podcastEpisodes, and(eq(podcastEpisodes.topicId, topics.id), eq(podcastEpisodes.id, episodeId)))
 			.where(eq(users.id, ownerId))
 			.for("update", { of: users })
-		// require the user to own the podcast episode
+		// require the user to own the Topic of the podcast episode
 		if (!owner) {
 			throw Error("Missing film owner for animation allowance")
 		}

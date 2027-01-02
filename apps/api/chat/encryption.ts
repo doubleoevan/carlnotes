@@ -1,29 +1,12 @@
-// encrypting the chat text that is stored in the database for privacy
-import { readEncryptionKeyRing } from "@carlnotes/server/encryptionKeys"
+// chat json as encrypted text, and the length that a stored chat text decrypts to
 import {
 	decryptChatText,
-	encryptPrivateText,
+	encryptChatText,
 	LEGACY_PRIVATE_TEXT_PREFIX,
 	PRIVATE_TEXT_OVERHEAD_BYTES,
 	PRIVATE_TEXT_PREFIX,
 } from "@carlnotes/server/privateText"
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm"
-
-/**
- * Encrypt one chat turn's text for storage with AES-256-GCM under the key ring's first key.
- * With no key configured, the text stores as plaintext.
- */
-export function encryptChatText(plainText: string): string {
-	// no key means no encryption, which keeps a keyless self-host working
-	if (!readEncryptionKeyRing().currentKey) {
-		if (Bun.env.DOPPLER_ENVIRONMENT && Bun.env.DOPPLER_ENVIRONMENT !== "dev") {
-			throw new Error("ENCRYPTION_KEYS must be set outside dev, or chat text would be stored as plaintext")
-		}
-		return plainText
-	}
-
-	return encryptPrivateText(plainText)
-}
 
 /**
  * Returns SQL for the most characters a stored chat text column decrypts to, read from its stored length alone: an

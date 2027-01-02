@@ -66,6 +66,8 @@ session-only account routes. The one-time key response must remain in the curren
   findings by id in one request. It sends a reader's thumbs through `showFailedWrite`, and sends mark fixed, dismiss,
   and restore, and for an editor it reads and saves the Inspection Repository's module paths and sends Check again.
   The owner can preview an unsaved model and selection without a start confirmation. A model-only save omits module paths.
+  `topicTransferClient.ts` reads, sends, and withdraws the Transfer Offer of an Inspection, reads the offer's page and
+  its estimates, and accepts or declines the offer.
   `fixPromptClient.ts` reads an Inspection Finding's Fix Prompt through `readFixPrompt`, and the export of the issues
   list's statuses through `readFixPromptExport`, each of which throws an error with the api's reason on a failed read.
   `userBlockClient.ts` blocks and unblocks a user and reads the block list, `pushClient.ts` registers and unregisters

@@ -103,13 +103,13 @@ async function verifyRecoveryWithoutCheckpoint(options: StoredCheckpointOptions,
 async function verifyFullRerun(options: StoredCheckpointOptions, kind: InspectionKind): Promise<void> {
 	const {
 		topicId,
-		charge: { ownerId },
+		charge: { billedUserId: ownerId },
 	} = options
 	const rerunInspectionId = crypto.randomUUID()
 	await db.insert(inspections).values({
 		id: rerunInspectionId,
 		topicId,
-		ownerId,
+		billedUserId: ownerId,
 		inspectionKind: kind,
 		githubOwner: "sample",
 		repositoryVisibility: "public",

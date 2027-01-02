@@ -1,5 +1,6 @@
 // the topic-scan email: a designed, deliverable summary of a scheduled Scan's new Findings.
 // authored as a react-email template, so it can be previewed with `bun run dev:email` and rendered to html at send time
+import { PODCAST_NAME, toPodcastEpisodeName } from "@carlnotes/contracts/podcastEpisodes"
 import { emailColors, toEmailFontSize } from "@carlnotes/nightshift/email"
 import { Img, Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"
@@ -48,9 +49,15 @@ export type TopicScanEmailProps = {
 	topicDashboardUrl?: string
 }
 
-// the scan's podcast episode as the email shows the podcast episode, with its title, description, and url.
-// the cover url is at email width
-export type TopicScanEmailPodcastEpisode = { title: string; description?: string; url?: string; coverUrl?: string }
+// the podcast episode of the Scan as the email shows it. the cover url is at email width
+// podcastName is the name of the podcast for the Topic's kind, PODCAST_NAME by default
+export type TopicScanEmailPodcastEpisode = {
+	title: string
+	podcastName?: string
+	description?: string
+	url?: string
+	coverUrl?: string
+}
 
 // the template. a header, a one-line summary, spaced Finding cards, and a plain footer
 export default function TopicScanEmail({
@@ -66,7 +73,7 @@ export default function TopicScanEmail({
 	topicDashboardUrl,
 }: TopicScanEmailProps): ReactElement {
 	// the summary line up to the topic name, shown in the preheader and the intro
-	const summaryLeadText = summaryLead({ findingCount, hasPodcastEpisode: Boolean(podcastEpisode) })
+	const summaryLeadText = summaryLead({ findingCount, podcastEpisode })
 	return (
 		// the inbox preheader is the same sentence as the summary line, without the link
 		<EmailShell preview={`${summaryLeadText}${topicName}.${closingNote(findingCount)}`} appUrl={appUrl}>
@@ -143,10 +150,8 @@ export function ScanSummarySection({
  */
 export function PodcastEpisodeSection({
 	podcastEpisode,
-	podcastName = "Coffee Break podcast",
 }: {
 	podcastEpisode?: TopicScanEmailPodcastEpisode
-	podcastName?: string
 }): ReactElement | null {
 	// a scan with no podcast episode is sent without the section
 	if (!podcastEpisode) {
@@ -155,7 +160,7 @@ export function PodcastEpisodeSection({
 	return (
 		<Section style={summaryCard}>
 			{/* the heading and the title line */}
-			<Text style={summaryLabel}>{`${podcastName} with Carl and Vienna`}</Text>
+			<Text style={summaryLabel}>{`${podcastEpisode.podcastName ?? PODCAST_NAME} with Carl and Vienna`}</Text>
 			<Text style={podcastEpisodeTitleLine}>
 				{"Today's episode: "}
 				<LinkOrText href={podcastEpisode.url} style={summaryLink}>
@@ -296,18 +301,21 @@ export function renderTopicScanEmailText(props: TopicScanEmailProps): Promise<st
 // with findings and a podcast episode, the line names the podcast episode too
 function summaryLead({
 	findingCount,
-	hasPodcastEpisode,
-}: {
-	findingCount: number
-	hasPodcastEpisode: boolean
-}): string {
+	podcastEpisode,
+}: Pick<TopicScanEmailProps, "findingCount" | "podcastEpisode">): string {
 	if (findingCount === 0) {
 		return "Carl brewed a fresh pot and found nothing new worth your time on "
 	}
 	// count the findings, and name the podcast episode if there is one
 	const noun = findingCount === 1 ? "finding" : "findings"
-	const podcastEpisodeNote = hasPodcastEpisode ? " and a new Coffee Break episode" : ""
-	return `Carl brewed a fresh pot of ${findingCount} new ${noun} worth your time${podcastEpisodeNote} on `
+	return `Carl brewed a fresh pot of ${findingCount} new ${noun} worth your time${toPodcastEpisodeNote(podcastEpisode)} on `
+}
+
+/**
+ * Returns the end of a Scan email's first line, which names the new podcast episode, or an empty string without one.
+ */
+export function toPodcastEpisodeNote(podcastEpisode?: TopicScanEmailPodcastEpisode): string {
+	return podcastEpisode ? ` and a new ${toPodcastEpisodeName(podcastEpisode.podcastName ?? PODCAST_NAME)}` : ""
 }
 
 // a scan that came up empty gets Carl's aside in his own voice, so an empty email still reads as intentional

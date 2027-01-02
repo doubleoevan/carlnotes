@@ -95,7 +95,7 @@ export async function seedTestData(): Promise<SeededRowIds> {
 	)
 
 	// the Topic's earlier published short and full Podcast Episodes, numbers 1 and 2 this season
-	const earlierPodcastEpisodeValues = { topicId: topic.id, ownerId: user.id, status: "published" as const }
+	const earlierPodcastEpisodeValues = { topicId: topic.id, billedUserId: user.id, status: "published" as const }
 	const season = new Date().getUTCFullYear()
 	const [earlierShortPodcastEpisode, earlierFullPodcastEpisode] = await db
 		.insert(podcastEpisodes)

@@ -1006,6 +1006,13 @@ repository privacy changes clear the entire repository prefix. `inspections/chec
 and skips missed schedule slots. `inspections/revokedRepositories.ts` checks previously public repositories by GitHub ID
 without the App. It follows transfers and stops new work when the owner removes access. It skips the public check
 for repositories stored as private and for signed events that confirm deletion or a switch to private.
+`inspections/transferInspections.ts` gives Inspections to another owner inside the caller's transaction: it locks the
+Topics and their repositories in the order of a start, a pause and a delete, refuses a changed owner, open work, a kind
+that the next owner already has and a missing note, then changes the owner columns and leaves the Inspections paused.
+Recordings, films and emails count as open work for a day after their last change. After the commit `endStuckMedia`
+saves older recordings and films as failed, because a film that the sweep starts again would bill the new owner.
+What a past run cost stays with its `billedUserId`. `inspections/installedRepositoryReader.ts` `createNextOwnerReader`
+reads the repository for the estimate that a person gets before they take it over.
 `inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
 Only a repository public at the Inspection and still public at delivery gets a detailed email.
 `toRestrictedInspectionEmailProps` keeps the selected titles, Topic link and the episode's cover, title and link.

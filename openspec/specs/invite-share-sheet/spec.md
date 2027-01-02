@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change add-invite-share-sheet. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: The share menu offers the operating system's share sheet on mobile
 
 The share menu SHALL include one row that opens the operating system's share sheet through `navigator.share`. It SHALL sit among the menu's existing destinations instead of replacing any of them or standing outside the menu as a control of its own, and SHALL be labelled as sending the invite instead of as posting the Topic.
@@ -103,9 +105,13 @@ Where the person dismisses the sheet without choosing a destination, nothing SHA
 
 ### Requirement: One helper makes the sheet call for every caller
 
-The call to `navigator.share`, its feature detection, and the distinction between a completed share, a dismissal, and a rejection SHALL live in one helper. Every caller SHALL reach the sheet through it. The helper SHALL know nothing about Topics, invites, or tokens, and each caller SHALL own its payload, its label, and its fallback.
+The call to `navigator.share`, its feature detection, and the distinction between a completed share, a dismissal, and a
+rejection SHALL live in one helper. Every caller SHALL reach the sheet through it. The helper SHALL know nothing about
+Topics, invites, or tokens, and each caller SHALL own its payload, its label, and its fallback.
 
-The helper has two callers today: the public topic share, which opens the sheet with the Topic's own url, and the invite share, which opens it with an invite URL. Each keeps its own payload and label, and neither writes the `navigator.share` call itself.
+The helper has three callers today. The public topic share opens the sheet with the Topic's own url, the invite share
+with an invite URL, and the export of a Fix Prompt with its markdown file. Each keeps its own payload and label, and
+none writes the `navigator.share` call itself.
 
 #### Scenario: The sheet call is written once
 
@@ -161,4 +167,3 @@ A token given to the sheet can end up in a group chat, a screenshot, or a public
 
 - **WHEN** a token is created for a share through the sheet
 - **THEN** it has the same use limit and expiry as a token created for any other invite destination
-

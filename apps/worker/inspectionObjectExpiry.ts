@@ -1,4 +1,5 @@
 import { db } from "@carlnotes/db"
+import { deleteLeftoverNoteLinks } from "@carlnotes/db/copyFileNotes"
 import { retireFileNotes } from "@carlnotes/db/inspectionFileNotes"
 // the sweep's delete of each Inspection snapshot and each finding pass checkpoint object 90 days after it was written,
 // read from the object's own last modified time, with linked file evidence removed first. it runs under the sweep's job lease
@@ -28,6 +29,8 @@ export async function deleteExpiredInspectionObjects({
 	signal: AbortSignal
 }): Promise<number> {
 	let deletedCount = 0
+	// delete the note links that an ended Transfer Offer left, and then the file notes without a link
+	await deleteLeftoverNoteLinks(now).catch((error) => reportError(error, "object-storage"))
 	await retireFileNotes(db, { now }).catch((error) => reportError(error, "object-storage"))
 	for (const keyPrefix of [INSPECTION_SNAPSHOTS_KEY_PREFIX, INSPECTION_CHECKPOINTS_KEY_PREFIX]) {
 		signal.throwIfAborted()

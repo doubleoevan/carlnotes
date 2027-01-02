@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test"
-import { inspectionFindingsQuery, toGitHubPermalink, toShownLines } from "./inspectionFindings"
+import {
+	type InspectionFinding,
+	type InspectionIssue,
+	inspectionFindingsQuery,
+	toGitHubPermalink,
+	toInspectionIssues,
+	toShownLines,
+} from "./inspectionFindings"
+import type { InspectionPackageChange } from "./inspectionPackageChanges"
 
 test("the shown lines are 15 around the focus line inside the range", () => {
 	expect(toShownLines({ startLine: 120, endLine: 180, focusLine: 150 })).toEqual({ startLine: 143, endLine: 157 })
@@ -19,6 +27,28 @@ test("a permalink names the commit and the shown lines", () => {
 		endLine: 157,
 	})
 	expect(permalink).toBe("https://github.com/acme/shop/blob/abc1234/src/orders%20%232.ts#L143-L157")
+})
+
+test("each package change is an issue with its finding, and a change without a finding comes last", () => {
+	const [findingWithChanges, findingWithoutChange] = [{ id: "finding-1" }, { id: "finding-2" }] as InspectionFinding[]
+	const [unlinkedChange, firstChange, secondChange] = [
+		{ packageName: "zod" },
+		{ packageName: "hono", inspectionFindingId: "finding-1" },
+		{ packageName: "vite", inspectionFindingId: "finding-1" },
+	] as InspectionPackageChange[]
+
+	// two changes belong to the first finding
+	const expectedIssues = [
+		{ inspectionFinding: findingWithChanges, packageChange: firstChange },
+		{ inspectionFinding: findingWithChanges, packageChange: secondChange },
+		{ inspectionFinding: findingWithoutChange },
+		{ packageChange: unlinkedChange },
+	] as InspectionIssue[]
+	const inspectionFindingsPage = {
+		findings: [findingWithChanges, findingWithoutChange] as InspectionFinding[],
+		inspectionPackageChanges: [unlinkedChange, firstChange, secondChange] as InspectionPackageChange[],
+	}
+	expect(toInspectionIssues(inspectionFindingsPage)).toEqual(expectedIssues)
 })
 
 test("the findings query reads one or more statuses and rejects an unknown one", () => {

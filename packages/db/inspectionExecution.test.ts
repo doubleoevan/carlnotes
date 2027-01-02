@@ -14,13 +14,9 @@ import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { type DbHandle, db } from "."
 import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "./connectionPoolStub"
+import { customerInspectionGrant } from "./inspectionBillingPin"
 import { loadCustomerChat, reserveInspectionChatAttempt } from "./inspectionChat"
-import {
-	customerInspectionGrant,
-	inspectionGrant,
-	loadInspectionExecution,
-	withInspectionReservation,
-} from "./inspectionExecution"
+import { inspectionGrant, loadInspectionExecution, withInspectionReservation } from "./inspectionExecution"
 
 // each provider's credential, as the connection stores it
 const CREDENTIALS: Record<Exclude<InspectionProvider, "openai">, ProviderCredential> & { openai: ProviderCredential } =
@@ -131,7 +127,7 @@ test("a Security grant is refused with no recommended Opus model, and on an Open
 // a run pinned to Opus on Anthropic, paid by the customer, as the execution read selects it
 function toPinnedRun(inspectionKind: "security" | "performance") {
 	return {
-		ownerId: "owner",
+		billedUserId: "owner",
 		inspectionPayer: "customer",
 		inspectionKind,
 		provider: "anthropic",
@@ -202,21 +198,32 @@ test("persist a lost Security grant only after the reservation releases its lock
 	expect(toTableUpdates(sentQueries, "inspection_connections")).toEqual([])
 })
 
-test("a Security run whose account selects Fable with no recommended Opus pauses and keeps the connection", async () => {
-	// the same Anthropic connection, now on Fable, with Opus evidence that no admin recommends
-	const sentQueries = stubConnectionPool(({ text }) =>
-		text.startsWith('update "inspections"') ? [["owner", 3, "anthropic"]] : [],
-	)
+test("a running Inspection finishes on its own model after the billed user selects another model", async () => {
+	// the same Anthropic connection with Fable selected, and Opus evidence that no admin recommends
+	const sentQueries = stubConnectionPool()
 	const { opus, other } = MODEL_IDS.anthropic
-	const changedHandle = toHandle([
-		[toPinnedRun("security")],
-		[{ inspectionPayer: "customer" }],
-		[toConnection("anthropic", other)],
-		[toEvidence("anthropic", opus, false)],
-	])
+	for (const inspectionKind of ["security", "performance"] as const) {
+		const toHandleAfterModelChange = (credentialVersion: number, evidenceRows: unknown[]): DbHandle =>
+			toHandle([
+				[toPinnedRun(inspectionKind)],
+				[{ inspectionPayer: "customer" }],
+				[{ ...toConnection("anthropic", other), credentialVersion }],
+				evidenceRows,
+			])
+		const opusEvidence = { ...toEvidence("anthropic", opus, false), inspectionKind }
+		const { grant } = await loadInspectionExecution("inspection-1", toHandleAfterModelChange(3, [opusEvidence]))
+		expect(grant?.modelId).toBe(opus)
 
-	// the run pauses for its entitlement, and the credentials that every other kind runs on stay current
-	await expect(loadInspectionExecution("inspection-1", changedHandle)).rejects.toThrow("Inspection provider paused")
+		// expect an error for another key, and for a model that lost its evidence
+		const readWithOtherKey = loadInspectionExecution("inspection-1", toHandleAfterModelChange(4, [opusEvidence]))
+		await expect(readWithOtherKey).rejects.toThrow("Inspection provider unavailable")
+		const readWithoutEvidence = loadInspectionExecution("inspection-1", toHandleAfterModelChange(3, []))
+		await expect(readWithoutEvidence).rejects.toThrow(
+			inspectionKind === "security" ? "Inspection provider paused" : "Inspection provider unavailable",
+		)
+	}
+
+	// expect no change of the connection, which every other kind runs on
 	expect(toTableUpdates(sentQueries, "inspections")).toHaveLength(1)
 	expect(toTableUpdates(sentQueries, "inspection_connections")).toEqual([])
 })
@@ -313,7 +320,12 @@ test("an unreadable customer grant stays on the customer route and fails before 
 		throw new Error("Cannot read connection")
 	})
 	// the missing selection keeps the turn customer-paid through the reservation check
-	const customerChat = await loadCustomerChat({ id: "topic", ownerId: "owner", inspectionKind: "security" })
+	const customerChat = await loadCustomerChat({
+		id: "topic",
+		ownerId: "owner",
+		topicKind: "inspection",
+		inspectionKind: "security",
+	})
 	if (!customerChat) {
 		throw new Error("Unexpected platform route")
 	}
@@ -336,12 +348,11 @@ test("customer recovery selects a verified Opus 5.5 deployment even when an olde
 			toEvidence(provider, id, true),
 		)
 		const handle = toHandle([[connection], evidence])
-		const verifiedGrant = await customerInspectionGrant("owner", handle, "security", primaryOpusModelId, true)
+		const alternateGrantOptions = { excludedAiModelId: primaryOpusModelId, requiresOpus55: true }
+		const verifiedGrant = await customerInspectionGrant("owner", handle, "security", alternateGrantOptions)
 		expect(verifiedGrant?.modelId).toBe(fallbackOpusModelId)
 		// keep the version constraint when the account loses 5.5
 		const grantWithoutFallback = toHandle([[connection], evidence.slice(0, 2)])
-		expect(
-			await customerInspectionGrant("owner", grantWithoutFallback, "security", primaryOpusModelId, true),
-		).toBeNull()
+		expect(await customerInspectionGrant("owner", grantWithoutFallback, "security", alternateGrantOptions)).toBeNull()
 	}
 })

@@ -87,6 +87,10 @@ capability the app will never need, with the reason, or `deferred` for one an ac
 | `podcastEpisodeClient.sendTopicVideoHomeOrder` | web-only | An admin's home order control for a podcast episode's film. Admin stays on the web |
 | `topicClient.fetchRelatedTopics` | web-only | The web's signed-in topic page reads Similar topics apart from the page. The app's topic screen has its own read, `topicClient.fetchTopicPage` with no flag, whose page holds the list |
 | `topicClient.uploadTopicAttachment` | web-only | The browser's File upload. The app uploads to the same route through `topicClient.uploadTopicAttachmentBody` |
+| `topicTransferClient.fetchTransferPage` | web-only | The takeover page of an offered Inspection, which an email opens in a browser. The app lists the offer on Activity and opens the page in the browser sheet |
+| `topicTransferClient.fetchTransferEstimates` | web-only | The takeover page's estimates of the next Inspection |
+| `topicTransferClient.sendAcceptTransferOffer` | web-only | The takeover page's Take it over |
+| `topicTransferClient.sendDeclineTransferOffer` | web-only | The takeover page's No thanks |
 | `mcpClient.fetchMcpConsentClient` | web-only | The MCP OAuth consent page, which an AI client opens in a browser |
 | `mcpClient.sendMcpConsent` | web-only | The MCP OAuth consent page, which an AI client opens in a browser |
 | `pageHeadClient.fetchInvitePageHead` | web-only | Server-rendered head tags for crawlers and link previews. The app has no document head |
@@ -286,7 +290,7 @@ their reason.
 | Featured Posts on the home, the profile, and a team page | `(tabs)/index.tsx`, `account/ProfileSections.tsx`, `team/TeamSections.tsx` | component | the sections from `core/lib/homeFaces.ts`, core's `ProfileSections`, and core's `TeamSections` through `CardsSection` over `TopicPostCard`, right below Featured Podcasts on the profile and a team page, right below New podcasts this week on the home, and absent with no post. A team page lists every published post of its topics that the reader may open, the ones their authors featured on their profiles first and then the rest newest first, as the profile lists its person's. The home's **New posts this week** follows its Featured posts through the same section, absent in a week with no new post. The profile's own **Featured posts** option, with no limit on its featured items, under the notebook-pen icon, opens `RankDialog` in a native sheet, and so does the same option on the author's own published post of a public topic, with the post offered a place, as on the web. **Home posts** for an admin, on the web home and on a Topic Post's page, is web only, since Admin stays on the web |
 | Featured Films on the profile | `account/ProfileSections.tsx` | component | the section from core's `ProfileSections` through `CardsSection` over `PodcastEpisodeCard` in its video variant, right before Featured Podcasts and absent with no film. A film card shows the film's own image in the card's frame, and its round play button, the app's `PodcastEpisodePlayButton` at the film player's size under the label Play film, centered over that image, opens the Video sheet and plays the film. The title row holds only the title. Platform adaptation: the sheet returns focus to the view around the play button. A Featured Podcasts card shows play alone, with or without a film. The profile's own **Featured films** option, under the clapperboard icon, opens `RankDialog` in a native sheet, as on the web. No separately built piece |
 | Featured Films on a team page | `team/TeamSections.tsx` | component | the section from core's `TeamSections` through `CardsSection` over `PodcastEpisodeCard` in its video variant, right before Featured Podcasts and absent with no film, with the profile's film card and its Video sheet. A team has no picks of its own, so the screen has no Featured films option, as on the web. No separately built piece |
-| Activity | `activity.tsx` | component | the shared `ActivitySections` with `TopicSubscriptionsTable` and `TopicInvitesTable` over `SentInvitesTable`, each paged through the shared `SortedTablePage`, the scans through `TopicMonthScans`, the title badge. Platform adaptation: a delete confirmation is the system alert (`TableConfirmAlert`) where the web opens its confirm dialog |
+| Activity | `activity.tsx` | component | the shared `ActivitySections` with the offers of an Inspection, `TopicSubscriptionsTable` and `TopicInvitesTable` over `SentInvitesTable`, each paged through the shared `SortedTablePage`, the scans through `TopicMonthScans`, the title badge. Platform adaptation: a delete confirmation is the system alert (`TableConfirmAlert`) where the web opens its confirm dialog |
 | Topic Dashboard and Podcast Dashboard | `profiles/[userId]/specials/topics.tsx`, `profiles/[userId]/specials/podcasts.tsx`, `dashboard/DashboardScreen.tsx` | component | `Dashboard`, `DashboardSubjectHeader`, and `DashboardPointDetail` from core through `dashboardElements.tsx` and `common/avatarHeaderElements.tsx`, the page's icon and title in `PageScreen`, the not-found line from `useDashboardPage`, and Share in the screen's options opening the operating system's share sheet. The charts and the map are the native renderers under Separately built components, and a point's detail opens in a bottom sheet |
 | Team Dashboard | `teams/[teamId]/specials.tsx`, `dashboard/DashboardScreen.tsx` | component | the same screen, with `TeamDropdown` from core at the header's right for a signed-in member of a team, and a non-member's summary strip alone |
 | The user menu's Team Dashboard row, `/teams/specials` | `teams/specials.tsx` | logic | `toFirstTeamDashboardPath` opens the user's first team's Team Dashboard alphabetically, or the Teams screen for a user with no team, with the page skeleton while the teams load |
@@ -301,6 +305,7 @@ their reason.
 | Plans | `plans.tsx` | component, logic, native | the shared plan cards at the store's prices, open to a visitor with the recommended plan highlighted. A free user buys and a store subscriber switches through the store where its offering holds every plan, a web subscriber reads that the plan is billed on the web, with no link, the renewal line has the Terms and Privacy links under it, and the screen is read-only before the store's offering loads or with a partial offering. Shared logic: the purchase offers from core. Native: the store purchase through RevenueCat (`storePurchases.ts`) |
 | none: Restore purchases | `account/AccountSettings.tsx` | native | The web sells no store plan. Apple requires a restore control for a subscription bought in the app, and the Android app shows the same control. It reads the store account's purchases and syncs them to the account |
 | Invite | `invite/[token].tsx`, `invite/InviteNotice.tsx` | logic | the rejection copy and the follow-ups from `core/lib/inviteRejections.ts` |
+| Takeover of an Inspection | none | web-only | An offer shares the invite's address. `platformPath.ts` keeps its web url, so Activity and a link from an email open the page in the browser. Opening it accepts nothing |
 | Login, Signup | `sign-in.tsx`, `sign-up.tsx` | logic | Google, GitHub, and Apple, the prompts from `core/lib/signupPrompts.ts` |
 | Chat panel and rooms | `chat.tsx`, `topics/…/chat.tsx`, `teams/…/chat.tsx` | component, logic | the shared turn and bubble compositions, `ChatRoomDetails`, `selectChat` and `useMentionedChatMessage` for the earliest unread mention, the native list's scroll target, and `TopicPostTag` under a question asked from a Topic Post's screen. The private composer's suggested reply: shared logic in core's `useSuggestedReply` (when it shows, which one, the example topic, and the shown and accepted counts with no text), `useTopicChat`'s the `saved` line and `receivedSuggestedReply`, and the copy in `SUGGESTED_REPLY_COPY`; the Nightshift `Button` reused for the fill; native replacements for the swipe (`chat/suggestedReplySwipe.ts` over `usePanGesture`) and the announcement (`AccessibilityInfo`) |
 | Chat launcher | `chat/AppChatPanel.tsx` | component | the shared `ChatPill`, the visitor's sign-up sheet |
@@ -342,6 +347,20 @@ such action.
 | Feature a Topic Post on the profile from the post's own screen | not yet verified | not yet verified | not applicable, no Featured posts option | not yet verified | not yet verified |
 | Feature a film on the profile | not yet verified | not yet verified | not yet verified | not yet verified | not yet verified |
 | Open the mention list and a mention's page | not yet verified | not yet verified | not yet verified | not yet verified | not yet verified |
+
+## Transfer of an Inspection
+
+Web references are `topic/TopicTransferDialog.tsx`, `common/UserSearchMenu.tsx` and `activity/ActivitySections.tsx` with
+its `WithTransferOffers` story. Both apps render core's `TopicTransferDialog`, `UserSearchMenu` and `ActivitySections`
+through their adapters, and both read the stories' states from `packages/core/lib/topicTransferStories.ts` and
+`updateCountStoryFixtures.ts`. Native shows the dialog in a sheet and the kinds as switches, as the New inspection sheet
+does.
+
+**Transfer inspection** is the only item of a Topic's actions menu that needs an admin, and the app shows it too. The
+admin console and every other action of its tables stay on the web.
+
+Not verified: both on a device or a simulator, Android, the largest text size, and the way from an offer on Activity to
+the browser sheet.
 
 ## Partial Inspection reports
 

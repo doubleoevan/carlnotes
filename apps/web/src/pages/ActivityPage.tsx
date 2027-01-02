@@ -3,7 +3,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import { toSessionProfileIdentity } from "@carlnotes/contracts/profiles"
 import { AvatarHeader, AvatarHeaderSkeleton } from "@carlnotes/core/components/AvatarHeader"
-import { useTopicInviteBadges } from "@carlnotes/core/stores/topicInviteStore"
+import { useUserMenuUpdateBadges } from "@carlnotes/core/hooks/useUpdateCounts"
 import { Activity } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ActivitySections } from "@/components/activity/ActivitySections"
@@ -23,12 +23,12 @@ import { useRegisterPageActions } from "@/stores/pageActionsStore"
 const ACTIVITY_SECTIONS_CLASS = SECTIONS_UNDER_AVATAR_HEADER_CLASS
 
 /**
- * The Activity page: the signed-in user's topic subscriptions and the invitations they sent.
+ * The Activity page: the signed-in user's topic subscriptions, the invites they sent, and the offers of an inspection.
  */
 export function ActivityPage() {
 	usePageTitle("Activity")
-	// the topic invitations waiting for the user's response, badged on the title
-	const topicInviteBadges = useTopicInviteBadges()
+	// the topic invites and the offers of an inspection that wait for the user, badged on the title
+	const activityUpdateBadges = useUserMenuUpdateBadges().Activity
 	const { data: session } = authClient().useSession()
 	const [activity, setActivity] = useState<ActivityResponse | null>(null)
 	// a load the api rejected or did not respond to
@@ -79,10 +79,10 @@ export function ActivityPage() {
 			<div className={PAGE_HEADER_CLASS}>
 				<h1 className={PAGE_TITLE_CLASS}>
 					<Activity className="size-6" />
-					{/* the user's own title shows the topic invitations waiting for an answer */}
+					{/* the user's own title counts what waits for them on this page */}
 					<span className="relative">
 						Activity
-						{isOwnView && <UpdateCountBadge invites={topicInviteBadges} className="absolute -top-2 -right-3.5 z-10" />}
+						{isOwnView && <UpdateCountBadge {...activityUpdateBadges} className="absolute -top-2 -right-3.5 z-10" />}
 					</span>
 				</h1>
 				{isOwnView && <NewTopicButton onNewTopic={openNewTopicDialog} />}

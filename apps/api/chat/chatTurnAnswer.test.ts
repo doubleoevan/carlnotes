@@ -85,7 +85,7 @@ test("a chat turn is rejected before it posts once the budget is reached", async
 
 // a Security Topic's turn reserves at the Security chat alias's prices and tells the stream its kind
 test("a Security Topic's chat turn reserves at the Security chat alias's prices", async () => {
-	// a Security Topic, the proxy's Opus prices, and a reply that streams
+	// a Security Topic whose chat CarlNotes pays for, the proxy's Opus prices, and a reply that streams
 	const securityChatPrices = {
 		inputCostPerToken: 0.000004,
 		cacheReadInputTokenCost: 0.0000002,
@@ -98,8 +98,9 @@ test("a Security Topic's chat turn reserves at the Security chat alias's prices"
 		isTopicOwner: false,
 		isPersisted: true,
 		canEditTopic: false,
-		inspectionKind: "security",
+		inspectionTopic: { id: "topic-1", ownerId: "owner", topicKind: "inspection", inspectionKind: "security" },
 	})
+	spyOn(inspectionChat, "loadCustomerChat").mockResolvedValue(undefined)
 	const readSecurityChatPrices = spyOn(models, "readSecurityChatPrices").mockResolvedValue(securityChatPrices)
 	const { reserveUserSpendSpy } = stubReservedUserSpend()
 	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("sk-user")
@@ -246,8 +247,7 @@ test("a member with no usable owner grant gets the failed line without provision
 		isTopicOwner: false,
 		isPersisted: true,
 		canEditTopic: false,
-		inspectionOwnerId: "owner",
-		inspectionKind: "performance",
+		inspectionTopic: { id: "topic-1", ownerId: "owner", topicKind: "inspection", inspectionKind: "performance" },
 	})
 	const loadCustomerChatSpy = spyOn(inspectionChat, "loadCustomerChat").mockResolvedValue({
 		ownerId: "owner",
@@ -262,7 +262,9 @@ test("a member with no usable owner grant gets the failed line without provision
 	const response = await postTopicChatTurn("Why?")
 	// the failed line must not trigger a second route
 	expect(await response.text()).toContain(toChatReplyLineText({ type: "failed" }).trim())
-	expect(loadCustomerChatSpy).toHaveBeenCalledWith({ id: "topic-1", ownerId: "owner", inspectionKind: "performance" })
+	expect(loadCustomerChatSpy).toHaveBeenCalledWith(
+		expect.objectContaining({ id: "topic-1", ownerId: "owner", inspectionKind: "performance" }),
+	)
 	expect(streamChatReplySpy.mock.calls[0]?.[0]).toMatchObject({
 		userId: "user-1",
 		customerChat: { ownerId: "owner", testedSelection: null },

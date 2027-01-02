@@ -39,6 +39,7 @@ test("an id segment reports as its route's shape", () => {
 	expect(toReportedPath("/profiles/MUS2ooDu0NOPZ4HcwbnokUOofwr4tMWa")).toBe("/profiles/:userId")
 	expect(toReportedPath("/teams/team-1")).toBe("/teams/:teamId")
 	expect(toReportedPath("/invite/a-long-invite-token")).toBe("/invite/:token")
+	expect(toReportedPath("/api/topic-transfers/transfer-secret/accept")).toBe("/api/topic-transfers/:id/accept")
 })
 
 // a path with no id reports as it is, including the index of a route with ids, such as /teams

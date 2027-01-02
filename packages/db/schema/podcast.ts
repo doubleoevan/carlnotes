@@ -40,8 +40,8 @@ export const podcastEpisodes = pgTable(
 		id: primaryId(),
 		// the topic, cleared instead of being cascaded so that a deleted topic's podcast episodes keep their spend history
 		topicId: text("topic_id").references(() => topics.id, { onDelete: "set null" }),
-		// the user that the podcast episode bills, who is its scan's owner
-		ownerId: text("owner_id")
+		// the user that the podcast episode bills, who paid for its Scan or its Inspection
+		billedUserId: text("owner_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
 		// what started the podcast episode, and the Scan or the Inspection that did, either cleared once its row is gone
@@ -115,8 +115,8 @@ export const podcastEpisodes = pgTable(
 		index("episodes_feature_order_idx").on(table.homeOrder).where(sql`${table.homeOrder} is not null`),
 		// the few podcast episodes featured on a profile page
 		index("episodes_profile_order_idx").on(table.profileOrder).where(sql`${table.profileOrder} is not null`),
-		index("episodes_owner_created_idx").on(table.ownerId, table.createdAt),
-		// the day's spend sums every owner's podcast episodes by their time
+		index("episodes_owner_created_idx").on(table.billedUserId, table.createdAt),
+		// the day's spend sums every billed user's podcast episodes by their time
 		index("episodes_created_idx").on(table.createdAt),
 		// the trigram indexes behind the episode search, which matches anywhere in the lowercased title or description
 		index("episodes_title_lower_trgm").using("gin", sql`lower(${table.title}) gin_trgm_ops`),

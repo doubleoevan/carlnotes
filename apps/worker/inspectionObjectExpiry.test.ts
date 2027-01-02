@@ -54,7 +54,8 @@ test("objects older than 90 days are deleted and younger ones are kept", async (
 		[`${INSPECTION_SNAPSHOTS_KEY_PREFIX}old.json.gz`],
 		[`${INSPECTION_CHECKPOINTS_KEY_PREFIX}old.json`],
 	])
-	expect(sentQueries.map((query) => query.text.split(" ")[2])).toEqual([
+	const deleteQueries = sentQueries.filter(({ text }) => text.startsWith("delete"))
+	expect(deleteQueries.map(({ text }) => text.split(" ")[2])).toEqual([
 		'"inspection_file_note_sources"',
 		'"inspection_file_notes"',
 		'"inspection_file_note_sources"',

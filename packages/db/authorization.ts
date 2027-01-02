@@ -1,17 +1,7 @@
-import type { InspectionKind, ScheduledInspectionFrequency } from "@carlnotes/contracts/enums"
-import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
-import {
-	canOwnInspectionTopics,
-	canScheduleWeeklyInspections,
-	canStartInspectionsOnPush,
-	PLANS,
-} from "@carlnotes/contracts/plans"
-import { eq } from "drizzle-orm"
+import { isInspectionTopic, toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
-import { type DbHandle, db } from "./index"
-import { customerInspectionGrant } from "./inspectionExecution"
-import { readRepositoryChoices } from "./inspectionRepositoryChoices"
+import { hasInspectionPlan } from "./inspectionPlan"
 import {
 	decidePersonalSourcesCapability,
 	hasUnconvertedPersonalSources,
@@ -19,8 +9,6 @@ import {
 } from "./personalSourcesAuthority"
 import { hasFullPodcastEpisodes, loadTopicImageRegenerationQuota, loadUserAccess } from "./quotas"
 import { monthlySpendDollars } from "./recordedSpend"
-import { billingSubscriptions } from "./schema/billing"
-import { inspectionRepositories } from "./schema/inspections"
 import type { topics } from "./schema/topics"
 import { assertNever, canRequestTopicScan, canSeeTopic, toTopicEditRole } from "./topicPermissions"
 import { isMonthlySpendExhausted, loadManualScanAuthorization, topicsRemaining } from "./topicScanAuthorization"
@@ -42,9 +30,8 @@ export {
 export { loadSubscribedTopicIds as subscribedTopicIds } from "./topicSubscriptions"
 export { loadViewableNonPublicTopicIds } from "./topicViewAccess"
 
-// the topic fields that every resource capability needs: identity, owner, visibility, and the team that owns it
-export type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
-	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
+// the topic fields that every resource capability needs: identity, owner, visibility, the team that owns it, and kind
+export type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId" | "topicKind">
 
 // the gated capabilities that "isAllowed" decides
 export type Capability =
@@ -55,6 +42,8 @@ export type Capability =
 	| "topic:delete"
 	| "topic:invite"
 	| "topic:viewOwnerDetails"
+	// offering a topic to another account
+	| "topic:transfer"
 	// rating and creating a topic, and its scans
 	| "topic:rate"
 	| "topic:create"
@@ -102,7 +91,7 @@ export { loadUserAccess, monthlySpendDollars }
  */
 export async function isAllowed(userId: string | null, capability: Capability, topic?: GatedTopic): Promise<boolean> {
 	// A revoked installation closes protected reads before plan or administrator privileges are considered.
-	if (topic?.inspectionKind && capability === "topic:view") {
+	if (isInspectionTopic(topic) && capability === "topic:view") {
 		// A console role alone never grants access to a private inspection.
 		return !(await isInspectionAccessRevoked(topic)) && canSeeTopic(userId, topic)
 	}
@@ -111,12 +100,8 @@ export async function isAllowed(userId: string | null, capability: Capability, t
 		return decidePersonalSourcesCapability({ userId, capability, topic })
 	}
 
-	// a private Topic with personal sources still to convert stays closed to everyone the restriction names
-	if (
-		topic?.visibility === "private" &&
-		isPersonalSourcesRestrictedCapability({ userId, capability, topic }) &&
-		(await hasUnconvertedPersonalSources(topic.id))
-	) {
+	// refuse what no role may do, the admin role included
+	if (topic && (await isRefusedForEveryRole({ userId, capability, topic }))) {
 		return false
 	}
 	// a capability the admin override does not apply to is decided by its own rule
@@ -148,13 +133,19 @@ export async function isAllowed(userId: string | null, capability: Capability, t
 type InspectionCapability = "inspection:create" | "inspection:start" | "fixPrompt:read" | "inspectionFinding:update"
 
 // the capabilities that the admin override does not apply to
-type OwnRuleCapability = "topic:rate" | "topicMemory:rate" | "scan:request" | "profile:setProfileOrder"
+type OwnRuleCapability =
+	| "topic:rate"
+	| "topicMemory:rate"
+	| "topic:transfer"
+	| "scan:request"
+	| "profile:setProfileOrder"
 
 // whether a capability is decided by its own rule, before the admin override
 function isOwnRuleCapability(capability: Capability): capability is OwnRuleCapability {
 	const ownRuleCapabilities: Capability[] = [
 		"topic:rate",
 		"topicMemory:rate",
+		"topic:transfer",
 		"scan:request",
 		"profile:setProfileOrder",
 	]
@@ -175,6 +166,9 @@ async function decideOwnRuleCapability(
 		// team rate, and an admin gets no override
 		case "topicMemory:rate":
 			return topic ? canRateTopicMemories(userId, topic) : false
+		// an admin can only offer a topic that the admin owns
+		case "topic:transfer":
+			return canTransferTopic(userId, topic)
 		// Scan workers can use the same authority through their transaction
 		case "scan:request":
 			return canRequestTopicScan(userId, topic)
@@ -182,6 +176,14 @@ async function decideOwnRuleCapability(
 		case "profile:setProfileOrder":
 			return Boolean(userId) && topic?.ownerId === userId
 	}
+}
+
+// returns true if the user is an admin who owns the topic, and the topic's kind can change its owner
+async function canTransferTopic(userId: string | null, topic?: GatedTopic): Promise<boolean> {
+	if (!userId || topic?.ownerId !== userId || !toTopicKindDefinition(topic).isTopicTransferable) {
+		return false
+	}
+	return (await loadUserAccess(userId)).isAdmin
 }
 
 // the per-capability decisions for a non-admin or a signed-out visitor
@@ -267,89 +269,6 @@ async function decideInspectionCapability(
 	return capability === "inspection:start" ? hasInspectionPlan(topic.ownerId) : true
 }
 
-/**
- * Returns the frequency a schedule chosen by the owner or a team editor saves: a push on Enterprise Scale or for an admin,
- * which runs on a push only while the GitHub App is installed, weekly where the owner's plan allows it, and monthly otherwise.
- */
-export async function resolveScheduledInspectionFrequency(
-	ownerId: string,
-	inspectionKind: InspectionKind,
-	requestedFrequency: ScheduledInspectionFrequency | null = "monthly",
-	transaction?: DbHandle,
-): Promise<ScheduledInspectionFrequency> {
-	// a monthly choice saves as it is
-	if (requestedFrequency === "monthly" || requestedFrequency === null) {
-		return "monthly"
-	}
-
-	// share the editor’s transaction so a plan lookup needs no second connection. a push off Enterprise Scale saves
-	// the weekly choice instead
-	const { plan, isAdmin } = await loadUserAccess(ownerId, transaction)
-	if (requestedFrequency === "push" && canStartInspectionsOnPush(plan, true, isAdmin)) {
-		return "push"
-	}
-	return canScheduleWeeklyInspections(plan, inspectionKind, false) ? "weekly" : "monthly"
-}
-
-/**
- * Whether the user may own an inspection Topic: an admin, or a user whose plan has a repository limit above 0.
- */
-export async function hasInspectionPlan(
-	userId: string,
-	purpose: "access" | "execution" = "access",
-	repositoryId?: number,
-	inspectionKind: import("@carlnotes/contracts/enums").InspectionKind = "performance",
-	handle: DbHandle = db,
-): Promise<boolean> {
-	// Own-key plans need a verified execution route before any reservation or model request.
-	if (purpose === "access") {
-		return canOwnInspectionTopics(await loadUserAccess(userId, handle))
-	}
-	const [access, [subscription]] = await Promise.all([
-		loadUserAccess(userId, handle),
-		handle
-			.select({ payer: billingSubscriptions.inspectionPayer })
-			.from(billingSubscriptions)
-			.where(eq(billingSubscriptions.userId, userId)),
-	])
-	// check plan and payer eligibility
-	if (
-		!canOwnInspectionTopics(access) ||
-		(subscription?.payer === "customer" && !(await customerInspectionGrant(userId, handle, inspectionKind)))
-	) {
-		return false
-	}
-	// apply the repository limit when required
-	if (access.isAdmin || repositoryId === undefined) {
-		return true
-	}
-	return isActiveRepository(await readRepositoryChoices(userId, handle), repositoryId)
-}
-
-/**
- * Whether a user who is not an admin already inspects as many distinct repositories as their plan allows, none of them
- * this one. The count reads the inspection Topics they own now, and one repository under two kinds counts once.
- */
-export async function isOverRepositoryLimit(
-	userId: string,
-	githubRepositoryId: number,
-	handle: DbHandle = db,
-): Promise<boolean> {
-	// an admin is never over the limit
-	const { isAdmin, plan } = await loadUserAccess(userId, handle)
-	if (isAdmin) {
-		return false
-	}
-
-	// the distinct repositories of the user's inspection Topics
-	const inspectedRows = await handle
-		.selectDistinct({ githubRepositoryId: inspectionRepositories.githubRepositoryId })
-		.from(inspectionRepositories)
-		.where(eq(inspectionRepositories.ownerId, userId))
-	const isInspected = inspectedRows.some((inspectedRow) => inspectedRow.githubRepositoryId === githubRepositoryId)
-	return !isInspected && inspectedRows.length >= PLANS[plan].repositoryLimit
-}
-
 // whether a user who is not an admin may post a reaction or a comment on one of a topic's social targets
 async function canPostOnTopic(userId: string, topic: GatedTopic): Promise<boolean> {
 	// an admin block stops every post, and so does a user block between the user and the topic's owner
@@ -357,7 +276,28 @@ async function canPostOnTopic(userId: string, topic: GatedTopic): Promise<boolea
 	if (isAdminBlocked || !(await canSeeTopic(userId, topic))) {
 		return false
 	}
-	return topic.ownerId === userId || !(await hasUserBlockBetween(userId, topic.ownerId))
+	return topic.ownerId === userId || !(await hasUserBlockBetween({ userId, otherUserId: topic.ownerId }))
+}
+
+// returns true if a capability is refused for every role, the admin role included
+// it covers unconverted personal sources, and an invite or a Topic Post on an Inspection that the user can't open
+async function isRefusedForEveryRole(capabilityRequest: {
+	userId: string | null
+	capability: Capability
+	topic: GatedTopic
+}): Promise<boolean> {
+	const { userId, capability, topic } = capabilityRequest
+	const isInviteOrTopicPost = capability === "topic:invite" || capability === "topicPost:publish"
+	if (isInviteOrTopicPost && isInspectionTopic(topic) && !(await isAllowed(userId, "topic:view", topic))) {
+		return true
+	}
+
+	// look for unconverted personal sources only if they restrict the capability
+	return (
+		topic.visibility === "private" &&
+		isPersonalSourcesRestrictedCapability(capabilityRequest) &&
+		(await hasUnconvertedPersonalSources(topic.id))
+	)
 }
 
 // personal sources capabilities are decided before the general admin override

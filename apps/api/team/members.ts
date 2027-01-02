@@ -2,6 +2,7 @@
 
 import { PLANS, type Plan } from "@carlnotes/contracts/plans"
 import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
+import { lockTopics } from "@carlnotes/db/personalSourcesLocks"
 import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
@@ -50,12 +51,12 @@ export async function joinTeam(userId: string, teamId: string, invitedByUserId: 
 
 	// the member limit check and the team membership write share one transaction.
 	const isJoined = await db.transaction(async (transaction) => {
-		// the team row is locked first, so a join lands either completely before its team is deleted or not at all
-		const [teamRow] = await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
-		if (!teamRow) {
+		// the team is locked first, so a join lands either completely before its team is deleted or not at all
+		if (!(await lockTeam(transaction, teamId))) {
 			return false
 		}
 
+		// stop at the member limit
 		const memberCount = await countActiveTeamMembers(teamId, transaction)
 		if (memberLimit !== null && memberCount >= memberLimit) {
 			return false
@@ -66,7 +67,7 @@ export async function joinTeam(userId: string, teamId: string, invitedByUserId: 
 			.insert(teamMembers)
 			.values({ teamId, userId, invitedByUserId })
 			.onConflictDoUpdate({ target: [teamMembers.teamId, teamMembers.userId], set: { isActive: true } })
-		// one subscription per team topic, active so the topic reaches them, with email off until they turn it on
+		// one active subscription per team topic, with email off until the new member turns it on
 		await saveTeamTopicSubscriptions(transaction, teamId, [userId], await loadTeamTopics(transaction, teamId))
 		return true
 	})
@@ -136,6 +137,25 @@ export async function approveJoinTeamRequest(
 
 	// accepting a join request activates the team member row or writes an error message if the team is at its limit
 	return (await joinTeam(joinUserId, teamId, userId)) ? "joined" : "limited"
+}
+
+/**
+ * Locks a team with its topics before the first write. Returns false if the team is gone. The topics come first, as in
+ * every write that changes the team of a topic. Read the topics after this, because one can have left meanwhile.
+ */
+export async function lockTeam(transaction: DbTransaction, teamId: string): Promise<boolean> {
+	await lockTeamTopics(transaction, teamId)
+	const [teamRow] = await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
+	return teamRow !== undefined
+}
+
+// locks the topics that the team has now, as a takeover locks its topic before the first write
+async function lockTeamTopics(transaction: DbTransaction, teamId: string): Promise<void> {
+	const teamTopicRows = await loadTeamTopics(transaction, teamId)
+	await lockTopics(
+		transaction,
+		teamTopicRows.map((teamTopicRow) => teamTopicRow.id),
+	)
 }
 
 // the topics the team has: its own plus the ones it shares
@@ -252,8 +272,9 @@ export async function removeTeamMemberInTransaction(
 	teamId: string,
 	removeUserId: string,
 ): Promise<void> {
-	await transaction.delete(teamMembers).where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, removeUserId)))
+	// the subscriptions first, because their write locks the team's topics
 	await deactivateTeamTopicSubscriptions(transaction, teamId, [removeUserId])
+	await transaction.delete(teamMembers).where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, removeUserId)))
 
 	// the chat mentions still waiting for them, found through the team's own chat room messages to be deleted.
 	// only their chat mentions are deleted, leaving the messages themselves for the rest of the chat room
@@ -277,7 +298,9 @@ export async function deactivateTeamTopicSubscriptions(
 	teamId: string,
 	userIds: string[],
 ): Promise<void> {
-	// nothing to deactivate on a team with no topics or no members
+	// nothing to deactivate on a team with no topics or no members. a takeover can have taken a topic out of the team
+	// while this waited for its lock
+	await lockTeamTopics(transaction, teamId)
 	const teamTopicIds = (await loadTeamTopics(transaction, teamId)).map((topicRow) => topicRow.id)
 	if (teamTopicIds.length === 0 || userIds.length === 0) {
 		return

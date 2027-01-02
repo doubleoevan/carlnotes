@@ -1,22 +1,24 @@
-// a Topic's cost this month, the one read the Topic page, the feed, the activity page and the calendar share: each Scan
-// with the Podcast Episode and the film it led to, and an inspection Topic's Inspections that its owner pays for
+// a Topic's cost this month: its Scans with their Podcast Episodes and films, and Inspections that its owner paid for
 
 import { type AnyColumn, and, eq, gte, type SQL, sql } from "drizzle-orm"
 import { inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { scans } from "./schema/scans"
+import { topics } from "./schema/topics"
 
 /**
- * Returns what a Topic cost since a time, as one SQL expression on the Topic's id or its id column: its Scans started
- * since then with the Podcast Episodes and films they led to, and its Inspections started since then that the platform
- * did not sponsor.
+ * Returns what a Topic cost since a time, as one SQL expression on the Topic's id or its id column.
+ * It sums the Scans with their Podcast Episodes and films, and the Inspections that the Topic's owner paid for.
  */
 export function toTopicCostSince(topicId: string | AnyColumn, since: Date): SQL<string> {
+	// the Topic's owner, read from the Topic of each Inspection
+	const topicOwnerId = sql`(select ${topics.ownerId} from ${topics} where ${topics.id} = ${inspections.topicId})`
+
 	// the Scans, each with what it led to, and the Inspections
 	const scanCost = sql`(select coalesce(sum(${toScanCostWithPodcastEpisode()}), 0) from ${scans}
 		where ${and(eq(scans.topicId, topicId), gte(scans.startedAt, since))})`
 	const inspectionCost = sql`(select coalesce(sum(${inspections.cost}), 0) from ${inspections}
-		where ${and(eq(inspections.topicId, topicId), eq(inspections.isPlatformSponsored, false), gte(inspections.startedAt, since))})`
+		where ${and(eq(inspections.topicId, topicId), eq(inspections.billedUserId, topicOwnerId), eq(inspections.isPlatformSponsored, false), gte(inspections.startedAt, since))})`
 	return sql<string>`(${scanCost} + ${inspectionCost})`
 }
 

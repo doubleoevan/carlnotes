@@ -21,7 +21,7 @@ type RestartedInspection = {
 	readEstimateCents?: number | null
 	customerHoldCents?: number
 	inspectionId: string
-	ownerId: string
+	billedUserId: string
 	inspectionKind: InspectionKind
 	stage: InspectionStage
 	cost: string
@@ -29,12 +29,12 @@ type RestartedInspection = {
 
 /**
  * Starts a running Inspection's workflow again under its own id, so it resumes what its row, snapshot, and checkpoint
- * stored. Renew the existing read allowance even when the owner has crossed the soft Budget.
+ * stored. Renew the existing read allowance even if the billed user has crossed the soft Budget.
  * Keep the provider grant and the previously admitted spending limit. A confirmed failure releases the hold.
  */
 export async function restartInspection({
 	inspectionId,
-	ownerId,
+	billedUserId,
 	inspectionKind,
 	stage,
 	cost: recordedCostDollars,
@@ -52,10 +52,16 @@ export async function restartInspection({
 	// An own-key restart must still own the same grant and can reserve only media on the platform.
 	if (customerHoldCents) {
 		const providerGrant = await inspectionGrant(inspectionId)
-		if (!providerGrant || providerGrant.ownerId !== ownerId || providerGrant.monthlyLimitCents < customerHoldCents) {
+		// A missing, replaced or smaller grant can't pay for the rest of the Inspection.
+		if (
+			!providerGrant ||
+			providerGrant.ownerId !== billedUserId ||
+			providerGrant.monthlyLimitCents < customerHoldCents
+		) {
 			return "rejected"
 		}
 	}
+	// Count the cents that the rest of the Inspection needs beside the recorded spend.
 	const reservedCents = restartReservationCents(
 		{ inspectionKind, findingBudgetCents, readEstimateCents, stage, customerHoldCents },
 		spentCents,
@@ -63,7 +69,7 @@ export async function restartInspection({
 
 	// Renew only the funds required for the current stage.
 	if (RECORDING_STAGES.has(stage)) {
-		await renewInspectionRecordingReservation({ inspectionId, ownerId })
+		await renewInspectionRecordingReservation({ inspectionId, billedUserId })
 	} else if (
 		reservedCents <= spentCents ||
 		(await retryOperation({
@@ -71,7 +77,7 @@ export async function restartInspection({
 			operation: "hold",
 			run: () =>
 				reserveWholeUserSpend({
-					userId: ownerId,
+					userId: billedUserId,
 					kind: "inspection",
 					isSoftBudget: true,
 					reservationId,
@@ -96,7 +102,7 @@ export async function restartInspection({
 			scopedReads: findingBudgetCents != null || undefined,
 		})
 	} catch (error) {
-		return resolveInspectionRestart({ error, reservationId, ownerId, restartLimit })
+		return resolveInspectionRestart({ error, reservationId, billedUserId, restartLimit })
 	}
 	return "restarted"
 }
@@ -110,12 +116,12 @@ type InspectionRestartBudget = {
 async function resolveInspectionRestart({
 	error,
 	reservationId,
-	ownerId,
+	billedUserId,
 	restartLimit,
 }: {
 	error: unknown
 	reservationId: string
-	ownerId: string
+	billedUserId: string
 	restartLimit?: InspectionRestartBudget
 }): Promise<"restarted"> {
 	// A lost reply can hide an active workflow. An unreadable status also leaves the hold intact.
@@ -140,7 +146,7 @@ async function resolveInspectionRestart({
 		await retryOperation({
 			boundary: "reservation",
 			operation: "releaseUserSpendReservation",
-			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId }),
+			run: () => releaseUserSpendReservation({ userId: billedUserId, reservationId }),
 		})
 	}
 	throw error

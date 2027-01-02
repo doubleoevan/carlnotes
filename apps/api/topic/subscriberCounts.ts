@@ -1,6 +1,7 @@
 // the one place topics.subscriber_count is written
 
 import { type DbHandle, db } from "@carlnotes/db"
+import { lockTopics } from "@carlnotes/db/personalSourcesLocks"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { and, eq, inArray, sql } from "drizzle-orm"
 
@@ -33,7 +34,7 @@ export async function updateTopicSubscriberCounts(topicIds: string[], handle: Db
 	// lock the topic row before the recount. no key update leaves room for the foreign key share a concurrent
 	// subscription insert holds on the row, so two accepts of one Topic serialize here instead of deadlocking, and the
 	// recount's own statement takes its snapshot after every blocked write on this Topic has committed
-	await handle.select({ id: topics.id }).from(topics).where(selected).orderBy(topics.id).for("no key update")
+	await lockTopics(handle, topicIds)
 
 	// count the Topic's active non-owner subscriptions
 	const subscriberCount = sql<number>`(

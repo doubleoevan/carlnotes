@@ -79,7 +79,7 @@ export const users = pgTable(
 		index("users_username_normalized_trgm").using("gin", table.usernameNormalized.op("gin_trgm_ops")),
 		// the sweep counts the day's and the past hour's signups by when each account was created
 		index("users_created_idx").on(table.createdAt),
-		// the admin console's role picker pages the admins by id
+		// the admin console's user search pages the admins by id
 		index("users_admin_role_idx").on(table.id).where(sql`${table.role} = 'admin'`),
 	],
 )

@@ -3,7 +3,7 @@ import { db } from "./index"
 import { cacheJson } from "./redis"
 import { badgeVersions } from "./schema/notes"
 
-type BadgeKind = "noteBadges" | "topicInvites" | "openReports" | "chatMentions"
+type BadgeKind = "noteBadges" | "topicInvites" | "openReports" | "chatMentions" | "transferNotices"
 const BADGE_CACHE_TTL_MS = 5 * 60_000
 
 /** One indexed read selects the account and shared generations committed with the changes to its badges. */

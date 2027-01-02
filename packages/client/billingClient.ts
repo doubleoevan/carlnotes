@@ -1,13 +1,14 @@
 // the typed api client for the billing and admin routes
 import type { OwnerTopic } from "@carlnotes/contracts/activity"
-import type {
-	AdminConsoleResponse,
-	AdminInspectionContext,
-	AdminInspectionPage,
-	AdminInspectionWeekRow,
-	AdminRolePickerPage,
-	AdminTeamTopicsPage,
-	AdminTopicSubscriberPage,
+import {
+	type AdminConsoleResponse,
+	type AdminInspectionContext,
+	type AdminInspectionPage,
+	type AdminInspectionWeekRow,
+	type AdminTeamTopicsPage,
+	type AdminTopicSubscriberPage,
+	type UserSearchPage,
+	userSearchPage,
 } from "@carlnotes/contracts/admin"
 import type { MobilePlatform } from "@carlnotes/contracts/clientTelemetry"
 import {
@@ -141,28 +142,28 @@ export async function fetchAdminConsole(
 }
 
 /**
- * Loads a page of the admin role picker's admins or other users whose email or username contains the search, after the
- * cursor of the page before it.
+ * Loads a page of the users whose email or username contains an admin's search, after the cursor of the page before it.
+ * Without a role the page includes admins and all other users.
  */
-export async function fetchAdminRolePickerUsers({
+export async function fetchUserSearchPage({
 	role,
-	search,
+	searchText,
 	userPageCursor,
 	signal,
 }: {
-	role: "admin" | "user"
-	search?: string
+	role?: "admin" | "user"
+	searchText?: string
 	userPageCursor?: string
 	signal: AbortSignal
-}): Promise<AdminRolePickerPage> {
+}): Promise<UserSearchPage> {
 	const response = await apiClient().api.admin.console.accounts.$get(
-		{ query: { role, search: search || undefined, after: userPageCursor } },
+		{ query: { role, search: searchText || undefined, after: userPageCursor } },
 		{ init: { signal } },
 	)
 	if (!response.ok) {
 		throw new Error("Could not load users")
 	}
-	return response.json()
+	return readApiResponse(userSearchPage, response)
 }
 
 // change a user's role from the admin table. returns false if the api rejects the change

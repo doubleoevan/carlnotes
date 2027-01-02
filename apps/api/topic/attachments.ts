@@ -21,7 +21,7 @@ import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { addTopicAttachment } from "./attachmentWrites"
-import { loadOwnedTopic } from "./permissions"
+import { gatedTopicColumns, loadOwnedTopic } from "./permissions"
 
 /**
  * Delete an attachment row and best-effort delete its stored object, restricted to the topic owner.
@@ -59,11 +59,7 @@ async function updateTopicAttachmentContext(
 		.select({
 			id: attachments.id,
 			status: attachments.status,
-			// the topic fields the gate reads
-			topicId: topics.id,
-			ownerId: topics.ownerId,
-			visibility: topics.visibility,
-			teamId: topics.teamId,
+			topic: gatedTopicColumns,
 		})
 		.from(attachments)
 		.innerJoin(topics, eq(attachments.topicId, topics.id))
@@ -75,9 +71,7 @@ async function updateTopicAttachmentContext(
 	}
 
 	// check if this user can edit the attachment's topic
-	// biome-ignore format: one line keeps the shape under the comment-density hook's limit
-	const attachmentTopic = { id: attachment.topicId, ownerId: attachment.ownerId, visibility: attachment.visibility, teamId: attachment.teamId }
-	if (!(await isAllowed(userId, "topic:edit", attachmentTopic))) {
+	if (!(await isAllowed(userId, "topic:edit", attachment.topic))) {
 		return false
 	}
 

@@ -1,15 +1,17 @@
-// the update count: one number summing unread chat mentions, unseen Comment Mentions, note changes, topic invitations,
-// and an admin's open reports, the labels a screen reader hears, and the groups a tooltip or a long-press sheet lists
-// in that order
+// the update count, its labels for a screen reader, and the groups that a tooltip or a long-press sheet lists
+// it sums chat mentions, Comment Mentions, note changes, topic invitations, new Transfer Offers, and open reports
 
 import type { ChatMention } from "@carlnotes/contracts/chat"
 import { toChatMentionCount } from "@carlnotes/contracts/chat"
 import type { UnseenCommentMention } from "@carlnotes/contracts/commentMentions"
+import type { UnknownCase } from "@carlnotes/contracts/enums"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import { type NoteBadge, toNoteCount } from "@carlnotes/contracts/notes"
 import { toCountLabel, toCountNoun } from "@carlnotes/contracts/text"
+import type { TransferNotice, TransferOfferOutcome } from "@carlnotes/contracts/topicTransfers"
 import { toNoteChangeLabel } from "./noteBadges"
 import { CARL_NAME } from "./socialLabels"
+import { toInspectionKindNamesText } from "./topicTransfer"
 
 // how many lines a group lists before folding the rest into a count
 const LISTED_UPDATE_LINE_COUNT = 4
@@ -27,18 +29,21 @@ export type UpdateBadges = {
 	commentMentions?: UnseenCommentMention[]
 	noteBadges: NoteBadge[]
 	invites: TopicInviteBadge[]
+	// the Transfer Offers on Activity. the count includes only the new offers
+	transferNotices?: TransferNotice[]
 	openReportCount?: number
 }
 
 /**
- * Sums the chat mentions, the Comment Mentions, the note changes, the topic invitations, and the open reports into
- * the badge's one count.
+ * Returns the badge's count: the sum of the chat mentions, Comment Mentions, note changes, topic invitations, new
+ * Transfer Offers, and open reports.
  */
 export function toUpdateCount({
 	chatMentions,
 	commentMentions = [],
 	noteBadges,
 	invites,
+	transferNotices = [],
 	openReportCount = 0,
 }: UpdateBadges): number {
 	// combine mentions and unread notes
@@ -46,8 +51,9 @@ export function toUpdateCount({
 		toChatMentionCount(chatMentions) +
 		commentMentions.length +
 		toNoteCount(noteBadges) +
-		// include invitations and open reports
+		// include invitations, new Transfer Offers, and open reports
 		invites.length +
+		transferNotices.filter(({ isNew }) => isNew).length +
 		openReportCount
 	)
 }
@@ -90,16 +96,18 @@ export function toMenuTriggerLabel(menuLabel: string, updateBadges: UpdateBadges
 }
 
 /**
- * Lists the waiting groups under their own headings, chats, then Comment Mentions, then notes, then invitations, then
- * open reports, skipping an empty group. Open reports are a heading with no lines.
+ * Lists the waiting groups under their own headings: chats, Comment Mentions, notes, invitations, new Transfer Offers,
+ * and open reports. It skips an empty group, and open reports have no lines.
  */
 export function toUpdateSections({
 	chatMentions,
 	commentMentions = [],
 	noteBadges,
 	invites,
+	transferNotices = [],
 	openReportCount = 0,
 }: UpdateBadges): UpdateSection[] {
+	const newTransferNotices = transferNotices.filter(({ isNew }) => isNew)
 	const sections = [
 		chatMentions.length > 0 && {
 			heading: toChatLabel(chatMentions),
@@ -112,6 +120,10 @@ export function toUpdateSections({
 		},
 		noteBadges.length > 0 && { heading: toNoteLabel(toNoteCount(noteBadges)), lines: toNoteLines(noteBadges) },
 		invites.length > 0 && { heading: toTopicInviteLabel(invites.length), lines: toTopicInviteLines(invites) },
+		newTransferNotices.length > 0 && {
+			heading: toCountLabel(newTransferNotices.length, "inspection offer"),
+			lines: newTransferNotices.map(toTransferNoticeLine),
+		},
 		openReportCount > 0 && { heading: toCountLabel(openReportCount, "open report"), lines: [] },
 	]
 	return sections.filter((section) => section !== false)
@@ -143,6 +155,39 @@ export function toTopicInviteLines(topicInviteBadges: TopicInviteBadge[]): Updat
 			toLabelPart(topicInviteBadge.topicName),
 		]),
 	)
+}
+
+/**
+ * Returns the line of a Transfer Offer: who offers which Inspections, or how the user's own offer ended.
+ */
+export function toTransferNoticeLine({
+	offerToken,
+	otherPersonName,
+	repositoryName,
+	inspectionKinds,
+	offerOutcome,
+}: TransferNotice): UpdateLine {
+	const inspectionKindNamesText = toInspectionKindNamesText(
+		inspectionKinds.map((inspectionKind) => ({ inspectionKind })),
+	)
+	const inspectionNoun = inspectionKinds.length === 1 ? "inspection" : "inspections"
+	return toUpdateLine(offerToken, [
+		toLabelPart(otherPersonName),
+		toTextPart(
+			` ${TRANSFER_NOTICE_VERBS[offerOutcome ?? "open"]} the ${inspectionKindNamesText} ${inspectionNoun} of `,
+		),
+		repositoryName ? toLabelPart(repositoryName) : toTextPart("a private repository"),
+	])
+}
+
+// what the other person did with the offer, by its outcome. open means that the offer has no outcome yet
+const TRANSFER_NOTICE_VERBS: Record<TransferOfferOutcome | UnknownCase | "open", string> = {
+	open: "offers you",
+	accepted: "took over",
+	declined: "turned down",
+	expired: "didn't answer your offer of",
+	withdrawn: "withdrew",
+	unknown: "answered your offer of",
 }
 
 // the Comment Mention lines: who mentioned the user, on which page, and the Comment's first line

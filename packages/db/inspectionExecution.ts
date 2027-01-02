@@ -1,21 +1,10 @@
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
-import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import {
-	type ExecutionEvidence,
-	evaluationVersion,
-	type InspectionProviderPause,
-	inspectionOpusVersion,
-	isCustomerInspectionModelAllowed,
-	type ProviderCredential,
-	supportsInspectionExecution,
-	toDefaultInspectionModel,
-} from "@carlnotes/contracts/inspectionProviders"
-import { providerContext } from "@carlnotes/server/inspectionInventory"
+import { type InspectionProviderPause, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, eq, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
-import { billingSubscriptions } from "./schema/billing"
+import { type CustomerInspectionGrant, customerInspectionGrant, loadInspectionPayer } from "./inspectionBillingPin"
 import { inspectionChatAttempts } from "./schema/inspectionChat"
 import {
 	inspectionModelCalls as calls,
@@ -24,159 +13,7 @@ import {
 	inspectionRepositories,
 	inspectionSteps,
 	inspections,
-	inspectionExecutionModels as models,
 } from "./schema/inspections"
-
-// the grant a customer-paid inspection runs on, with the owner's credential at its version
-type CustomerGrant = {
-	ownerId: string
-	version: number
-	credential: ProviderCredential
-	// the granted model, its efforts and rates, and the monthly limit
-	modelId: string
-	efforts: ExecutionEvidence["efforts"]
-	rates: InspectionModelAttempt["rates"]
-	monthlyLimitCents: number
-	requiresOpus55?: boolean
-}
-
-export async function loadInspectionPayer(ownerId: string, handle: DbHandle = db): Promise<"customer" | "platform"> {
-	const [subscription] = await handle
-		.select({ inspectionPayer: billingSubscriptions.inspectionPayer })
-		.from(billingSubscriptions)
-		.where(eq(billingSubscriptions.userId, ownerId))
-	return subscription?.inspectionPayer ?? "platform"
-}
-
-// Discovery, evaluation and the owner's selection must all agree on the same deployment.
-export async function customerInspectionGrant(
-	ownerId: string,
-	handle: DbHandle = db,
-	inspectionKind: InspectionKind = "performance",
-	excludedAiModelId?: string,
-	requiresOpus55 = false,
-): Promise<CustomerGrant | null> {
-	// the owner's connection, which needs a credential and a selected model
-	const [connection] = await handle.select().from(connections).where(eq(connections.ownerId, ownerId))
-	if (
-		!connection?.credential ||
-		!connection.selectedModel ||
-		// a stale connection, or one checked more than a day ago
-		connection.stale ||
-		!connection.checkedAt ||
-		Date.now() - connection.checkedAt.getTime() >= 86400000
-	) {
-		return null
-	}
-
-	// the credential's provider must match the connection's
-	const { credential: inspectionCredential, selectedModel, monthlyLimitCents, credentialVersion } = connection
-	if (inspectionCredential.provider !== connection.provider) {
-		return null
-	}
-
-	// this kind's evidence for every model the account's provider and context reach
-	const context = providerContext(inspectionCredential)
-	const evidenceRows = await handle
-		.select()
-		.from(models)
-		.where(
-			and(
-				eq(models.inspectionKind, inspectionKind),
-				eq(models.version, evaluationVersion),
-				eq(models.provider, inspectionCredential.provider),
-				eq(models.context, context),
-			),
-		)
-
-	// the selected model, or for Security without a selected Opus model, the account's recommended Opus models in id
-	// order, so every read picks the same one
-	const isSelectedModelAllowed = isCustomerInspectionModelAllowed(
-		inspectionKind,
-		inspectionCredential.provider,
-		selectedModel,
-	)
-	const modelIds =
-		isSelectedModelAllowed && !excludedAiModelId && !requiresOpus55
-			? [selectedModel]
-			: evidenceRows
-					// Restrict alternates to recommended deployments on the pinned account.
-					.filter(
-						(evidenceRow) =>
-							evidenceRow.modelId !== excludedAiModelId &&
-							(!requiresOpus55 || inspectionOpusVersion(evidenceRow.modelId) === "5-5") &&
-							evidenceRow.recommended &&
-							isCustomerInspectionModelAllowed(inspectionKind, inspectionCredential.provider, evidenceRow.modelId),
-					)
-					.map((evidenceRow) => evidenceRow.modelId)
-					.sort()
-
-	// the first model the inventory lists with passing evidence and chargeable rates
-	for (const modelId of modelIds) {
-		const aiModel = connection.inventory?.find((inventoryModel) => inventoryModel.id === modelId)
-		const modelEvidence = evidenceRows.find((evidenceRow) => evidenceRow.modelId === modelId)
-
-		// the grant for a listed model with verified evidence, chargeable rates, and execution support
-		if (
-			aiModel &&
-			modelEvidence?.verifiedAt &&
-			modelEvidence.rates &&
-			isChargeable(modelEvidence.rates) &&
-			supportsInspectionExecution(aiModel, modelEvidence, inspectionCredential.provider, context)
-		) {
-			return {
-				ownerId,
-				version: credentialVersion,
-				credential: inspectionCredential,
-				modelId,
-				efforts: modelEvidence.efforts,
-				rates: modelEvidence.rates,
-				monthlyLimitCents,
-			}
-		}
-	}
-	return null
-}
-
-// whether every rate is a finite non-negative number, with input and output priced
-function isChargeable(modelRates: InspectionModelAttempt["rates"]): boolean {
-	return (
-		[
-			modelRates.inputCostPerToken,
-			modelRates.outputCostPerToken,
-			modelRates.cacheReadInputTokenCost,
-			modelRates.cacheCreationInputTokenCost,
-		].every((tokenRate) => Number.isFinite(tokenRate) && tokenRate >= 0) &&
-		modelRates.inputCostPerToken > 0 &&
-		modelRates.outputCostPerToken > 0
-	)
-}
-
-export async function loadInspectionBillingPin(
-	ownerId: string,
-	handle: DbHandle,
-	inspectionKind: InspectionKind = "performance",
-): Promise<
-	Pick<typeof inspections.$inferInsert, "inspectionPayer" | "provider" | "providerModelId" | "credentialVersion">
-> {
-	// a platform payer pins nothing else
-	const inspectionPayer = await loadInspectionPayer(ownerId, handle)
-	if (inspectionPayer === "platform") {
-		return { inspectionPayer }
-	}
-
-	// a customer payer pins the grant's provider, model, and credential version
-	const grant = await customerInspectionGrant(ownerId, handle, inspectionKind)
-	if (!grant) {
-		throw new Error("Inspection provider unavailable")
-	}
-	return {
-		inspectionPayer,
-		provider: grant.credential.provider,
-		providerModelId: grant.modelId,
-		credentialVersion: grant.version,
-	}
-}
 
 // Identify durable recording requests independently of the encrypted payload.
 export const PENDING_INSPECTION_SCRIPT_STEP_KEY = "report-script-pending"
@@ -214,7 +51,7 @@ export function withInspectionReservation<T>(
 export async function inspectionGrant(
 	inspectionId: string,
 	transaction?: DbTransaction,
-): Promise<CustomerGrant | null> {
+): Promise<CustomerInspectionGrant | null> {
 	const execution = transaction
 		? await readInspectionExecution(inspectionId, transaction)
 		: await loadInspectionExecution(inspectionId)
@@ -233,7 +70,7 @@ async function readInspectionExecution(
 	inspectionId: string,
 	handle: DbHandle,
 ): Promise<{
-	grant: CustomerGrant | null
+	grant: CustomerInspectionGrant | null
 	inspectionModel: InspectionModel
 	inspectionKind: InspectionKind
 	scriptReservationOwnerId?: string
@@ -241,7 +78,7 @@ async function readInspectionExecution(
 	// the Inspection's pinned payer, provider, model, and credential version, with its original platform model
 	const [inspectionRow] = await handle
 		.select({
-			ownerId: inspections.ownerId,
+			billedUserId: inspections.billedUserId,
 			inspectionPayer: inspections.inspectionPayer,
 			inspectionKind: inspections.inspectionKind,
 			provider: inspections.provider,
@@ -269,10 +106,10 @@ async function readInspectionExecution(
 
 	// require the same payer for active work and pending script retries
 	if (
-		!inspectionRow?.ownerId ||
+		!inspectionRow?.billedUserId ||
 		inspectionRow.paused ||
 		(inspectionRow.status !== "running" && !inspectionRow.isScriptPending && !isFinishingRecording) ||
-		(await loadInspectionPayer(inspectionRow.ownerId, handle)) !== inspectionRow.inspectionPayer
+		(await loadInspectionPayer(inspectionRow.billedUserId, handle)) !== inspectionRow.inspectionPayer
 	) {
 		throw new Error("Inspection payer unavailable")
 	}
@@ -287,7 +124,7 @@ async function readInspectionExecution(
 		return {
 			grant: null,
 			...(inspectionRow.isScriptPending &&
-				!inspectionRow.isPlatformSponsored && { scriptReservationOwnerId: inspectionRow.ownerId }),
+				!inspectionRow.isPlatformSponsored && { scriptReservationOwnerId: inspectionRow.billedUserId }),
 			inspectionModel:
 				inspectionRow.pinnedInspectionModel ??
 				inspectionRow.topicInspectionModel ??
@@ -296,26 +133,28 @@ async function readInspectionExecution(
 		}
 	}
 
-	// the owner's current grant
-	const ownerInspectionGrant = await customerInspectionGrant(inspectionRow.ownerId, handle, inspectionKind)
+	// load the grant of the model that the Inspection started with, whatever model is selected now
+	const billedUserGrant = await customerInspectionGrant(inspectionRow.billedUserId, handle, inspectionKind, {
+		pinnedModelId: inspectionRow.modelId,
+	})
 
 	// pause a Security Inspection whose account no longer reaches its pinned model, which leaves the credentials valid
 	const isPinnedModelLost =
-		!ownerInspectionGrant ||
-		ownerInspectionGrant.credential.provider !== inspectionRow.provider ||
-		ownerInspectionGrant.modelId !== inspectionRow.modelId
+		!billedUserGrant ||
+		billedUserGrant.credential.provider !== inspectionRow.provider ||
+		billedUserGrant.modelId !== inspectionRow.modelId
 	if (inspectionKind === "security" && isPinnedModelLost) {
 		throw new InspectionEntitlementLost()
 	}
 
 	// refuse a grant whose provider, credential version, or model differs from the pin
-	if (isPinnedModelLost || ownerInspectionGrant.version !== inspectionRow.version) {
+	if (isPinnedModelLost || billedUserGrant.version !== inspectionRow.version) {
 		throw new Error("Inspection provider unavailable")
 	}
 
 	// Security runs Claude Opus, and every other kind runs the default model
 	return {
-		grant: inspectionRow.requiresOpus55 ? { ...ownerInspectionGrant, requiresOpus55: true } : ownerInspectionGrant,
+		grant: inspectionRow.requiresOpus55 ? { ...billedUserGrant, requiresOpus55: true } : billedUserGrant,
 		inspectionModel: toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 		inspectionKind,
 	}
@@ -340,7 +179,7 @@ export async function pauseInspectionProvider(
 				),
 			)
 			.returning({
-				ownerId: inspections.ownerId,
+				billedUserId: inspections.billedUserId,
 				version: inspections.credentialVersion,
 				provider: inspections.provider,
 			})
@@ -348,7 +187,7 @@ export async function pauseInspectionProvider(
 		// invalid.
 		const isCredentialFailureUnproven =
 			isConnectionKept || inspectionProviderPause === "limit" || inspectionProviderPause === "unconfirmed"
-		if (isCredentialFailureUnproven || !run?.ownerId || !run.version || !run.provider) {
+		if (isCredentialFailureUnproven || !run?.billedUserId || !run.version || !run.provider) {
 			return
 		}
 
@@ -358,7 +197,7 @@ export async function pauseInspectionProvider(
 			.set({ stale: true, version: sql`${connections.version}+1`, checkedAt: new Date() })
 			.where(
 				and(
-					eq(connections.ownerId, run.ownerId),
+					eq(connections.ownerId, run.billedUserId),
 					eq(connections.credentialVersion, run.version),
 					eq(connections.provider, run.provider),
 				),
@@ -369,7 +208,7 @@ export async function pauseInspectionProvider(
 		if (changed) {
 			await tx
 				.insert(events)
-				.values({ ownerId: run.ownerId, provider: run.provider, version: changed.version, action: "failed" })
+				.values({ ownerId: run.billedUserId, provider: run.provider, version: changed.version, action: "failed" })
 		}
 	})
 }
@@ -384,24 +223,24 @@ export async function lockInspectionProvider(handle: DbHandle, ownerId: string):
 // Include unfinished work across month boundaries. Finished work retains only unresolved requests and billed usage.
 export async function reserveInspectionModels(
 	inspectionId: string,
-	ownerId: string,
+	billedUserId: string,
 	maxHoldCents: number,
 	minHoldCents: number,
 ): Promise<number | null> {
 	return withInspectionReservation(inspectionId, async (tx) => {
-		// take the owner's provider lock and load the grant, which must still belong to the owner
-		await lockInspectionProvider(tx, ownerId)
+		// take the billed user's provider lock and load the grant, which must still belong to the billed user
+		await lockInspectionProvider(tx, billedUserId)
 		const grant = await inspectionGrant(inspectionId, tx)
 		if (!grant) {
 			return null
 		}
-		if (grant.ownerId !== ownerId) {
-			throw new Error("Inspection owner changed")
+		if (grant.ownerId !== billedUserId) {
+			throw new Error("Inspection billed user changed")
 		}
 
 		// hold what is left of the monthly limit up to the maximum, or nothing below the minimum
-		const committed = await customerCommittedCents(tx, ownerId, inspectionId)
-		const cents = Math.min(maxHoldCents, grant.monthlyLimitCents - committed)
+		const committedCents = await customerCommittedCents(tx, billedUserId, inspectionId)
+		const cents = Math.min(maxHoldCents, grant.monthlyLimitCents - committedCents)
 		if (cents < minHoldCents) {
 			return 0
 		}
@@ -410,16 +249,22 @@ export async function reserveInspectionModels(
 		await tx
 			.update(inspections)
 			.set({ customerHoldCents: cents })
-			.where(and(eq(inspections.id, inspectionId), eq(inspections.ownerId, ownerId), eq(inspections.status, "running")))
+			.where(
+				and(
+					eq(inspections.id, inspectionId),
+					eq(inspections.billedUserId, billedUserId),
+					eq(inspections.status, "running"),
+				),
+			)
 		return cents
 	})
 }
 
-// Under the owner's provider lock, count settled calls in their own UTC month. Only outstanding obligations
+// Under the billed user's provider lock, count finished calls in their own UTC month. Only outstanding obligations
 // cross the month boundary. Keep the unused allowance until the last billable stage ends.
 export async function customerCommittedCents(
 	handle: DbHandle,
-	ownerId: string,
+	billedUserId: string,
 	inspectionIdForHoldReplacement?: string,
 ): Promise<number> {
 	// each Inspection's settled cost this month, its pending cents, and its unused hold
@@ -432,7 +277,7 @@ export async function customerCommittedCents(
 		and ${inspections.id} is distinct from ${inspectionIdForHoldReplacement ?? null}
 		then ${inspections.customerHoldCents}-${inspections.customerModelCents} else 0 end`
 
-	// the settled cost plus the larger of the pending cents and the unused hold, over the owner's customer-paid
+	// the settled cost plus the larger of the pending cents and the unused hold, over the billed user's customer-paid
 	// Inspections
 	const [inspectionCommitment] = await handle
 		.select({
@@ -442,7 +287,7 @@ export async function customerCommittedCents(
 				),
 		})
 		.from(inspections)
-		.where(and(eq(inspections.ownerId, ownerId), eq(inspections.inspectionPayer, "customer")))
+		.where(and(eq(inspections.billedUserId, billedUserId), eq(inspections.inspectionPayer, "customer")))
 	// chat holds are independent of the Inspection whose report a member reads
 	const [chatCommitment] = await handle
 		.select({
@@ -454,7 +299,7 @@ export async function customerCommittedCents(
 		.from(inspectionChatAttempts)
 		.where(
 			and(
-				eq(inspectionChatAttempts.ownerId, ownerId),
+				eq(inspectionChatAttempts.ownerId, billedUserId),
 				sql`(${inspectionChatAttempts.startedAt} >= ${monthStart} or ${inspectionChatAttempts.pendingCents} > 0)`,
 			),
 		)

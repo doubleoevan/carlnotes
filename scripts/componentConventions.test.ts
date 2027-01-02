@@ -76,9 +76,9 @@ const FAILING_COMPONENTS = [
 	},
 ]
 
-for (const { rule, text } of FAILING_COMPONENTS) {
-	test(`reports ${rule}: ${text.slice(0, 90)}`, () => {
-		const analysis = checkComponentConventions({ filePath: "FeatureCard.tsx", fileText: text })
+for (const { rule, text: fileText } of FAILING_COMPONENTS) {
+	test(`reports ${rule}: ${fileText.slice(0, 90)}`, () => {
+		const analysis = checkComponentConventions({ filePath: "FeatureCard.tsx", fileText })
 		const diagnostic = analysis.diagnostics.find((finding) => finding.rule === `component/${rule}`)
 		// identify the violation and its source location
 		expect(diagnostic).toBeDefined()

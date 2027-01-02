@@ -6,7 +6,7 @@
 import { z } from "zod"
 import { type InspectionModel, ratings } from "./enums"
 import { inspectionFindingTypes, inspectionSubjects } from "./inspectionKinds"
-import { inspectionPackageChange, packageChangeKinds } from "./inspectionPackageChanges"
+import { type InspectionPackageChange, inspectionPackageChange, packageChangeKinds } from "./inspectionPackageChanges"
 import { inspectionSubjectDisplay } from "./inspections"
 import { securityProofFields } from "./securityProof"
 import { displayEnum } from "./tolerantReads"
@@ -308,6 +308,48 @@ export const inspectionFindingsResponse = z.object({
 	canUpdateInspectionFindings: z.boolean().optional(),
 })
 export type InspectionFindingsResponse = z.infer<typeof inspectionFindingsResponse>
+
+// one row of an issue list: a finding, a finding with one of its package changes, or a package change without a finding
+export type InspectionIssue = { inspectionFinding?: InspectionFinding; packageChange?: InspectionPackageChange }
+
+/**
+ * Returns the issues of a page of findings.
+ * Each package change is one issue, and so is each finding without a package change.
+ */
+export function toInspectionIssues({
+	findings,
+	inspectionPackageChanges = [],
+}: Pick<InspectionFindingsResponse, "findings" | "inspectionPackageChanges">): InspectionIssue[] {
+	// turn each finding into its issues, one for each of its package changes
+	const inspectionFindingIssues = findings.flatMap((pageFinding): InspectionIssue[] => {
+		const linkedPackageChanges = inspectionPackageChanges.filter(
+			(packageChange) => packageChange.inspectionFindingId === pageFinding.id,
+		)
+		return linkedPackageChanges.length
+			? linkedPackageChanges.map((packageChange) => ({ inspectionFinding: pageFinding, packageChange }))
+			: [{ inspectionFinding: pageFinding }]
+	})
+
+	// add the package changes that no finding covers
+	const unlinkedPackageChangeIssues = inspectionPackageChanges
+		.filter((packageChange) => !packageChange.inspectionFindingId)
+		.map((packageChange) => ({ packageChange }))
+	return [...inspectionFindingIssues, ...unlinkedPackageChangeIssues]
+}
+
+/**
+ * Returns the title of an issue: the summary of its package change or the title of its finding.
+ * An issue whose finding has no title yet shows the finding's mechanism.
+ */
+export function toInspectionIssueTitle({
+	inspectionFinding: finding,
+	packageChange,
+}: {
+	inspectionFinding?: Pick<InspectionFinding, "title" | "mechanism">
+	packageChange?: Pick<InspectionPackageChange, "packageChangeSummary">
+}): string {
+	return packageChange?.packageChangeSummary ?? finding?.title ?? finding?.mechanism ?? ""
+}
 export type InspectionPackageChangePage = Pick<
 	InspectionFindingsResponse,
 	"inspectionPackageChanges" | "isPackageCoverageIncomplete" | "packageInspectionSnapshot"

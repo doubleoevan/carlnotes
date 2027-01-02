@@ -59,7 +59,7 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"changedBytes",
 		"selectionBytes",
 		"inspectableBytes",
-		"ownerId",
+		"billedUserId",
 		"startedByUserId",
 		"startedAt",
 		"findingsWrittenAt",

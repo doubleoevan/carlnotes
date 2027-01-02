@@ -35,7 +35,9 @@ a conservative cost estimate.
 
 `personalSourcesReceive.ts` accepts encrypted content, links, counters, and retry metadata in one transaction.
 `personalSourcesLocks.ts` locks the sender before the Topic when filing. Competing sends and access changes wait, while
-a Scan can reference both rows. `personalSourcesQuota.ts` reads the sum of accepted AI sends and email per UTC day
+a Scan can reference both rows. Its `lockTopicWithSameOwner` refuses a write if the Topic has another owner than the one
+that the caller checked, and `lockTopics` locks several Topics in one fixed order. `personalSourcesQuota.ts` reads the
+sum of accepted AI sends and email per UTC day
 against one shared 200-send ceiling, including existing origin rows. `personalSourcesLifecycle.ts` owns deletion,
 deadline filters, and context invalidation. `personalSourceEntries.ts` bounds sender-only pages by entry count and
 ciphertext size. Numbered five-item pages derive boundaries from confirmation IDs, dates, and byte sizes and decrypt
@@ -259,7 +261,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   recorded spend's kinds in cents. Owner-billed film rows in `spends` count as `podcastEpisodeDollars` by the UTC
   time incurred. The pre-release film cost, `topic_videos.cost - topic_videos.cost_in_spend_rows`, counts by film creation
   time. Other user-billed rows count as `otherDollars`. Rows with no user count as `platformDollars` in the all-user sum.
-- `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the Podcast Episode owner,
+- `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the Topic's owner, the podcast
   episode, kind, amount and date in the transaction that adds that amount to both film cost columns. The full
   `topic_videos.cost` serves display and the Reaper's zero-cost check.
 - `scheduledScanReads.ts` — the reads of a scan Topic's schedule that the scan sweep and the calendar share:
@@ -436,6 +438,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `toPendingTopicInviteFilter` (the topic invitations still waiting for an answer). Each takes one loaded user, or
   `JOINED_USER_INVITE_ADDRESS`, the joined `users` row's own columns, for a read of
   many users at once.
+- `topicTransfers.ts` — the filters of `topic_transfer_offers`, which has one row for each offered Topic:
+  `isOpenTransferOffer`, `toTransferNoticeFilter` (the offers on a person's Activity), and `toNewTransferNoticeFilter`
+  (the ones that count). A trigger renews the badge versions of both people with every write to the table.
 - `noteBadges.ts` — `loadNoteBadges`, the unread edit and comment counts on each note a user may see, `loadNoteCounts`,
   the same counts summed for many users in one grouped read, and `saveNoteRead`, the read time that clears them.
 - `unseenCommentMentions.ts` — the cached read of a user's unseen Comment Mentions: `toUnseenCommentMentionsKey`, its
@@ -443,8 +448,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   users that a Comment's thread, an author's Comments, a Topic's Comments, a Topic Post's Comments, or some Podcast
   Episodes' Comments mention, each for the write that clears them. The api and the pipeline's Podcast Episode removal
   both clear through it.
-- `updateCounts.ts` — `loadUpdateCounts`, the update count of each of many users in three grouped reads: their unseen
-  chat mentions, unread note edits and comments, and pending topic invitations, which each push sets as the app icon
+- `updateCounts.ts` — `loadUpdateCounts`, the update count of each of many users in four grouped reads: their unseen
+  chat mentions, unread note edits and comments, pending topic invitations, and news about offers of an Inspection,
+  which each push sets as the app icon
   badge, and `toUnseenChatMentionFilter`, which the api's chat mention reads share for one user.
 - `updateCounts.smoke.ts` (`bun run smoke:update-counts`) — seeds a member of two teams, a member who blocked an
   author, a person on no team, a person with an unverified address, and a waiting request to join, and proves that
@@ -507,7 +513,7 @@ subscription, and collection grant rules; the API keeps compatibility exports. `
 Finding rule to many Findings in the same few reads. `toPersonalSourcesTopicFilter` in `topicPermissions.ts` is the
 editable Topics less every inspection Topic, which every Personal sources read files into. `toOwnedDailyTopicFilter` in
 `dailyTopicLimits.ts` is the one count of a user's daily Topics for the gate and the sweep, and it leaves out every
-inspection Topic. `isOverRepositoryLimit` in `authorization.ts` counts the distinct repositories of a user's inspection
+inspection Topic. `isOverRepositoryLimit` in `inspectionPlan.ts` counts the distinct repositories of a user's inspection
 Topics. `personalSourcesAuthority.ts` adds the sender isolation within normal Topic edit authority and preserves cleanup
 after downgrade. `schema/personalSources.ts` stores encrypted Personal sources items, derived context and lasting
 activation, queue claims, retry identities, daily confirmation counters, API-key digests, encrypted private annotations
@@ -623,6 +629,7 @@ deployment on that connection. No account setting changes.
 Migration 0245 sets Claude Opus 5.6 as the default for new Topics and leaves saved choices and baselines intact.
 New Inspections keep their platform reader in
 `inspections.pinnedInspectionModel`. `inspectionExecution.ts` uses that pin before the Topic’s current choice.
+`inspectionBillingPin.ts` reads who pays for an Inspection and the grant that a customer's key gives.
 Customer grants retain their provider and credential pins.
 
 `schema/inspectionFileNotes.ts` defines the encrypted notes and their snapshot links.
@@ -631,6 +638,11 @@ hold the expiry of each authorizing snapshot. Keep owner and numeric repository 
 `releaseFileClaims` ends the claims on files that an Inspection has given up. A claim and a publication lock their rows
 in digest order, so two Inspections of one repository never block each other.
 Replay the shared Inspection reads migration only against an isolated database before release.
+`copyFileNotes.ts` copies the notes that a handed-over Inspection's baseline needs to its new owner, in batches outside
+the takeover's transaction, and `hasEveryNoteCopy` checks inside it that none is missing. A copy keeps its expiry, so a
+takeover never extends the 90 days. It has one link for each Topic, the one that ends last. In the day after an offer's
+end, the sweep's `deleteLeftoverNoteLinks` deletes the former owner's links and those of the copies for a takeover that
+never happened, 10,000 in each statement, and keeps those of an open offer.
 
 `schema/packageSkills.ts` keeps package assignments, immutable Skill entry revisions, extraction holds, coverage lines with separate disproved, refused and untestable outcomes and one scheduled publication per package. Use skillPackageKey for the name columns and keep the pair in JSON. Existing npm keys remain unchanged. The guarded release job calls `prepareSkillIndex.ts` before its transaction to build and verify the assignment index concurrently for existing installations. The assignment index on `skill_extractions` keeps each coverage read scoped to the package, Topic and generation. The newest outcome for a guide URL, version and change line replaces earlier attempts. A coverage line records the two repair attempts independently. Keep the verified public excerpt and mark incomplete calls separately. The guide job key includes the registry, package and writer revision. Removing a Topic detaches its receipts so reassignment preserves the budget and completed work. The Topic stores a read projection and version for optimistic edits. During a branch move the publication head records the old and proposed SHAs separated by a colon. After reconciliation it holds only the observed head.
 

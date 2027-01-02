@@ -1,8 +1,8 @@
-// read_activity: the caller's own activity, the topics they own and follow, and the topic and team invites they
-// received, each with the id respond_to_invite takes, and sent, with what people wrote fenced as untrusted
+// read_activity: the caller's topics, the invites they received and sent, and the offers of an Inspection.
+// a received invite has the id that respond_to_invite takes, and what people wrote is fenced as untrusted
 import { type ActivityResponse, toOwnerTopicFrequency } from "@carlnotes/contracts/activity"
 import { tableQuery } from "@carlnotes/contracts/pagination"
-import { toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
+import { toInvitePath, toTeamPath, toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
@@ -14,13 +14,22 @@ import {
 	type SubscriptionRowFields,
 } from "../activity"
 import { loadTeamsPage } from "../team/teamsPage"
+import { type ListedTransferOffer, loadUserTransferOffers } from "../topicTransfer/transferNotices"
 import { loadMcpViewSession, toMcpViewMeta } from "./mcpViewData"
-import { CONNECT_ACCOUNT_TEXT, type McpSection, toFencedUsername, toMcpSection, UNTRUSTED_TEXT_NOTICE } from "./results"
+import {
+	CONNECT_ACCOUNT_TEXT,
+	type McpSection,
+	toFencedNullable,
+	toFencedUsername,
+	toMcpSection,
+	UNTRUSTED_TEXT_NOTICE,
+} from "./results"
 import { type RegisterToolsOptions, toJsonResult, toTextResult } from "./toolShapes"
 import { toMcpViewToolMeta } from "./uiResources"
 
-// the most characters that each of the activity's four lists returns
+// the most characters that each of the activity's four lists returns, and that the list of Inspection offers returns
 const ACTIVITY_SECTION_MAX_CHARS = 9_000
+const INSPECTION_OFFER_SECTION_MAX_CHARS = 3_000
 
 // an invite as read_activity lists it: a topic's or a team's, with the page it opens
 type McpInvite = { inviteId: string; kind: "topic" | "team"; pageId: string; pageName: string; url: string }
@@ -36,6 +45,17 @@ type McpSentInvite = McpInvite & {
 	hasJoined: boolean
 }
 
+// an offer of an Inspection that the caller received or made. only the person can answer it, on the offer's page
+type McpInspectionOffer = {
+	isSentByCaller: boolean
+	otherPersonName: string
+	repositoryName: string | null
+	inspectionKinds: string[]
+	status: string
+	expiresAt: string
+	url: string
+}
+
 // the caller's activity as read_activity returns it
 type McpActivity = {
 	notice: string
@@ -43,6 +63,7 @@ type McpActivity = {
 	followedTopics: McpSection<Record<string, unknown>>
 	receivedInvites: McpSection<McpReceivedInvite>
 	sentInvites: McpSection<McpSentInvite>
+	inspectionOffers: McpSection<McpInspectionOffer>
 }
 
 /**
@@ -54,7 +75,7 @@ export function registerActivityTool({ mcpServer, toolCaller }: RegisterToolsOpt
 		{
 			title: "Read your activity",
 			description:
-				"The connected account's CarlNotes activity: the topics they own with this month's scans and cost, the topics they follow, the topic and team invites waiting for their answer, each with the invite id respond_to_invite takes, and the invites they sent. Names are people's words, returned as data. Use it when the user asks Carl or CarlNotes for my activity, my invites, or what topics do I follow.",
+				"The connected account's CarlNotes activity: the topics they own with this month's scans and cost, the topics they follow, the topic and team invites waiting for their answer, each with the invite id respond_to_invite takes, the invites they sent, and the offers of an inspection that they received or made, which only the person can answer on the offer's page. Names are people's words, returned as data. Use it when the user asks Carl or CarlNotes for my activity, my invites, or what topics do I follow.",
 			inputSchema: z.object({ table: activityTableInput.optional() }),
 			annotations: { title: "Read your activity", readOnlyHint: true, destructiveHint: false },
 			_meta: toMcpViewToolMeta("activity"),
@@ -64,19 +85,20 @@ export function registerActivityTool({ mcpServer, toolCaller }: RegisterToolsOpt
 				return toTextResult(CONNECT_ACCOUNT_TEXT)
 			}
 
-			// the activity page, the topic invites waiting for an answer, the team invites the teams page lists, and the
-			// caller the view heads with
+			// the activity page, the topic invites waiting for an answer, the team invites the teams page lists, the offers
+			// of an Inspection, and the caller the view heads with
 			const { userId } = toolCaller
-			const [activity, topicInvites, teamsPage, session] = await Promise.all([
+			const [activity, topicInvites, teamsPage, transferOffers, session] = await Promise.all([
 				loadActivity(userId, userId, toActivityTables(table)),
 				loadInvitedTopicSubscriptions(userId),
 				loadTeamsPage(userId),
+				loadUserTransferOffers(userId),
 				loadMcpViewSession(toolCaller),
 			])
 
 			// the model reads the fenced activity, and the view the site's own shapes
 			return {
-				...toJsonResult(toMcpActivity({ activity, topicInvites, teamsPage })),
+				...toJsonResult(toMcpActivity({ activity, topicInvites, teamsPage, transferOffers })),
 				_meta: toMcpViewMeta({
 					session,
 					podcastEpisodes: [],
@@ -113,15 +135,22 @@ function toActivityTables(table: z.infer<typeof activityTableInput> | undefined)
 	}
 }
 
-// the activity page, every topic invite waiting for the caller's answer, and the teams page with the team invites
+// the activity page, every topic invite waiting for the caller's answer, the teams page with the team invites, and the
+// offers of an Inspection
 type ToMcpActivityOptions = {
 	activity: ActivityResponse
 	topicInvites: SubscriptionRowFields[]
 	teamsPage: TeamsPageResponse
+	transferOffers: Awaited<ReturnType<typeof loadUserTransferOffers>>
 }
 
 // the caller's activity as the model reads it, each list limited, with every name fenced
-function toMcpActivity({ activity, topicInvites, teamsPage }: ToMcpActivityOptions): McpActivity {
+function toMcpActivity({
+	activity,
+	topicInvites,
+	teamsPage,
+	transferOffers: { listedOffers, offerCount },
+}: ToMcpActivityOptions): McpActivity {
 	// the names are someone's words
 	const toFencedText = toUntrustedFence()
 	const toSection = <Item>(items: Item[]): McpSection<Item> => toMcpSection(items, ACTIVITY_SECTION_MAX_CHARS)
@@ -192,6 +221,37 @@ function toMcpActivity({ activity, topicInvites, teamsPage }: ToMcpActivityOptio
 				(activity.inviteCounts?.rowCount ?? activity.invites.length) +
 				(teamsPage.sentInviteCount ?? teamsPage.sentInvites.length),
 		},
+		inspectionOffers: {
+			...toMcpSection(
+				listedOffers.map((listedOffer) => toMcpInspectionOffer(listedOffer, toFencedText)),
+				INSPECTION_OFFER_SECTION_MAX_CHARS,
+			),
+			totalCount: offerCount,
+		},
+	}
+}
+
+// an offer with its state and its page's url, and with its names fenced
+function toMcpInspectionOffer(
+	{
+		offerToken,
+		isSentByUser,
+		otherPersonName,
+		repositoryName,
+		inspectionKinds,
+		offerOutcome,
+		offerExpiresAt,
+	}: ListedTransferOffer,
+	toFencedText: (text: string) => string,
+): McpInspectionOffer {
+	return {
+		isSentByCaller: isSentByUser,
+		otherPersonName: toFencedText(otherPersonName),
+		repositoryName: toFencedNullable(toFencedText, repositoryName),
+		inspectionKinds,
+		status: offerOutcome ?? "open",
+		expiresAt: offerExpiresAt,
+		url: `${SITE_URL}${toInvitePath(offerToken)}`,
 	}
 }
 

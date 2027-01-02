@@ -3,8 +3,8 @@
 import { spyOn } from "bun:test"
 import type { ScheduledSlotChangeKind } from "@carlnotes/contracts/enums"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import * as authorization from "@carlnotes/db/authorization"
 import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
@@ -293,7 +293,7 @@ export function stubScheduledInspectionStage(): void {
 	sentQueries = stubConnectionPool(answerQuery)
 
 	// the plan, the admin's pause, and the start, each stubbed
-	spyOn(authorization, "hasInspectionPlan").mockImplementation(async (userId) => userId !== "off-plan")
+	spyOn(inspectionPlan, "hasInspectionPlan").mockImplementation(async (userId) => userId !== "off-plan")
 	spyOn(startInspectionModule, "startInspection").mockImplementation(async ({ topicId }) => {
 		startedTopicIds.push(topicId)
 		return startResult

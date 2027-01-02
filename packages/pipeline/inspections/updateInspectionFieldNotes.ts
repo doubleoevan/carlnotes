@@ -126,7 +126,7 @@ export async function updateInspectionFieldNotes({
 	})
 	await chargeInspection({
 		inspectionId,
-		ownerId: pinned.ownerId,
+		billedUserId: pinned.billedUserId,
 		reservedCents,
 		dollars: call.dollars,
 		...(pinned.progressRevision != null ? { stepKey: "fieldNotes" } : {}),

@@ -16,7 +16,7 @@ import { trackBackgroundWork } from "../backgroundWork"
 import { deleteChatRoomAttachmentRows } from "../chat/roomAttachments"
 import { clearOwnTopicUpdates } from "../news/topicUpdatesCaches"
 import { loadUsername } from "../usernames"
-import { deactivateTeamTopicSubscriptions, removeTeamMemberInTransaction, toTeamRole } from "./members"
+import { deactivateTeamTopicSubscriptions, lockTeam, removeTeamMemberInTransaction, toTeamRole } from "./members"
 
 // the result of deleting a team with one leader: gone, or surviving under whoever leads it now
 export type DeleteTeamResult =
@@ -35,8 +35,7 @@ export async function deleteTeam(userId: string, teamId: string): Promise<Delete
 	// the count and the delete share one transaction over the locked team row, since a team member joining
 	// concurrently would otherwise keep active subscriptions to topics that the team deletion gives back to their owner
 	const deletedTeamObjectKeys = await db.transaction(async (transaction) => {
-		const [teamRow] = await transaction.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId)).for("update")
-		if (!teamRow) {
+		if (!(await lockTeam(transaction, teamId))) {
 			return null
 		}
 

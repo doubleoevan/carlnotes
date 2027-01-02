@@ -16,7 +16,7 @@ const CHECKPOINT_OPTIONS = {
 	topicId: "topic-1",
 	commitSha: "abc123",
 	modulePaths: null,
-	charge: { inspectionId: "inspection-1", ownerId: "owner-1", reservedCents: 500 },
+	charge: { inspectionId: "inspection-1", billedUserId: "owner-1", reservedCents: 500 },
 }
 const CHECKPOINT: InspectionCheckpoint = {
 	pass: {

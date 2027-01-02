@@ -80,14 +80,15 @@ export function toTooltipLine(updateLine: UpdateLine): TooltipLine {
 }
 
 /**
- * Shows one badge summing chat mentions, note changes, topic invitations, and open reports, its tooltip listing each
- * group under its own heading, as a link if given an href and as nothing while none waits.
+ * Shows one badge that sums the given updates, with a tooltip heading for each kind of update. The badge is a link if
+ * an href is given, and nothing shows while no update waits.
  */
 export function UpdateCountBadge({
 	chatMentions = [],
 	commentMentions = [],
 	noteBadges = [],
 	invites = [],
+	transferNotices = [],
 	openReportCount = 0,
 	href,
 	onClick,
@@ -103,7 +104,7 @@ export function UpdateCountBadge({
 	className?: string
 	countBadgeClassName?: string
 }) {
-	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, openReportCount }
+	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, transferNotices, openReportCount }
 	const unreadCount = toUpdateCount(updateBadges)
 	if (unreadCount === 0) {
 		return null
@@ -137,7 +138,7 @@ export function UpdateCountBadge({
 					</span>
 				)}
 			</TooltipTrigger>
-			<TooltipContent className="grid gap-2">
+			<TooltipContent className="grid max-w-[min(28rem,calc(100vw-1rem))] gap-2">
 				{toUpdateSections(updateBadges).map((section) => (
 					<TooltipSection
 						key={section.heading}
@@ -152,8 +153,8 @@ export function UpdateCountBadge({
 }
 
 /**
- * Shows a menu trigger's one badge, summing every unread chat mention, note change, topic invitation, and open report,
- * with the trigger's accessible name: its own name, then each waiting group's label.
+ * Shows a menu trigger's one badge, which sums every update that waits for the user, with the trigger's accessible
+ * name: its own name, then each waiting group's label.
  */
 export function MenuTriggerUpdateCountBadge({
 	name,
@@ -166,7 +167,7 @@ export function MenuTriggerUpdateCountBadge({
 	className?: string
 	countBadgeClassName?: string
 }) {
-	// every unread chat mention, note change, topic invitation, and open report
+	// every update that waits for the user
 	const updateBadges = useAllUpdateBadges()
 	return (
 		<>

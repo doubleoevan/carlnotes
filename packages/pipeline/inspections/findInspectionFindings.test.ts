@@ -361,7 +361,7 @@ test("a checkpoint is read only by the Inspection that wrote it, and each row is
 
 	// the first Topic's checkpoint, written by another row with $40 spent
 	const toStore = (topicId: string, inspectionId: string): ReturnType<typeof createStoredCheckpointStore> => {
-		const charge = { inspectionId, ownerId: "owner-1", reservedCents: 53_000 }
+		const charge = { inspectionId, billedUserId: "owner-1", reservedCents: 53_000 }
 		return createStoredCheckpointStore({ topicId, commitSha: "abc1234", modulePaths: ["apps/api"], charge })
 	}
 	const storedPass = { ...toFreshInspectionFindingPass(300), step: 3, spentDollars: 40 }

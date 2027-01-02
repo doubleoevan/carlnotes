@@ -42,16 +42,57 @@ export function mayTakeFileClaim(writer: string, inspectionId: string, ended: bo
 
 type NoteRow = typeof notes.$inferSelect
 
-/** Reject a decrypted record moved to a different owner, repository, input or storage row. */
-function boundPayload(row: Pick<NoteRow, "id" | "inputDigest" | "payload">, owner: string, repository: number) {
-	const { payload, id, inputDigest } = row
+// the owner of the notes, and the repository that the notes describe
+type OwnedRepository = Pick<NoteRow, "ownerId" | "githubRepositoryId">
+
+/**
+ * Returns a note's payload if the payload names the note's own row, owner, repository and input.
+ */
+export function toVerifiedNotePayload(
+	noteRow: Pick<NoteRow, "id" | "ownerId" | "githubRepositoryId" | "inputDigest" | "payload">,
+): NoteRow["payload"] | undefined {
+	const { payload, id, ownerId, githubRepositoryId, inputDigest } = noteRow
 	// Validate the encrypted binding before exposing a note.
-	return payload?.owner === owner &&
-		payload.repository === repository &&
+	return payload?.owner === ownerId &&
+		payload.repository === githubRepositoryId &&
 		payload.digest === inputDigest &&
 		payload.id === id
 		? payload
 		: undefined
+}
+
+/**
+ * Locks the inserts of one owner's notes about one repository until the transaction ends.
+ */
+export async function lockFileNotes(
+	handle: DbTransaction,
+	{ ownerId, githubRepositoryId }: OwnedRepository,
+): Promise<void> {
+	const ownerRepositoryKey = JSON.stringify([ownerId, githubRepositoryId])
+	await handle.execute(sql`select pg_advisory_xact_lock(hashtextextended(${ownerRepositoryKey},0))`)
+}
+
+/**
+ * Locks one owner's notes about these inputs and returns them by digest.
+ * It locks the rows in the order of their digests, as a publication does, because another order can cause a deadlock.
+ */
+export async function lockNotesByDigest(
+	handle: DbTransaction,
+	{ ownerId, githubRepositoryId, inputDigests }: OwnedRepository & { inputDigests: string[] },
+): Promise<Map<string, NoteRow>> {
+	const noteRows = await handle
+		.select()
+		.from(notes)
+		.where(
+			and(
+				eq(notes.ownerId, ownerId),
+				eq(notes.githubRepositoryId, githubRepositoryId),
+				inArray(notes.inputDigest, inputDigests),
+			),
+		)
+		.orderBy(notes.inputDigest)
+		.for("update")
+	return new Map(noteRows.map((noteRow) => [noteRow.inputDigest, noteRow]))
 }
 
 // Lock the contributing links so a concurrent purge cannot turn an expired copy into a live hit.
@@ -87,26 +128,12 @@ export async function claimFileNotes(
 		await authorize(handle, scope)
 		const { ownerId, githubRepositoryId, inspectionId, topicId, snapshot, expiresAt } = scope
 		// Serialize simultaneous cold inserts for this numeric repository and owner.
-		const ownerKey = JSON.stringify([ownerId, githubRepositoryId])
-		await handle.execute(sql`select pg_advisory_xact_lock(hashtextextended(${ownerKey},0))`)
-		// Lock the rows in digest order, as a publication does. Another order lets the two block each other.
-		const rows = await handle
-			.select()
-			.from(notes)
-			.where(
-				and(
-					eq(notes.ownerId, ownerId),
-					eq(notes.githubRepositoryId, githubRepositoryId),
-					inArray(notes.inputDigest, digests),
-				),
-			)
-			.orderBy(notes.inputDigest)
-			.for("update")
-		const notesByDigest = new Map(rows.map((row) => [row.inputDigest, row]))
+		await lockFileNotes(handle, { ownerId, githubRepositoryId })
+		const notesByDigest = await lockNotesByDigest(handle, { ownerId, githubRepositoryId, inputDigests: digests })
 		const activeNoteIds = await authorizedNoteIds(
 			handle,
 			scope,
-			rows.map((row) => row.id),
+			[...notesByDigest.values()].map((noteRow) => noteRow.id),
 		)
 		// Stop at the first blocked key to keep all concurrent readers in digest order.
 		const results = new Map<string, ClaimResult>()
@@ -115,7 +142,7 @@ export async function claimFileNotes(
 		for (const digest of digests) {
 			const row = notesByDigest.get(digest)
 			const id = row?.id ?? crypto.randomUUID()
-			const payload = row && activeNoteIds.has(id) && boundPayload(row, ownerId, githubRepositoryId)
+			const payload = row && activeNoteIds.has(id) && toVerifiedNotePayload(row)
 			// Reuse only complete notes with matching ciphertext and a live source.
 			if (payload) {
 				results.set(digest, { status: "hit", note: payload.note })
@@ -265,7 +292,13 @@ export async function previewFileNotes(ownerId: string, githubRepositoryId: numb
 		const digestBatch = digests.slice(offset, offset + 1000)
 		// Load live sources in bounded slices.
 		const rows = await db
-			.select({ id: notes.id, inputDigest: notes.inputDigest, payload: notes.payload })
+			.select({
+				id: notes.id,
+				ownerId: notes.ownerId,
+				githubRepositoryId: notes.githubRepositoryId,
+				inputDigest: notes.inputDigest,
+				payload: notes.payload,
+			})
 			.from(notes)
 			.innerJoin(sources, eq(sources.noteId, notes.id))
 			.innerJoin(repositories, eq(sources.topicId, repositories.topicId))
@@ -282,7 +315,7 @@ export async function previewFileNotes(ownerId: string, githubRepositoryId: numb
 			)
 		// Reject a swapped ciphertext even inside the same owner's repository.
 		for (const row of rows) {
-			const payload = boundPayload(row, ownerId, githubRepositoryId)
+			const payload = toVerifiedNotePayload(row)
 			// Expose only an authorized input digest.
 			if (payload) {
 				notesByDigest.set(row.inputDigest, payload.note)

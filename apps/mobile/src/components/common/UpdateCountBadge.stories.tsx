@@ -1,5 +1,5 @@
-// the update count badge: one count summing chat mentions, note changes, and topic invitations, a long press listing
-// each group, and the page badge that reads the same counts from the chat room and note badge stores
+// the update count badge, whose one count sums chat mentions, note changes, topic invitations and inspection offers.
+// the page badge reads the same counts from the chat room and note badge stores
 import {
 	UPDATE_STORY_CHAT_MENTIONS,
 	UPDATE_STORY_MANY_CHAT_MENTIONS,
@@ -7,6 +7,7 @@ import {
 	UPDATE_STORY_TOPIC_CHAT_ROOM,
 	UPDATE_STORY_TOPIC_ID,
 	UPDATE_STORY_TOPIC_INVITES,
+	UPDATE_STORY_TRANSFER_NOTICES,
 } from "@carlnotes/core/lib/updateCountStoryFixtures"
 import { resetChatRooms, setChatRooms } from "@carlnotes/core/stores/chatRoomStore"
 import { resetNoteBadges, setNoteBadges } from "@carlnotes/core/stores/noteBadgeStore"
@@ -49,6 +50,11 @@ export const NoteChanges: Story = { args: { chatMentions: [], noteBadges: UPDATE
 // a topic invitation, at the count's own size as the Activity title shows it
 export const TopicInvites: Story = {
 	args: { chatMentions: [], invites: UPDATE_STORY_TOPIC_INVITES, countBadgeClassName: undefined },
+}
+
+// the new offers of an inspection. a long press lists each offer
+export const TransferOffers: Story = {
+	args: { chatMentions: [], transferNotices: UPDATE_STORY_TRANSFER_NOTICES },
 }
 
 // every group at once, as the menu button sums them. a long press lists each group under its heading

@@ -1,11 +1,8 @@
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
-import { hasInspectionPlan } from "@carlnotes/db/authorization"
-import {
-	customerInspectionGrant,
-	hasPendingInspectionScript,
-	loadInspectionPayer,
-} from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
+import { hasPendingInspectionScript } from "@carlnotes/db/inspectionExecution"
+import { hasInspectionPlan } from "@carlnotes/db/inspectionPlan"
 import {
 	inspectionModelCalls as calls,
 	inspectionConnections as connections,
@@ -28,7 +25,7 @@ import { restartInspection } from "./restartInspection"
 export async function preserveProviderCheckpoint(inspectionId: string, keepReservation = false): Promise<boolean> {
 	const [run] = await db
 		.select({
-			ownerId: inspections.ownerId,
+			billedUserId: inspections.billedUserId,
 			topicId: inspections.topicId,
 			reason: inspections.providerPause,
 			pausedAt: inspections.providerPausedAt,
@@ -54,7 +51,7 @@ export async function preserveProviderCheckpoint(inspectionId: string, keepReser
 			boundary: "reservation",
 			operation: "release",
 			run: () =>
-				releaseUserSpendReservation({ userId: run.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+				releaseUserSpendReservation({ userId: run.billedUserId, reservationId: toInspectionWorkflowId(inspectionId) }),
 		})
 	}
 	await sendInspectionRepositoryNotice({
@@ -113,7 +110,7 @@ export async function verifyPausedProvider(inspectionId: string): Promise<void> 
 		Date.now() - pausedInspection.checkedAt.getTime() >= 86400000
 	) {
 		const refreshed = await changeInspectionConnection(
-			pausedInspection.ownerId,
+			pausedInspection.billedUserId,
 			{ action: "refresh", version: pausedInspection.connectionVersion },
 			AbortSignal.timeout(30000),
 		).then(
@@ -150,7 +147,7 @@ const pauseFields = {
 	isConnectionStale: connections.stale,
 	connectionVersion: connections.version,
 	inspectionId: inspections.id,
-	ownerId: inspections.ownerId,
+	billedUserId: inspections.billedUserId,
 	stage: inspections.stage,
 	cost: inspections.cost,
 	customerHoldCents: inspections.customerHoldCents,
@@ -171,12 +168,12 @@ async function verifiedPauses(
 	return db
 		.select(pauseFields)
 		.from(inspections)
-		.innerJoin(connections, eq(connections.ownerId, inspections.ownerId))
+		.innerJoin(connections, eq(connections.ownerId, inspections.billedUserId))
 		.innerJoin(
 			inspectionRepositories,
 			and(
 				eq(inspectionRepositories.topicId, inspections.topicId),
-				eq(inspectionRepositories.ownerId, inspections.ownerId),
+				eq(inspectionRepositories.ownerId, inspections.billedUserId),
 			),
 		)
 		.leftJoin(
@@ -217,24 +214,24 @@ type PausedRun = Awaited<ReturnType<typeof verifiedPauses>>[number]
 async function verifiedProviderGrant(
 	pausedInspection: PausedRun,
 ): Promise<Awaited<ReturnType<typeof customerInspectionGrant>> | undefined> {
-	const { ownerId, repositoryId, pausedAt, reason } = pausedInspection
+	const { billedUserId, repositoryId, pausedAt, reason, inspectionKind, modelId: pinnedModelId } = pausedInspection
 	// Charge a pending script against the current grant after the read releases its hold.
 	const isScriptPending = pausedInspection.status === "succeeded" && pausedInspection.stage === "done"
 	if (
 		!pausedAt ||
 		!reason ||
 		(!isScriptPending && !pausedInspection.customerHoldCents) ||
-		(await loadInspectionPayer(ownerId)) !== "customer" ||
-		!(await hasInspectionPlan(ownerId, "execution", repositoryId, pausedInspection.inspectionKind))
+		(await loadInspectionPayer(billedUserId)) !== "customer" ||
+		!(await hasInspectionPlan(billedUserId, "execution", repositoryId, { inspectionKind, pinnedModelId }))
 	) {
 		// leave ineligible runs paused
 		return
 	}
-	// verify the current grant against the paused run
-	const grant = await customerInspectionGrant(ownerId, db, pausedInspection.inspectionKind)
+	// verify the current grant of the model that the paused Inspection started with
+	const grant = await customerInspectionGrant(billedUserId, db, inspectionKind, { pinnedModelId })
 	if (
 		!grant ||
-		grant.modelId !== pausedInspection.modelId ||
+		grant.modelId !== pinnedModelId ||
 		grant.credential.provider !== pausedInspection.provider ||
 		(!isScriptPending && grant.monthlyLimitCents < pausedInspection.customerHoldCents)
 	) {

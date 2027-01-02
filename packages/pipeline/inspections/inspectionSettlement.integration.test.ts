@@ -243,7 +243,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a published Inspection retains its customer allowance until recording ends",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId } }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId } }) => {
 			// reserve the last five dollars of the customer allowance before publishing
 			const inspectionFilter = eq(inspections.id, inspectionId)
 			await db.update(inspections).set({ inspectionPayer: "customer", customerHoldCents: 500 }).where(inspectionFilter)

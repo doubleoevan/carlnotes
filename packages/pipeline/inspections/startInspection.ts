@@ -7,16 +7,17 @@ import {
 } from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
-import { hasInspectionPlan } from "@carlnotes/db/authorization"
+import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
-import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import {
 	authorizedRepositoryColumns,
 	isInspectionBlocked,
 	pinnedModulePaths,
 	protectedModules,
 } from "@carlnotes/db/inspectionMetadata"
+import { hasInspectionPlan } from "@carlnotes/db/inspectionPlan"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
 import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
@@ -48,13 +49,13 @@ export type InspectionStartResult =
 	| { status: "unavailable" }
 	| InspectionStartRefused
 
-// what the refusals read of a start: the billed owner, the trigger, the kind and its estimate, the Inspection Repository's
-// pause, and, for a manual start, whether the default branch and the module paths are the last succeeded Inspection's
+// what the refusals read of a start: the billed user, the trigger, the kind, the estimate and the repository's pause. a
+// manual start also compares the commit and the module paths with the last succeeded Inspection
 export type InspectionStartCheck = {
 	isPreview?: boolean
 	inspectionPayer?: InspectionPayer
 	repositoryId?: number
-	ownerId: string
+	billedUserId: string
 	// check the trigger, estimate and pause state
 	trigger: InspectionTrigger
 	inspectionKind: InspectionKind
@@ -76,9 +77,9 @@ export type RunningInspectionRow = {
 	changedBytes?: number
 	selectionBytes?: number
 	readAlias?: string
-	// identify the topic, owner and trigger
+	// identify the Topic, the billed user and the trigger
 	topicId: string
-	ownerId: string
+	billedUserId: string
 	inspectionKind: InspectionKind
 	trigger: InspectionTrigger
 	startedByUserId: string | null
@@ -133,14 +134,13 @@ export async function startInspection({
 	// the refusals, each with no row and no charge
 	const refused = await checkInspectionStart({
 		repositoryId: inspectionRepository.githubRepositoryId,
-		ownerId: inspectionRepository.ownerId,
+		billedUserId: inspectionRepository.ownerId,
 		trigger,
 		inspectionKind: inspectionRepository.inspectionKind,
 		estimateCents,
 		isRepositoryPaused: isInspectionBlocked(inspectionRepository),
 		loadIsUnchanged: async () =>
 			!quote?.ownerFull &&
-			!quote?.reasons?.includes("model") &&
 			isUnchangedCommit({ inspectionRepository, reader: reader ?? (await inspectionRepositoryReader(topicId)) }),
 	})
 	if (refused) {
@@ -167,7 +167,9 @@ export async function startInspection({
 		if (
 			!lockedRepository ||
 			isInspectionBlocked(lockedRepository) ||
-			(trigger === "scheduled" && lockedRepository.scheduleResumedAt?.getTime() !== scheduleResumedAt?.getTime()) ||
+			(trigger === "scheduled" &&
+				(lockedRepository.scheduleResumedAt?.getTime() !== scheduleResumedAt?.getTime() ||
+					(await isSchedulePaused(topicId, transaction)))) ||
 			lockedRepository.ownerId !== inspectionRepository.ownerId ||
 			lockedRepository.inspectionModel !== inspectionRepository.inspectionModel ||
 			// validate the quote and current inspection settings
@@ -181,7 +183,7 @@ export async function startInspection({
 		return insertRunningInspection(
 			{
 				topicId,
-				ownerId: inspectionRepository.ownerId,
+				billedUserId: inspectionRepository.ownerId,
 				inspectionKind: inspectionRepository.inspectionKind,
 				trigger,
 				startedByUserId,
@@ -213,7 +215,7 @@ export async function startInspection({
 		inspectionId: insertedInspection.inspectionId,
 		readMode: quote?.mode,
 		topicId,
-		ownerId: inspectionRepository.ownerId,
+		billedUserId: inspectionRepository.ownerId,
 		inspectionKind: inspectionRepository.inspectionKind,
 		estimateCents,
 	})
@@ -224,7 +226,7 @@ export async function checkInspectionStart({
 	estimateCents,
 	inspectionPayer,
 	repositoryId,
-	ownerId,
+	billedUserId,
 	trigger,
 	inspectionKind,
 	isRepositoryPaused,
@@ -234,7 +236,7 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "switchedOff" }
 	}
 	// an owner whose plan inspects no repository, and a paused Inspection Repository
-	if (!(await hasInspectionPlan(ownerId, "execution", repositoryId, inspectionKind))) {
+	if (!(await hasInspectionPlan(billedUserId, "execution", repositoryId, { inspectionKind }))) {
 		return {
 			status: "refused",
 			refusal: "planWithoutInspections",
@@ -255,11 +257,11 @@ export async function checkInspectionStart({
 	}
 
 	// Reject a short Budget before inserting a run. A connected model needs only the platform recording hold.
-	const availableCents = await loadUnreservedBudgetCents(ownerId)
+	const availableCents = await loadUnreservedBudgetCents(billedUserId)
 	const requiredCents = toInspectionStartCents(inspectionKind, estimateCents)
 	// Check the customer’s platform share separately from the provider grant.
 	if (availableCents < requiredCents) {
-		const payer = inspectionPayer ?? (await loadInspectionPayer(ownerId))
+		const payer = inspectionPayer ?? (await loadInspectionPayer(billedUserId))
 		if (payer === "platform" || availableCents < INSPECTION_RECORDING_RESERVATION_CENTS) {
 			return { status: "refused", refusal: "short" }
 		}
@@ -283,7 +285,11 @@ export async function insertRunningInspection(
 			// Keep an interrupted new admission distinct from a legacy workflow without a quote.
 			findingBudgetCents: UNADMITTED_FINDING_BUDGET_CENTS,
 			...(inspectionBillingPin ??
-				(await loadInspectionBillingPin(runningInspectionRow.ownerId, handle, runningInspectionRow.inspectionKind))),
+				(await loadInspectionBillingPin(
+					runningInspectionRow.billedUserId,
+					handle,
+					runningInspectionRow.inspectionKind,
+				))),
 			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
 			githubOwner:
 				runningInspectionRow.repositoryVisibility === "public" ? runningInspectionRow.githubOwner : "selected",
@@ -312,6 +318,15 @@ async function loadUnderWayInspectionId(topicId: string, handle: DbHandle = db):
 	return underWayRow?.inspectionId ?? null
 }
 
+// checks whether the Topic's schedule is paused now. a takeover or the owner can pause it after the sweep's read
+async function isSchedulePaused(topicId: string, handle: DbHandle): Promise<boolean> {
+	const [topicRow] = await handle
+		.select({ schedulePausedAt: topics.schedulePausedAt })
+		.from(topics)
+		.where(eq(topics.id, topicId))
+	return Boolean(topicRow?.schedulePausedAt)
+}
+
 // Only a complete read blocks another manual inspection of the same commit and module paths.
 async function isUnchangedCommit({
 	inspectionRepository,
@@ -324,7 +339,6 @@ async function isUnchangedCommit({
 	const [lastSucceeded] = await db
 		.select({
 			commitSha: inspections.commitSha,
-			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			modulePaths: pinnedModulePaths,
 			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
 			readReasons: inspections.readReasons,
@@ -341,8 +355,6 @@ async function isUnchangedCommit({
 	// allow another read of the same commit after incomplete checks
 	if (
 		!lastSucceeded?.commitSha ||
-		(lastSucceeded.pinnedInspectionModel &&
-			lastSucceeded.pinnedInspectionModel !== inspectionRepository.inspectionModel) ||
 		lastSucceeded.isPassStoppedAtBudget ||
 		lastSucceeded.readReasons?.includes("incomplete") ||
 		lastSucceeded.inspectionPackageChanges?.incomplete ||

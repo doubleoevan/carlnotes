@@ -82,37 +82,40 @@ for (const stage of ["done", "recording"] as const) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
 		`unreachable email recipients cannot starve the next batch of published reports during ${stage}`,
 		async () => {
-			await withInspectionFixture("performance", async ({ charge: { ownerId, inspectionId }, topicId }) => {
-				// Queue more deliveries than one page can hold.
-				const deliveryIds = Array.from({ length: 101 }, () => crypto.randomUUID())
-				await db.insert(inspections).values(
-					deliveryIds.map((id, index) => ({
-						id,
-						topicId,
-						ownerId,
-						inspectionKind: "performance" as const,
-						githubOwner: "sample",
-						repositoryVisibility: "public" as const,
-						commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
-						trigger: "manual" as const,
-						status: "succeeded" as const,
-						stage,
-						emailState: "report" as const,
-						updatedAt: new Date(Date.now() - 1000 + index),
-					})),
-				)
-				const attempted = new Set<string>()
-				spyOn(mail, "sendInspectionEmail").mockImplementation(async (id) => {
-					attempted.add(id)
-					throw new Error("provider unavailable")
-				})
-				// Verify that failed deliveries cannot starve later reports.
-				spyOn(monitoring, "reportError").mockImplementation(() => {})
-				await maintainInspectionReports(new AbortController().signal)
-				await maintainInspectionReports(new AbortController().signal)
-				expect(attempted.size).toBe(101)
-				expect(attempted.has(inspectionId)).toBe(false)
-			})
+			await withInspectionFixture(
+				"performance",
+				async ({ charge: { billedUserId: ownerId, inspectionId }, topicId }) => {
+					// Queue more deliveries than one page can hold.
+					const deliveryIds = Array.from({ length: 101 }, () => crypto.randomUUID())
+					await db.insert(inspections).values(
+						deliveryIds.map((id, index) => ({
+							id,
+							topicId,
+							billedUserId: ownerId,
+							inspectionKind: "performance" as const,
+							githubOwner: "sample",
+							repositoryVisibility: "public" as const,
+							commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
+							trigger: "manual" as const,
+							status: "succeeded" as const,
+							stage,
+							emailState: "report" as const,
+							updatedAt: new Date(Date.now() - 1000 + index),
+						})),
+					)
+					const attempted = new Set<string>()
+					spyOn(mail, "sendInspectionEmail").mockImplementation(async (id) => {
+						attempted.add(id)
+						throw new Error("provider unavailable")
+					})
+					// Verify that failed deliveries cannot starve later reports.
+					spyOn(monitoring, "reportError").mockImplementation(() => {})
+					await maintainInspectionReports(new AbortController().signal)
+					await maintainInspectionReports(new AbortController().signal)
+					expect(attempted.size).toBe(101)
+					expect(attempted.has(inspectionId)).toBe(false)
+				},
+			)
 		},
 		30000,
 	)
@@ -123,7 +126,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 	async () => {
 		await withInspectionFixture("quality", async ({ charge }) => {
 			// Simulate a crash after the terminal write.
-			const { inspectionId, reservedCents, ownerId } = charge
+			const { inspectionId, reservedCents, billedUserId: ownerId } = charge
 			const release = spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
 			await db
 				.update(inspections)
@@ -161,7 +164,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a stale media close resumes after the reservation release fails",
 	async () => {
-		await withInspectionFixture("quality", async ({ topicId, charge: { inspectionId, ownerId } }) => {
+		await withInspectionFixture("quality", async ({ topicId, charge: { inspectionId, billedUserId: ownerId } }) => {
 			// Start from a published report whose media deadline passed after email delivery.
 			const podcastEpisodeId = crypto.randomUUID()
 			await db
@@ -170,7 +173,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.where(eq(inspections.id, inspectionId))
 			await db
 				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				.values({ id: podcastEpisodeId, inspectionId, billedUserId: ownerId, topicId, kind: "inspection" })
 			// Fail the external release after the state transition.
 			const release = spyOn(reservations, "releaseUserSpendReservation")
 				.mockRejectedValueOnce(new Error("invalid reservation"))

@@ -24,7 +24,7 @@ const INSPECTION_CHECKPOINT = {
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"the field notes prompt shows the day that each finding was last dismissed",
 	async () => {
-		await withInspectionFixture("performance", async ({ topicId, charge: { inspectionId, ownerId } }) => {
+		await withInspectionFixture("performance", async ({ topicId, charge: { inspectionId, billedUserId: ownerId } }) => {
 			// save one finding dismissed twice, one dismissed once, and one with only a reopened event
 			const commitSha = INSPECTION_FIXTURE_COMMIT_SHA
 			const symbolLocation = {
@@ -77,7 +77,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
 				...toPinnedInspection({ inspectionKind: "performance" }),
 				topicId,
-				ownerId,
+				billedUserId: ownerId,
 			})
 			spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({
 				read: async () => INSPECTION_CHECKPOINT,

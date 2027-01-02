@@ -18,6 +18,7 @@ import { appUrl } from "@carlnotes/server/appUrl"
 import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { isAllowed } from "../authorization"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { type PodcastFeedEpisode, toPodcastFeedXml } from "../share/podcastFeed"
 import { loadPublishedPodcastEpisodeRows } from "./podcastEpisodeRows"
 import { loadTopicVideos } from "./podcastEpisodeShapes"
@@ -42,11 +43,6 @@ const PUBLIC_PODCAST_FEED = "public"
 
 // a topic row, and the listener and the Topic that a podcast feed token opens
 type TopicRow = typeof topics.$inferSelect
-
-/** Feed clients have no session to verify private inspection access on each request. */
-export function isRestrictedInspection(topic: Pick<TopicRow, "inspectionKind" | "visibility">): boolean {
-	return !!topic.inspectionKind && topic.visibility !== "public"
-}
 type PodcastFeedTokenListener = { topicId: string; userId: string }
 
 // a rendered feed with the etag and the modified time that a conditional request compares

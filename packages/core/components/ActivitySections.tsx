@@ -1,7 +1,11 @@
 import { fetchActivityInvites, fetchActivitySubscriptions } from "@carlnotes/client/activityClient"
 import type { ActivityResponse } from "@carlnotes/contracts/activity"
+import { toInvitePath } from "@carlnotes/contracts/seo"
+import { toUtcDateText } from "@carlnotes/contracts/time"
 import type { ComponentType, ReactNode } from "react"
 import { toSectionCountLabel } from "../lib/labels"
+import { toTransferNoticeLine, type UpdateLine } from "../lib/updateCounts"
+import { useTransferNotices } from "../stores/transferNoticeStore"
 import { SortedTablePage, type TablePageFailedElement } from "./SortedTablePage"
 
 type Container = ComponentType<{ children: ReactNode }>
@@ -9,7 +13,7 @@ export type ActivitySectionsElements = {
 	// the sections, both open at first
 	Sections: Container
 	Section: ComponentType<{
-		value: "subscriptions" | "invites"
+		value: "transfers" | "subscriptions" | "invites"
 		title: string
 		countLabel?: string
 		children: ReactNode
@@ -18,6 +22,14 @@ export type ActivitySectionsElements = {
 	EmptyCard: Container
 	EmptyText: ComponentType<{ children: string }>
 	EmptyLink: ComponentType<{ href: string; children: string }>
+	// the card of the Transfer Offers, and the row of one Transfer Offer, which links to its page
+	TransferNoticesCard: Container
+	TransferNoticeRow: ComponentType<{
+		href: string
+		updateLine: UpdateLine
+		openUntilLine: string | null
+		isLast: boolean
+	}>
 	LoadFailed: TablePageFailedElement
 }
 
@@ -28,8 +40,8 @@ export type ActivitySectionsPayload = Pick<
 >
 
 /**
- * Composes the Activity page's sections: the topics a user follows, then the topic invites they sent, each with its
- * count and its table or its empty card.
+ * Composes the Activity page's sections: Transfer Offers, the topics a user follows, and the topic invites they sent.
+ * Each section has a count. Without Transfer Offers their section is left out, and the others show an empty card.
  */
 export function ActivitySections({
 	activity: { subscriptions, subscriptionCounts, invites, inviteCounts },
@@ -37,7 +49,16 @@ export function ActivitySections({
 	isOwnView,
 	renderSubscriptionsTable,
 	renderInvitesTable,
-	elements: { Sections, Section, EmptyCard, EmptyText, EmptyLink, LoadFailed },
+	elements: {
+		Sections,
+		Section,
+		EmptyCard,
+		EmptyText,
+		EmptyLink,
+		TransferNoticesCard,
+		TransferNoticeRow: TransferNoticeElement,
+		LoadFailed,
+	},
 }: {
 	activity: ActivitySectionsPayload
 	// the user an admin reads, or undefined on the user's own page
@@ -63,8 +84,34 @@ export function ActivitySections({
 	)
 	const subscriptionRowCount = subscriptionCounts?.rowCount ?? subscriptions.length
 	const sentInviteCount = inviteCounts?.rowCount ?? invites.length
+	const transferNotices = useTransferNotices()
 	return (
 		<Sections>
+			{/* the user's own Transfer Offers. on another user's page, the store holds the reading admin's offers */}
+			{isOwnView && transferNotices.length > 0 && (
+				<Section
+					value="transfers"
+					title="Inspection offers"
+					countLabel={toSectionCountLabel(transferNotices.length, "offer")}
+				>
+					<TransferNoticesCard>
+						{transferNotices.map((transferNotice, index) => (
+							<TransferNoticeElement
+								key={transferNotice.offerToken}
+								href={toInvitePath(transferNotice.offerToken)}
+								updateLine={toTransferNoticeLine(transferNotice)}
+								openUntilLine={
+									transferNotice.offerOutcome
+										? null
+										: `Open until ${toUtcDateText(new Date(transferNotice.offerExpiresAt))}`
+								}
+								isLast={index === transferNotices.length - 1}
+							/>
+						))}
+					</TransferNoticesCard>
+				</Section>
+			)}
+
 			{/* the user's subscriptions with their active and email preferences, and the invites sent to them */}
 			<Section
 				value="subscriptions"

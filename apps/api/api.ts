@@ -87,6 +87,8 @@ import { topicPostHomeOrderRoute } from "./topicPost/topicPostHomeOrder"
 import { TOPIC_POST_BODY_IMAGE_UPLOAD_PATH, topicPostImagesRoute } from "./topicPost/topicPostImagesRoute"
 import { topicPostSummaryRoute } from "./topicPost/topicPostSummaryRoute"
 import { TOPIC_POST_PATH, topicPostsRoute } from "./topicPost/topicPostsRoute"
+import { topicTransferRoute } from "./topicTransfer/topicTransferRoute"
+import { transferPageRoute } from "./topicTransfer/transferPageRoute"
 import { toAuthRequest } from "./trustedProxies"
 import { unsubscribeRoute } from "./unsubscribeRoute"
 import { userBlocksRoute } from "./userBlocks"
@@ -273,6 +275,9 @@ export const apiRoute = new Hono<AppEnv>()
 	// the user-invite routes, and the routes that answer an invitation received
 	.route("/", userInvitesRoute)
 	.route("/", receivedInvitesRoute)
+	// the routes that offer an Inspection to another account, and the page that takes it over
+	.route("/", topicTransferRoute)
+	.route("/", transferPageRoute)
 	// the team routes
 	.route("/", teamsRoute)
 	// the activity page route

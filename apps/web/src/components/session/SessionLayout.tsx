@@ -5,14 +5,14 @@ import { OAUTH_ERROR_TEXT, TERMS_AGREEMENT_COPY } from "@carlnotes/core/lib/sess
 import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type SubmitEvent, useEffect, useRef, useState } from "react"
-import { CoffeeMug } from "@/components/branding/CoffeeMug"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button, buttonVariants } from "@/components/primitives/button"
 import { Input } from "@/components/primitives/input"
 import { Label } from "@/components/primitives/label"
-import { LOGO_CLASS, SESSION_PAGE_CLASS } from "@/lib/styleClasses"
+import { SESSION_PAGE_CLASS } from "@/lib/styleClasses"
 import { AppleIcon, GithubIcon, GoogleIcon } from "./OAuthProviderIcons"
 import { PasswordInput } from "./PasswordInput"
+import { SessionLogo } from "./SessionLogo"
 
 // the providers that a user can sign in with
 type OAuthProviderId = "google" | "github" | "apple"
@@ -56,7 +56,7 @@ export function SessionLayout({
 
 	// open the provider's sign-in in one click. if the sign-in does not open, say so under the buttons
 	const handleOAuth = async (provider: OAuthProviderId): Promise<void> => {
-		visitAction(footerHref === "/login" ? "visit_sign_up_method_selected" : "visit_sign_in_method_selected", {
+		visitAction(footerHref.startsWith("/login") ? "visit_sign_up_method_selected" : "visit_sign_in_method_selected", {
 			method: provider,
 		})
 		setOauthError(null)
@@ -88,12 +88,7 @@ export function SessionLayout({
 
 	return (
 		<div className={SESSION_PAGE_CLASS}>
-			{/* logo */}
-			<AnchorLink href="/" className="mx-auto mb-8 flex items-center gap-2">
-				{/* nudged up 3 pixels to optically center the cup on the logo's text */}
-				<CoffeeMug className="text-primary -translate-y-[3px] size-10" />
-				<span className={LOGO_CLASS}>CarlNotes</span>
-			</AnchorLink>
+			<SessionLogo />
 
 			{/* an embedded webview shows the email form first with a notice */}
 			{isBrowserInApp ? (

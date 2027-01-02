@@ -3,9 +3,11 @@
 
 import type { AnalyticsEventProperties } from "@carlnotes/contracts/analyticsEvents"
 import { toTopicPath } from "@carlnotes/contracts/seo"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toInspectionCheckpointKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
 import { clearTopicInspectionContent } from "@carlnotes/db/inspectionRetention"
+import { TopicOwnerChangedError } from "@carlnotes/db/personalSourcesLocks"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -74,15 +76,25 @@ export async function deleteTopicWithDeferredCleanup({
 
 	// an inspection Topic's checkpoint objects of the finding pass and its own snapshots, listed from storage before the
 	// transaction. a public repository's snapshots are shared with every Topic that inspects it, so none is listed
-	const inspectionObjectKeys = topic.inspectionKind ? await listInspectionTopicObjectKeys(topicId) : []
+	const inspectionObjectKeys = isInspectionTopic(topic) ? await listInspectionTopicObjectKeys(topicId) : []
 
 	// record every stored object's key and delete the topic in one transaction, so the keys survive the cascade to the
 	// sources, findings, invites, subscriptions, and attachment rows. a scan, a podcast episode, and an Inspection keep
 	// their rows
 	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	const objectKeys = await db.transaction(async (topicDeleteTransaction) => {
-		// block new foreign key references while collecting files and detaching Inspections
-		await topicDeleteTransaction.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId)).for("update")
+		// block new foreign key references while collecting files and detaching Inspections. a takeover can have given the
+		// topic to somebody else since the caller checked who may delete it
+		const [lockedTopic] = await topicDeleteTransaction
+			.select({ id: topics.id, ownerId: topics.ownerId })
+			.from(topics)
+			.where(eq(topics.id, topicId))
+			.for("update")
+		if (lockedTopic && lockedTopic.ownerId !== topic.ownerId) {
+			throw new TopicOwnerChangedError()
+		}
+
+		// detach the Inspections, and record the files that the cascade would forget
 		await clearTopicInspectionContent(topicDeleteTransaction, topicId)
 		const topicObjectKeys = [...(await loadTopicObjectKeys(topicId, topicDeleteTransaction)), ...inspectionObjectKeys]
 		await recordPendingObjectDeletions({ handle: topicDeleteTransaction, objectKeys: topicObjectKeys })

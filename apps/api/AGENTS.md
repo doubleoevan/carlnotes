@@ -73,7 +73,9 @@ chat's plaintext compatibility and SQL length estimate;
 authenticated encryption itself lives in `@carlnotes/server/privateText`.
 
 - `index.ts` opens each request's memo (`@carlnotes/db/requestMemo`) in its first middleware, with a row memo for a GET
-  request, and its `onError` reports an error no route handles to Sentry and keeps Hono's 500. `requestTracing.ts` runs
+  request. `reportRouteError.ts` is its `onError`: it reports an error no route handles to Sentry and keeps Hono's 500,
+  and turns an expected conflict, such as a Topic that got a new owner, into a 409 with its text. `requestTracing.ts`
+  runs
   next: it counts the request's queries and cache reads, names a traced request's Sentry transaction by its route and
   attaches its query count, the connection pool's counts, and the event loop's lag, and outside production sets a
   `Server-Timing` header with the duration and the counts. In dev it also logs one line per request with the same
@@ -140,7 +142,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicWidgetScript.ts` serves `/topic-widget.js`, the script that sizes each widget frame on another site to the
   height its widget posts, from this app's origin alone, cached for an hour. `renderTopicWidgetPage.test.ts` and
   `topicWidgetScript.test.ts` test them.
-- Domain folders: `topic/`, `team/`, `chat/`, `invite/`, `note/`, `podcast/`, `social/`, `share/`, `tool/`, `mcp/`,
+- Domain folders: `topic/`, `topicTransfer/`, `team/`, `chat/`, `invite/`, `note/`, `podcast/`, `social/`, `share/`,
+  `tool/`, `mcp/`,
   `home/`, `dashboard/`, `inspection/`, `scanCalendar/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
   `likePattern.ts` for the contains pattern the name and text searches match with, `canonicalJson.ts` for the json a
   keyed digest signs, `content.ts` for the blog under `content/blog/`, and `seed.ts`, the entry behind `bun run db:seed`
@@ -551,7 +554,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   chat room modules the web's routes call), `profileTool.ts` (`read_profile`, a person's profile page as the caller may
   see it with its week's news, which a visitor reads from the profile page read's visitor copy and a user reads beside
   their news), `profileResults.ts` (what it returns: each section limited and every name fenced), `activityTool.ts`
-  (`read_activity`, the caller's topics and the topic and team invites with the ids `respond_to_invite` takes),
+  (`read_activity`, the caller's topics, the topic and team invites with the ids `respond_to_invite` takes, and the
+  offers of an Inspection),
   `accountTool.ts` (`read_account`, the plan, the spend meter, the day's scans, and the regenerations left, with links
   to the plans and account pages), `reportTools.ts` (`report_content` and `block_user`, through `flagContent` and the
   user block functions the site's routes call), `socialTools.ts` (`save_reaction`, `read_hot_takes`, `post_hot_take`,
@@ -598,8 +602,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   registered name of each MCP client, which the tool caller, the consent page's route, and the app connection report
   read. That route, `GET /api/mcp/clients/:clientId` in `server.ts`, also returns the host of the authorize request's
   redirect address if `toUnknownRedirectHost` in `@carlnotes/contracts/aiAgentIdentity` does not know it, which the
-  consent page shows as its one warning line), `results.ts` (what the finding tools return for a visitor or a user,
-  paged under a client's result limit, and the paging helpers), and `topicResults.ts` (what `list_topics` returns).
+  consent page shows as its one warning line), `findingResults.ts` (what the finding tools return for a visitor or a
+  user), `results.ts` (what the results of every tool share, such as the pages under a client's result limit), and
+  `topicResults.ts` (what `list_topics` returns).
   `mcp.smoke.ts` runs the sections in `mcpSmokeSections.ts` and the oauth flow in `mcpOAuthSmokeSections.ts` over the
   fixtures in `mcpSmokeFixtures.ts` (with both routes' paths and a connected client each section shares), and stops the
   first scan of the topic it creates through `topic/firstScanSmoke.ts`. `mcpContractTestFixtures.ts` holds the tool
@@ -831,8 +836,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   request for the page. Each has its own test file, and the access rows the admin gate reads come from `toAdminGateRows`
   and `toAccessRows` in `@carlnotes/db/connectionPoolStub`. `adminTopicSubscribers.ts` pages and sorts the subscriber
   table by offset, counts the emails of the page's subscribers alone unless an email column sorts it, and reads the
-  full-list totals in one aggregate with the default order's first page. `adminConsoleRoute.ts` pages the role picker's
-  accounts by id. `toSqliteRows` in `@carlnotes/db/connectionPoolStub` runs stubbed queries on in-memory SQLite for
+  full-list totals in one aggregate with the default order's first page. `adminConsoleRoute.ts` pages an admin's user
+  search by id. `toSqliteRows` in `@carlnotes/db/connectionPoolStub` runs stubbed queries on in-memory SQLite for
   tests, and `topic/homeOrderTestDatabase.ts` builds the home order tests' table. Other modules include
   `spendControlSettings.ts` (the console's `dailySpendCutoffs` field read straight from the database: the day's
   free-plan spend, the worst case monthly spend from `loadWorstCaseMonthlySpend`, each cutoff and whether it is passed,
@@ -879,7 +884,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   row and the resolve that the admin report tests and the Remove tests share.
 - `moderation.ts` — the check every text and image other users see goes through before it is stored:
   `toObjectionableCategory` classifies a text and `toObjectionableImageCategory` an image through
-  `@carlnotes/models/moderation`, and each returns the category it violates or null. The image check also returns
+  `@carlnotes/models/moderation`, and each returns the category it violates or null. The strict image check that fails
+  closed, `toStrictImageModeration`, is in `@carlnotes/pipeline/strictImageModeration`. The image check also returns
   unreadable if the endpoint rejects the image itself, and unchecked if its classification failed, with a report that
   names the subject and never the image. An unchecked avatar, and an unchecked image on an invite or public Topic, is
   shown to its uploader alone. On a private Topic it is published and the sweep checks it again, and a chat room image
@@ -935,6 +941,20 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `podcast/podcastEpisodes.smoke.ts` runs `podcastEpisodeSmokeSections.ts`, `podcastFeedSmokeSections.ts`,
   `podcastEpisodePageSmokeSections.ts`, and `relatedSmokeSections.ts` over `podcastEpisodeSmokeFixtures.ts`, and the
   related section seeds its own topics, episodes, vectors, subscriber, and team through `relatedSmokeFixtures.ts`.
+- `topicTransfer/` — the transfer of Inspections to another account. `topicTransferRoute.ts` holds the sender's routes,
+  which ask `topic:transfer` of an admin who owns the Topic, over `transferOffers.ts`: what they can offer, making an
+  offer and withdrawing it. `transferPageRoute.ts` holds the routes of the offer's page at the invite's address.
+  `transferPage.ts` loads only what the reader may see, `transferEstimates.ts` prices the next Inspection for the named
+  person, and `acceptTransferOffer.ts` changes the owner in one transaction through the pipeline's
+  `transferInspections.ts`. `topicReaders.ts` decides who still opens the Topic, and `finishTransfer.ts` sends the event
+  and the email and clears the pages after the commit. `offeredRepositoryAccess.ts` asks GitHub who can see the
+  repository. `transferPreview.ts` is the fixed head and card of every offer's link, and `transferNotices.ts` the offers
+  on a person's Activity, which `/badges` returns. `transferOfferRows.ts` reads and ends an offer's rows by its token.
+  No route takes an agent's key. `apiReadTestFixtures.ts` reads every GET route, public document and reading MCP tool as
+  one person, and `transferPrivacy.integration.test.ts` and `formerReaderAccess.integration.test.ts` look for a finding
+  or a private name in all of it. A new route joins both tests by itself. A new write that changes who can open a Topic
+  locks the Topic before its first write with `lockTopicWithSameOwner` or `lockTopics`, and a Team's Topics with
+  `lockTeam` from `team/members.ts`. It joins `writesDuringTakeovers.integration.test.ts`.
 - `unsubscribe.ts` — the topic-scan email's unsubscribe link, over the signed tokens in
   `@carlnotes/emails/unsubscribe`, with its routes in `unsubscribeRoute.ts`: `GET /api/unsubscribe` opens a page with
   one button and changes nothing, and `POST /api/unsubscribe` performs the unsubscribe for the button and for a
@@ -1091,7 +1111,7 @@ the rank dialogs, and the sitemap leave it out through `isNotExplainerTopicPost`
 Topic Post body images: `topicPost/topicPostImagesRoute.ts` also takes the author's upload at `POST
 /api/topic-posts/:id/body-images` (`TOPIC_POST_BODY_IMAGE_UPLOAD_PATH`, with a body limit of its own at the largest
 plan's file size), behind the per-user `topicPostBodyImageRateLimiter`, the plan's file size and count of images, the
-decode in `@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles.ts`, and `toStrictImageModeration` in `moderation.ts`,
+decode in `@carlnotes/pipeline/topicPosts/topicPostBodyImageFiles.ts`, and the pipeline's `toStrictImageModeration`,
 which fails closed with a 503 `moderation-unavailable`. It serves one file at `GET
 /api/topic-post-body-images/:topicPostId/:imageId/:file`: a saved image to whoever may read the post, an upload the body
 does not name to its author, and either to a valid read signature, cached at the edge only for a public Topic's

@@ -1,5 +1,5 @@
-// the grouped update count: several users' unseen chat mentions, unread note changes, and pending topic invitations
-// summed from three reads, never one user at a time. the counts on real rows are checked by updateCounts.smoke.ts
+// the grouped update count of several users: chat mentions, note changes, topic invitations and Transfer Offers
+// updateCounts.smoke.ts checks the counts on real rows, and transferNotices.integration.test.ts checks the offers
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "./connectionPoolStub"
 import { loadUpdateCounts } from "./updateCounts"
@@ -9,10 +9,11 @@ afterEach(() => {
 	restoreConnectionPool()
 })
 
-// the three grouped reads, each named by how its statement starts
+// the four grouped reads, each named by how its statement starts
 const CHAT_MENTION_READ = 'select "room_mentions"."user_id", count(*)'
 const NOTE_READ = 'with "member_teams" as'
 const TOPIC_INVITE_READ = 'select "users"."id", count(distinct "invites"."topic_id")'
+const TRANSFER_NOTICE_READ = 'select "users"."id", count(distinct "topic_transfer_offers"."token")'
 
 // answer each grouped read with its rows: a user's id beside their count
 function stubUpdateCountRows(rowsByRead: Record<string, unknown[][]>): SentQuery[] {
@@ -22,8 +23,8 @@ function stubUpdateCountRows(rowsByRead: Record<string, unknown[][]>): SentQuery
 	})
 }
 
-test("each user's count sums their mentions, note changes, and invitations, and nothing waiting is 0", async () => {
-	// user-1 has all three parts, user-2 has note changes alone, and user-3 has nothing
+test("each user's count sums their mentions, note changes, invitations and offers, and is 0 without any", async () => {
+	// user-1 has all four parts, user-2 has note changes alone, and user-3 has nothing
 	const sentQueries = stubUpdateCountRows({
 		[CHAT_MENTION_READ]: [["user-1", 2]],
 		[NOTE_READ]: [
@@ -31,17 +32,18 @@ test("each user's count sums their mentions, note changes, and invitations, and 
 			["user-2", 5],
 		],
 		[TOPIC_INVITE_READ]: [["user-1", 1]],
+		[TRANSFER_NOTICE_READ]: [["user-1", 2]],
 	})
 	const updateCounts = await loadUpdateCounts(["user-1", "user-2", "user-3"])
 	expect([...updateCounts]).toEqual([
-		["user-1", 7],
+		["user-1", 9],
 		["user-2", 5],
 		["user-3", 0],
 	])
 
-	// three reads for the three users together, each naming all of them
-	expect(sentQueries).toHaveLength(3)
-	for (const readStart of [CHAT_MENTION_READ, NOTE_READ, TOPIC_INVITE_READ]) {
+	// four reads for the three users together, each naming all of them
+	expect(sentQueries).toHaveLength(4)
+	for (const readStart of [CHAT_MENTION_READ, NOTE_READ, TOPIC_INVITE_READ, TRANSFER_NOTICE_READ]) {
 		const readQueries = sentQueries.filter((sentQuery) => sentQuery.text.startsWith(readStart))
 		expect(readQueries).toHaveLength(1)
 		expect(readQueries[0]?.values).toEqual(expect.arrayContaining(["user-1", "user-2", "user-3"]))

@@ -248,11 +248,27 @@ export type AdminTeamTotals = {
 	chatSpendCents: number
 }
 
-// a user as the Manage admins dialog's role picker shows them
-export type AdminRolePickerUser = Pick<AdminUserRow, "id" | "username" | "email" | "avatarVersion" | "role">
+// the query of an admin's user search. after is the last user id of the page before
+// search is a part of the user's email or username
+export const userSearchQuery = z.object({
+	after: z.string().min(1).max(128).optional(),
+	role: z.enum(["admin", "user"]).optional(),
+	search: z.string().trim().max(128).optional(),
+})
 
-// one page of the role picker's users in id order, and the cursor of the next page, null after the last
-export type AdminRolePickerPage = { users: AdminRolePickerUser[]; userPageCursor: string | null }
+// a user as an admin's user search shows them
+const searchedUser = z.object({
+	id: z.string(),
+	username: z.string(),
+	email: z.string(),
+	role: z.string(),
+	avatarVersion: z.string().nullable(),
+})
+export type SearchedUser = z.infer<typeof searchedUser>
+
+// one page of the found users in id order. userPageCursor is null on the last page
+export const userSearchPage = z.object({ users: z.array(searchedUser), userPageCursor: z.string().nullable() })
+export type UserSearchPage = z.infer<typeof userSearchPage>
 
 // a topic's subscriber totals across every page: how many subscribe, how many receive its emails, and the emails sent
 export type AdminTopicSubscriberTotals = { rowCount: number; emailOnCount: number; totalEmailCount: number }

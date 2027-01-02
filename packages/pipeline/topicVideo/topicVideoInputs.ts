@@ -34,6 +34,7 @@ const PODCAST_CARD_IMAGE_HASH = "podcast-card"
 export type TopicVideoPodcastEpisode = {
 	podcastEpisodeId: string
 	topicId: string
+	// the Topic's owner, who pays for the film even if a former owner paid for the podcast episode
 	ownerId: string
 	// the stored audio and the script, either missing on a podcast episode that cannot render
 	audioKey: string | null
@@ -88,7 +89,7 @@ export async function loadTopicVideoPodcastEpisode(
 	const [podcastEpisodeRow] = await handle
 		.select({
 			topicId: podcastEpisodes.topicId,
-			ownerId: podcastEpisodes.ownerId,
+			ownerId: topics.ownerId,
 			status: podcastEpisodes.status,
 			title: podcastEpisodes.title,
 			season: podcastEpisodes.season,

@@ -30,7 +30,7 @@ const PINNED: inspectionStages.PinnedInspectionRow = {
 	cost: "0",
 	inspectionId: "inspection-1",
 	topicId: "topic-1",
-	ownerId: "owner-1",
+	billedUserId: "owner-1",
 	inspectionKind: "performance",
 	commitSha: "a".repeat(40),
 	modulePaths: null,

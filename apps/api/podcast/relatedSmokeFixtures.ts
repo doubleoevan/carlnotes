@@ -151,7 +151,7 @@ export async function seedRelatedFixtures(): Promise<void> {
 		relatedPodcastEpisodeSeeds.map((podcastEpisodeSeed) => ({
 			id: toRelatedPodcastEpisodeId(podcastEpisodeSeed),
 			topicId: podcastEpisodeSeed.topicId,
-			ownerId,
+			billedUserId: ownerId,
 			status: podcastEpisodeSeed.status,
 			title: `Episode ${podcastEpisodeSeed.episodeNumber} of ${podcastEpisodeSeed.topicId}`,
 			description: "A related episode.",

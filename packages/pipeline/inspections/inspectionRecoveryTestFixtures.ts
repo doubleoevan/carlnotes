@@ -1,4 +1,4 @@
-import { afterEach, mock, spyOn } from "bun:test"
+import { afterEach, mock, spyOn, test } from "bun:test"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { db } from "@carlnotes/db"
@@ -9,13 +9,20 @@ import * as pages from "@carlnotes/db/visitorPageCaches"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { eq } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
-import { INSPECTION_FIXTURE_COMMIT_SHA, seedInspectionRecoveryFixture } from "./inspectionRecoveryFixtures"
+import {
+	INSPECTION_FIXTURE_COMMIT_SHA,
+	isIsolatedInspectionDatabase,
+	seedInspectionRecoveryFixture,
+} from "./inspectionRecoveryFixtures"
 import { pinInspectionCommit } from "./pinInspectionCommit"
 import type { RepositoryReader } from "./repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "./repositoryReaderTestFixtures"
 
 // the newest commit of a branch that moved on after the fixture's Inspection
 export const NEWEST_COMMIT_SHA = "d00df00d".padEnd(40, "0")
+
+// a test that changes rows, so it runs only on a disposable database
+export const isolatedDatabaseTest = test.skipIf(!isIsolatedInspectionDatabase)
 
 /** Restore the local credentials and test doubles separately for each test file. */
 export function setUpInspectionRecoveryTests(): void {
@@ -39,7 +46,7 @@ export async function withInspectionFixture(
 	try {
 		await run(options)
 	} finally {
-		await db.delete(users).where(eq(users.id, options.charge.ownerId))
+		await db.delete(users).where(eq(users.id, options.charge.billedUserId))
 	}
 }
 
@@ -49,7 +56,7 @@ export async function startFullInspection(options: StoredCheckpointOptions): Pro
 	await db.insert(inspections).values({
 		id: rerunInspectionId,
 		topicId: options.topicId,
-		ownerId: options.charge.ownerId,
+		billedUserId: options.charge.billedUserId,
 		inspectionKind: options.inspectionKind ?? "performance",
 		githubOwner: "sample",
 		repositoryVisibility: "public",

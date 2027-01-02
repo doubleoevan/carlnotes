@@ -1,12 +1,12 @@
-import { retireSkillEntryPayload } from "@carlnotes/contracts/admin"
+import { retireSkillEntryPayload, type UserSearchPage, userSearchQuery } from "@carlnotes/contracts/admin"
 import { toAvatarVersion } from "@carlnotes/contracts/avatars"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { tableQuery } from "@carlnotes/contracts/pagination"
 import { db } from "@carlnotes/db"
 import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
-import { loadAdminSkills, retireSkillEntry } from "@carlnotes/db/packageSkills"
+import { loadAdminSkills, retireSkillEntry } from "@carlnotes/db/adminSkills"
 import { inspectionModelCalls, inspections } from "@carlnotes/db/schema/inspections"
-import { users as rolePickerUsers } from "@carlnotes/db/schema/users"
+import { users } from "@carlnotes/db/schema/users"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { and, desc, eq, gt, gte, like, lt, ne, or, sql } from "drizzle-orm"
@@ -34,16 +34,8 @@ const inspectionPageQuery = inspectionWeekQuery.extend({
 		.optional(),
 })
 
-// the role picker's page size, which is also the largest page a request may ask for
-export const ROLE_PICKER_PAGE_SIZE = 100
-
-// a role picker page: the user id it starts after, the role its users hold, and the text their email or username
-// contains
-const rolePickerPageQuery = z.object({
-	after: z.string().min(1).max(128).optional(),
-	role: z.enum(["admin", "user"]).optional(),
-	search: z.string().trim().max(128).optional(),
-})
+// how many users a page of the user search holds
+export const USER_SEARCH_PAGE_SIZE = 100
 
 export const adminConsoleRoute = new Hono<AppEnv>()
 	.post("/admin/skill-entries/:id/retire", zValidator("json", retireSkillEntryPayload), async (context) => {
@@ -125,58 +117,51 @@ export const adminConsoleRoute = new Hono<AppEnv>()
 			return context.json({ calls: rows.slice(0, 50).map((row) => row.call), hasMore: rows.length > 50 })
 		},
 	)
-	.get("/admin/console/accounts", zValidator("query", rolePickerPageQuery), async (context) => {
-		// only an admin may page the accounts
+	.get("/admin/console/accounts", zValidator("query", userSearchQuery), async (context) => {
+		// only an admin may search the accounts
 		const adminUserId = await toAllowedUserId(context, "admin:console")
 		if (typeof adminUserId !== "string") {
 			return adminUserId
 		}
 
 		// the users of the role asked for whose email or username contains the search
-		const { after: afterUserId, role: pickedRole, search: searchText } = context.req.valid("query")
-		const roleFilter =
-			pickedRole && (isAdminRole(pickedRole) ? eq(rolePickerUsers.role, "admin") : ne(rolePickerUsers.role, "admin"))
+		const { after: afterUserId, role: searchedRole, search: searchText } = context.req.valid("query")
+		const roleFilter = searchedRole && (isAdminRole(searchedRole) ? eq(users.role, "admin") : ne(users.role, "admin"))
 		const searchFilter = searchText
 			? or(
-					like(sql`lower(${rolePickerUsers.email})`, toContainsLikePattern(searchText)),
-					like(sql`lower(${rolePickerUsers.username})`, toContainsLikePattern(searchText)),
+					like(sql`lower(${users.email})`, toContainsLikePattern(searchText)),
+					like(sql`lower(${users.username})`, toContainsLikePattern(searchText)),
 				)
 			: undefined
 
-		// read the page's role picker fields in id order, and one user past it to tell whether another page follows
-		const rolePickerRows = await db
+		// read the page's users in id order, and one more user to tell whether another page follows
+		const userRows = await db
 			.select({
-				id: rolePickerUsers.id,
-				username: rolePickerUsers.username,
-				email: rolePickerUsers.email,
-				role: rolePickerUsers.role,
-				avatarKey: rolePickerUsers.avatarKey,
-				avatarSource: rolePickerUsers.avatarSource,
+				id: users.id,
+				username: users.username,
+				email: users.email,
+				role: users.role,
+				avatarKey: users.avatarKey,
+				avatarSource: users.avatarSource,
 			})
-			.from(rolePickerUsers)
-			.where(
-				and(
-					afterUserId ? gt(rolePickerUsers.id, afterUserId) : undefined,
-					toOpenAccountFilter(rolePickerUsers),
-					roleFilter,
-					searchFilter,
-				),
-			)
-			.orderBy(rolePickerUsers.id)
-			.limit(ROLE_PICKER_PAGE_SIZE + 1)
+			.from(users)
+			.where(and(afterUserId ? gt(users.id, afterUserId) : undefined, toOpenAccountFilter(), roleFilter, searchFilter))
+			.orderBy(users.id)
+			.limit(USER_SEARCH_PAGE_SIZE + 1)
 
 		// the page's users with their avatar version in place of its storage fields, and the cursor of the next page
-		const pageRolePickerRows = rolePickerRows.slice(0, ROLE_PICKER_PAGE_SIZE)
-		const rolePickerPageUsers = pageRolePickerRows.map((rolePickerRow) => ({
-			id: rolePickerRow.id,
-			username: rolePickerRow.username,
-			email: rolePickerRow.email,
-			role: rolePickerRow.role,
-			avatarVersion: toAvatarVersion(rolePickerRow),
-		}))
-		const userPageCursor =
-			rolePickerRows.length > ROLE_PICKER_PAGE_SIZE ? (pageRolePickerRows.at(-1)?.id ?? null) : null
-		return context.json({ users: rolePickerPageUsers, userPageCursor })
+		const pageUserRows = userRows.slice(0, USER_SEARCH_PAGE_SIZE)
+		const userSearchPage: UserSearchPage = {
+			users: pageUserRows.map((userRow) => ({
+				id: userRow.id,
+				username: userRow.username,
+				email: userRow.email,
+				role: userRow.role,
+				avatarVersion: toAvatarVersion(userRow),
+			})),
+			userPageCursor: userRows.length > USER_SEARCH_PAGE_SIZE ? (pageUserRows.at(-1)?.id ?? null) : null,
+		}
+		return context.json(userSearchPage)
 	})
 	.get(
 		"/admin/console",

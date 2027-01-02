@@ -61,8 +61,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   provider wrapping them. Every store hook calls `useStoreVersion`, which reads the same version as the server snapshot.
   `chatRoomStore.ts` is the user's chat rooms and their chat mention badge counts, each chat room with its first 50
   members and the count of the others, `noteBadgeStore.ts` the unread note counts the poll last read, with the notes
-  opened this session that already cleared, and `topicInviteStore.ts` the topic invitations waiting for the user's
-  answer. `podcastEpisodeQuestionRules.ts` holds a podcast player question's phases, endings, resume rule, chapter line
+  opened this session that already cleared, `topicInviteStore.ts` the topic invitations waiting for the user's answer,
+  and `transferNoticeStore.ts` the offers of an Inspection on the user's Activity. `podcastEpisodeQuestionRules.ts`
+  holds a podcast player question's phases, endings, resume rule, chapter line
   label, the mic's label, whether a podcast episode shows the mic, and what each mic slot shows.
   `podcastEpisodeQuestionStore.ts` drives the question: the pause and the resume, the recording's send and cancel, the
   chat turn it sends with the chapter, the audio adapter callbacks that end a question on a play or a seek, the
@@ -139,8 +140,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   words), `sessionCopy.ts` (the lines the sign-in, sign-out, sign-up, and close-account controls say, shared by the web
   and the mobile app), `signupPrompts.ts` (the prompt each account action shows a visitor on the sign-up page, and the
   lookup by cta tag), `inviteRejections.ts` (what an invite page says while it checks a token, if the check fails, and
-  for each way a token is rejected), `updateCounts.ts` (one badge's count summing chat mentions, note changes, and topic
-  invitations, its accessible labels, and the groups a tooltip or a long-press sheet lists), `updateBadgePoll.ts` (the
+  for each way a token is rejected), `updateCounts.ts` (one badge's count summing chat mentions, note changes, topic
+  invitations, and new offers of an Inspection, its accessible labels, the groups a tooltip or a long-press sheet lists,
+  and the line of an offer on Activity), `updateBadgePoll.ts` (the
   poll behind `useUpdateBadges`, on `activePoll.ts`), `countsPoll.ts` (the poll behind `usePolledCounts`, on
   `activePoll.ts`), `focusAndOnline.ts` (whether the app is focused and online through Query's adapters, and how a poll
   subscribes to a change), `limitedPoll.ts` (a poll on `activePoll.ts` that reads on an interval while the app is
@@ -387,7 +389,8 @@ Finding explanations remain plain text. Tasting Note editor headings retain the 
 `teamsMembershipTableColumns.ts`, which also holds `toTeamsPageRowId`. `components/TopicsTable`, `OwnerTopicsTable`,
 `TeamMembersTable`, `TeamsMembershipTable`, `TopicSubscriptionsTable`, `TopicInvitesTable`, and `SentInvitesTable`
 compose those columns over each app's elements, and `lib/tableElements.ts` holds the sorted table's props and a delete
-confirmation's parts that the tables share. `components/ActivitySections` is the Activity page's two sections.
+confirmation's parts that the tables share. `components/ActivitySections` is the Activity page's two sections, under the
+offers of an Inspection while the user has any.
 `hooks/useSortedTablePage` pages and sorts a table whose payload holds its first rows, by the app while every row is
 loaded and by the server past them. `components/SortedTablePage` renders its page over each app's failed line, and
 `components/TopicMonthScans` gives a topic's scans table those pages. Each app supplies its link, switch, action, and
@@ -417,7 +420,8 @@ own budget labels and checkpoint calculations. `lib/spendMeterStoryFixtures` sup
 to both component browsers. `lib/storyFixtures` holds `FIXTURE_DATE`, the date that the web component browser's fixtures
 share.
 
-`hooks/useTopicFields`, `useTopicSourceEditor`, `useTopicTeamChoice`, `useTeamFields`, and `useTopicEmails` own the
+`hooks/useTopicFields`, `usePackageField`, `useTopicSourceEditor`, `useTopicTeamChoice`, `useTeamFields`, and
+`useTopicEmails` own the
 portable form state. `lib/saveTopic`, `saveTeam`, `teamFields`, `teamInvites`, `topicSourceEditor`, and
 `topicTeamChoices` own payloads, validation helpers, retry bookkeeping, and invitation delivery.
 The Topic Team selector remembers accepted writes and adds selected Teams before removing existing memberships.
@@ -531,6 +535,11 @@ app's `InspectionReportButton` for its top right corner once the read holds a re
 checked, and a subject row's link checks Open alone. `InspectionReportCardInfo` reads the report card again in an
 inspection Topic's info popup and shows its rows under the app's labeled `Section`, each subject's open issues as text.
 
+`components/TopicTransferDialog` offers an admin's Inspections to another person over `hooks/useTopicTransfer.ts`, with
+its words in `lib/topicTransfer.ts` and its stories' states in `lib/topicTransferStories.ts`. It finds the person
+through `components/UserSearchMenu` over `hooks/useUserSearch.ts` and `lib/userSearch.ts`, the search that Manage admins
+shares.
+
 `components/NewInspectionDialog` creates an inspection Topic. Its inspection kind picker uses `INSPECTION_KIND_OPTIONS`. All signed-in users can search their connected repositories or enter a GitHub URL
 and choose Estimate cost. Start inspection opens Plans on a plan refusal. `InspectionRepositoryPicker` refreshes installations after GitHub setup.
 `InspectionFindingsList` uses the same Filter and Sort controls across all three kinds. Counts cover all pages.
@@ -557,7 +566,8 @@ starting. The existing control shows the waiting state until the read starts, th
 `lib/inspectionScheduleField.ts` holds the schedule field's copy, the Monthly default and the Weekly option on eligible plans, its
 First, Second, Third, and Last weeks and its weekdays, and `toInspectionScheduleLabel`, the Clipboard's "Monthly on the
 first Monday at 9:00 AM UTC". `lib/inspectionTopicPage.ts` supplies the pencil action through `toTopicEditAction`.
-`opensTopicEditFormDirectly` skips the choice for Inspections and Skills on Topic and episode pages. `toEditTopicTitle`
+`shouldOpenEditFormDirectly` of a Topic kind's definition skips the choice for Inspections and Skills on Topic and
+episode pages. `toEditTopicTitle`
 keeps Edit your inspection and uses Edit skill for a saved Skill. `lib/topicScanPages.ts`'s `toDeleteTopicCopy` says "Delete inspection" for an inspection Topic.
 `components/InspectionWorkspacesPopover` is the count of the workspaces an Inspection read, which opens their list: each
 app's popover or sheet, as a link on the repository line, whose list links each workspace to its folder on GitHub, and a
@@ -579,12 +589,12 @@ and workspaces, `InspectionRepositoryActions` under it with Check again and the 
 `InspectionFindingsList`, the findings with the status menu's Filter button and the counts beside it, ten rows to a
 numbered page with each app's `Pagination` under the card as the Inspection log's, Mark fixed, Dismiss, Restore, and the
 app's Fix Prompt panel. Its copy says issue where the code says finding. `InspectionFindingInfo` is a finding's popup,
-which each app draws under the heading from `toInspectionIssueHeading`, as "Performance issue", with the host's icon by
+which each app draws under the kind's `findingLabels.heading`, as "Performance issue", with the host's icon by
 its title, the metadata line after it, the rating field with no title, and the Fix Prompt with the update buttons in its
 row. `InspectionTopicFindings` reads an inspection Topic's findings and shows the same list in its row on the Topics
 page, five issues per page, with the popup the Topic's page offers. The findings read's page says whether the reader
 may read Fix Prompts and update findings, so the topics feed reads no permission, and the Fix Prompt loads once its
-popup opens. `RepositoryModulesDialog` is the module picker an editor opens at any time. `hooks/useInspectionStatusPoll.ts`
+popup opens. `hooks/useInspectionStatusPoll.ts`
 refreshes the page at publication and tracks recording and rendering independently, and
 `hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
 that numbers the pages, and sends each finding's update. `hooks/useInspectionFinding.ts` also exports

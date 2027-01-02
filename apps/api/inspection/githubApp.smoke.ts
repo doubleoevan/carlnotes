@@ -34,7 +34,7 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 	await db.insert(podcastEpisodes).values({
 		id,
 		topicId,
-		ownerId,
+		billedUserId: ownerId,
 		kind: "inspection",
 		status: "published",
 		season: 2026,
@@ -73,6 +73,12 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 		`${episode}/captions.vtt`,
 		`${episode}/preview.png`,
 	]
+	// after the access ends, the owner alone gets the recovery page in place of the Topic's page
+	const recoveryStatusByPath: Record<string, number> = {
+		[topic]: 403,
+		[`${topic}?poll=1`]: 403,
+		[`${topic}/page`]: 200,
+	}
 	// A live grant allows private responses, including the owner's title.
 	for (const path of reads) {
 		const response = await owner.request(path)
@@ -88,7 +94,7 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 	expect(await toTextMatchQuery({ ...request, viewFilter: toDiscoverableRepositoryFilter() })).toHaveLength(0)
 	for (const userId of [null, ownerId]) {
 		for (const isAdmin of [false, true]) {
-			expect(await searchTopics({ ...request, userId, isAdmin, isInspection: true })).toHaveLength(0)
+			expect(await searchTopics({ ...request, userId, isAdmin, topicKind: "inspection" })).toHaveLength(0)
 		}
 	}
 
@@ -123,7 +129,8 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 			for (const path of denied) {
 				// request every restricted path
 				const response = await app.request(path, { headers: { Range: "bytes=0-31" } })
-				expect(response.status, path).toBe(404)
+				const recoveryStatus = app === owner ? recoveryStatusByPath[path] : undefined
+				expect(response.status, path).toBe(recoveryStatus ?? 404)
 				expect(await response.text()).not.toContain(marker)
 			}
 		}
@@ -141,7 +148,7 @@ async function verifyInspectionReturn(ownerId: string): Promise<void> {
 		"/signup?next=%2Fapi%2Finspect-private",
 	)
 	const start = await app.request("/inspect-private")
-	expect(start.headers.get("location")).toBe("/topics?inspect=connected")
+	expect(start.headers.get("location")).toBe("/topics?inspect=new")
 	const cookie = start.headers.get("set-cookie")?.split(";")[0] ?? ""
 	expect(cookie.startsWith("private-inspection=")).toBe(true)
 	const options = { headers: { cookie } }
@@ -157,9 +164,9 @@ async function verifyInspectionReturn(ownerId: string): Promise<void> {
 	// Only a verified Enterprise entitlement in storage authorizes the return.
 	await db.update(users).set({ plan: "enterprise" }).where(eq(users.id, ownerId))
 	const approved = await app.request(path, options)
-	expect(approved.headers.get("location")).toBe("/topics?inspect=connected")
+	expect(approved.headers.get("location")).toBe("/topics?inspect=new")
 	expect(approved.headers.get("set-cookie")).toContain("Max-Age=0")
-	expect((await app.request("/inspect-private")).headers.get("location")).toBe("/topics?inspect=connected")
+	expect((await app.request("/inspect-private")).headers.get("location")).toBe("/topics?inspect=new")
 }
 
 async function verifySetup(ownerId: string): Promise<void> {
@@ -366,6 +373,7 @@ test("development GitHub App setup and signed push delivery on isolated storage"
 			id: topicId,
 			ownerId,
 			name: "Private inspection",
+			topicKind: "inspection",
 			inspectionKind: "performance",
 			visibility: "private",
 			frequency: "weekly",

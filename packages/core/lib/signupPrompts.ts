@@ -11,6 +11,7 @@ export const SIGNUP_PROMPTS = {
 	note: "Sign up to add a note",
 	reaction: "Sign up to react",
 	"hot-take": "Sign up to add a hot take",
+	"inspection-transfer": "Sign up to take over this inspection",
 } as const
 
 // the call to action of an action that sends a visitor to sign-up

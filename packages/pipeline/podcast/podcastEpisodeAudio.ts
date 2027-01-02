@@ -250,7 +250,7 @@ export async function encodePodcastEpisode(
 		await Promise.all(
 			chapterFiles
 				.flat()
-				.map(({ clipKey, path }) => downloadPodcastEpisodeFile({ key: clipKey, filePath: path, signal })),
+				.map(({ clipKey, path: filePath }) => downloadPodcastEpisodeFile({ key: clipKey, filePath, signal })),
 		)
 
 		// join the files into the MP3 with the Scan's theme mix or the inspection's cues

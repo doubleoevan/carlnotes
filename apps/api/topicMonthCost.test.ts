@@ -1,6 +1,6 @@
 // a Topic's cost this month tests: the Topic page, the activity page and the feed send one shared cost read, each Scan
 // with its Podcast Episode and film, the activity drill-down's rows add up to its Topic's cost, and an inspection
-// Topic's cost reads its Inspections as before
+// Topic's cost reads the Inspections that its owner paid for
 import { afterEach, expect, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -103,7 +103,7 @@ test("the activity drill-down's rows add up to its Topic's cost", () => {
 	expect(ownerTopic?.monthCostCents).toBe(153)
 })
 
-test("an inspection Topic's cost reads its Inspections that the platform did not sponsor, as before", () => {
+test("an inspection Topic's cost reads its Inspections that its owner paid for and the platform did not sponsor", () => {
 	const monthCostSql = toPlainSql(
 		db
 			.select({ cost: toTopicCostSince(topics.id, new Date("2026-12-01T00:00:00Z")) })
@@ -112,6 +112,7 @@ test("an inspection Topic's cost reads its Inspections that the platform did not
 	)
 	expect(monthCostSql).toContain(
 		'(select coalesce(sum("inspections"."cost"), 0) from "inspections" where ("inspections"."topic_id" = "topics"."id" ' +
+			'and "inspections"."owner_id" = (select "topics"."owner_id" from "topics" where "topics"."id" = "inspections"."topic_id") ' +
 			'and "inspections"."uses_free_public_inspection_allowance" = $ and "inspections"."started_at" >= $))',
 	)
 })

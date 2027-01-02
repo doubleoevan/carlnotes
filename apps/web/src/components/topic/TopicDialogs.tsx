@@ -5,7 +5,13 @@ import { toTopicPageEditablePodcastEpisodes, toTopicVideoEditableImage } from "@
 import { type FeaturedOrderMove, toHomeRankDialogLabels } from "@carlnotes/core/lib/rankDialog"
 import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import { toast } from "sonner"
-import { EditImageDialog, ProfileRankDialog, RankDialog, ShareTopic } from "@/components/common/pageDialogs"
+import {
+	EditImageDialog,
+	ProfileRankDialog,
+	RankDialog,
+	ShareTopic,
+	TopicTransferDialog,
+} from "@/components/common/pageDialogs"
 import { EditPodcastEpisodeDialog } from "@/components/podcast/EditPodcastEpisodeDialog"
 import { AddTopicToTeamDialog } from "@/components/team/AddTopicToTeamDialog"
 import { EditTopicModal } from "@/components/topic/TopicEditorChoiceDialog"
@@ -24,6 +30,7 @@ export type TopicDialog =
 	| "add-topic-to-team"
 	| "rank"
 	| "rank-profile"
+	| "transfer"
 	| "delete"
 
 /**
@@ -140,6 +147,7 @@ export function TopicDialogs({
 					onClose={() => onOpenDialog(null)}
 				/>
 			)}
+			{openDialog === "transfer" && <TopicTransferDialog topicId={topic.id} onClose={() => onOpenDialog(null)} />}
 			{openDialog === "delete" && (
 				<DeleteTopicDialog topic={topic} onClose={() => onOpenDialog(null)} onTopicDeleted={onTopicDeleted} />
 			)}

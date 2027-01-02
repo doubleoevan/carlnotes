@@ -1,14 +1,16 @@
-// the closing mark on a user's row, which keeps a closing account from signing in or authenticating while its close
-// runs, the credentials a close deletes, and the pages it clears
+// the closing mark on a user's row, which stops the account from signing in or authenticating while its close runs
+// the credentials that a close deletes, the reports that it leaves to the next owners, and the pages that it clears
 
 import { toUserAvatarCacheTag } from "@carlnotes/server/edgePurge"
-import { and, eq, isNotNull, isNull, type SQL } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, ne, type SQL, sql } from "drizzle-orm"
 import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { clearPages } from "./clearPages"
 import { toPersonalDashboardSubjects } from "./dashboardSnapshotRows"
-import { db } from "./index"
+import { type DbHandle, db } from "./index"
+import { inspections } from "./schema/inspections"
 import { aiAgentApiKeys } from "./schema/personalSources"
-import { podcastFeedTokens } from "./schema/podcast"
+import { podcastEpisodes, podcastFeedTokens } from "./schema/podcast"
+import { topics } from "./schema/topics"
 import { oauthAccessTokens, oauthRefreshTokens, sessions, users } from "./schema/users"
 
 /**
@@ -55,6 +57,33 @@ export async function deleteAccountCredentials(userId: string): Promise<void> {
 		db.delete(oauthRefreshTokens).where(eq(oauthRefreshTokens.userId, userId)),
 		db.delete(podcastFeedTokens).where(eq(podcastFeedTokens.userId, userId)),
 	])
+}
+
+/**
+ * Keeps the Inspections and podcast episodes that a closing account paid for on the Topics of another owner.
+ * The Topic's owner becomes their billed user and the platform their payer, so no sum of the owner changes.
+ */
+export async function keepReportsOfTransferredTopics(userId: string, handle: DbHandle): Promise<void> {
+	// make the Topic's owner the billed user of each podcast episode
+	await handle
+		.update(podcastEpisodes)
+		.set({ billedUserId: sql`${topics.ownerId}`, updatedAt: sql`${podcastEpisodes.updatedAt}` })
+		.from(topics)
+		.where(
+			and(eq(topics.id, podcastEpisodes.topicId), eq(podcastEpisodes.billedUserId, userId), ne(topics.ownerId, userId)),
+		)
+
+	// do the same for the Inspections, and make the platform their payer. a podcast episode has its Inspection's payer
+	await handle
+		.update(inspections)
+		.set({
+			billedUserId: sql`${topics.ownerId}`,
+			isPlatformSponsored: true,
+			inspectionPayer: "platform",
+			updatedAt: sql`${inspections.updatedAt}`,
+		})
+		.from(topics)
+		.where(and(eq(topics.id, inspections.topicId), eq(inspections.billedUserId, userId), ne(topics.ownerId, userId)))
 }
 
 /**

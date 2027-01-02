@@ -7,6 +7,7 @@ import {
 	UPDATE_STORY_TOPIC_CHAT_ROOM,
 	UPDATE_STORY_TOPIC_ID,
 	UPDATE_STORY_TOPIC_INVITES,
+	UPDATE_STORY_TRANSFER_NOTICES,
 } from "@carlnotes/core/lib/updateCountStoryFixtures"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { fn } from "storybook/test"
@@ -54,6 +55,14 @@ export const NoteChanges: Story = { args: { chatMentions: [], noteBadges: UPDATE
 // a topic invitation, at the count's own size as the activity page's title shows it
 export const TopicInvites: Story = {
 	args: { chatMentions: [], invites: UPDATE_STORY_TOPIC_INVITES, countBadgeClassName: undefined },
+}
+
+// the new offers of an inspection, with the tooltip open
+export const TransferOffers: Story = {
+	args: { chatMentions: [], transferNotices: UPDATE_STORY_TRANSFER_NOTICES },
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.hover(canvas.getByRole("status"))
+	},
 }
 
 // every group at once, as the user menu's trigger sums them, with the tooltip open listing each group

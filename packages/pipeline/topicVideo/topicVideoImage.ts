@@ -70,11 +70,12 @@ export async function generateTopicVideoImage({
 	podcastEpisodeId,
 	isPlatformBilled = false,
 }: GenerateTopicVideoImageOptions): Promise<string | null> {
-	// the film's image and its podcast episode's owner
+	// the film's image and its Topic's owner, who pays for it
 	const [topicVideo] = await db
-		.select({ imageHash: topicVideos.imageHash, ownerId: podcastEpisodes.ownerId })
+		.select({ imageHash: topicVideos.imageHash, ownerId: topics.ownerId })
 		.from(topicVideos)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
+		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
 		.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
 
 	// only a film missing its image needs the episode's scene

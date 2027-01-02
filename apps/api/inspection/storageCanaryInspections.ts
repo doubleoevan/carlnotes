@@ -30,7 +30,7 @@ export async function seedInspectionRetentionCases({
 }: SeedInspectionRetentionCasesOptions): Promise<void> {
 	const severityCounts = { critical: 0, high: 2, medium: 4, low: 1 }
 	const inspectionFixtureFields: typeof inspections.$inferInsert = {
-		ownerId: topicOwnerId,
+		billedUserId: topicOwnerId,
 		inspectionKind: "performance",
 		trigger: "manual",
 		status: "succeeded",
@@ -88,7 +88,7 @@ export async function seedInspectionRetentionCases({
 		},
 		{
 			...inspectionFixtureFields,
-			ownerId: teamNonMemberId,
+			billedUserId: teamNonMemberId,
 			topicId: otherOwnerTopic.id,
 			startedByUserId: topicOwnerId,
 			commitSubject: "other",
@@ -167,7 +167,7 @@ export async function verifyDetachedInspectionRetention({
 	inspectionTopicId,
 	inspectionEvidenceMarker,
 }: VerifyDetachedInspectionRetentionOptions): Promise<void> {
-	const detachedInspections = await db.select().from(inspections).where(eq(inspections.ownerId, topicOwnerId))
+	const detachedInspections = await db.select().from(inspections).where(eq(inspections.billedUserId, topicOwnerId))
 	const runningInspection = detachedInspections.find((retainedInspection) => retainedInspection.status === "running")
 	if (!runningInspection || detachedInspections.length !== 5) {
 		throw new Error("Missing retained Inspection")
@@ -175,7 +175,7 @@ export async function verifyDetachedInspectionRetention({
 	await markPartialRead({
 		inspectionId: runningInspection.id,
 		topicId: inspectionTopicId,
-		ownerId: topicOwnerId,
+		billedUserId: topicOwnerId,
 		inspectionKind: "security",
 		cost: runningInspection.cost,
 		startedAt: runningInspection.startedAt,
@@ -186,7 +186,7 @@ export async function verifyDetachedInspectionRetention({
 
 	// numeric accounting can still settle even after the content writers lose access
 	await db.update(inspections).set({ customerModelCents: 16 }).where(eq(inspections.id, runningInspection.id))
-	const settledInspections = await db.select().from(inspections).where(eq(inspections.ownerId, topicOwnerId))
+	const settledInspections = await db.select().from(inspections).where(eq(inspections.billedUserId, topicOwnerId))
 	assertNoProtectedMarkers({
 		checkLocation: "detached Inspections",
 		observedContent: JSON.stringify(settledInspections),

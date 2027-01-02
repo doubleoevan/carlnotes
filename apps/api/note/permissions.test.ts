@@ -1,6 +1,22 @@
 // permission tests for the note visibility rules, decided from the page access
-import { expect, test } from "bun:test"
-import { canDeleteNote, canEditNote, canSeeNote, creatableNoteVisibilities, type PageAccess } from "./permissions"
+import { afterEach, expect, test } from "bun:test"
+import {
+	ADMIN_USER_ACCESS_ROW,
+	FREE_USER_ACCESS_ROW,
+	restoreConnectionPool,
+	stubConnectionPool,
+} from "@carlnotes/db/connectionPoolStub"
+import {
+	canDeleteNote,
+	canEditNote,
+	canSeeNote,
+	creatableNoteVisibilities,
+	loadPageAccess,
+	type PageAccess,
+} from "./permissions"
+
+// put the connection pool back after each test
+afterEach(restoreConnectionPool)
 
 // an access shorthand for the fields below
 function access(overrides: Partial<PageAccess> = {}): PageAccess {
@@ -51,13 +67,49 @@ test("no note is visible past an invisible page", () => {
 })
 
 // an admin moderates, so somebody else's private note is readable and the invisible page is no barrier
-test("an admin sees every note", () => {
+test("an admin sees every note, and the role gives no right to write one", () => {
 	const admin = access({ isAdmin: true })
 	expect(canSeeNote("u1", { visibility: "private", ownerUserId: "u9" }, admin)).toBe(true)
 	expect(canSeeNote("u1", { visibility: "team", ownerUserId: "u9" }, admin)).toBe(true)
 	expect(
 		canSeeNote("u1", { visibility: "private", ownerUserId: "u9" }, access({ isAdmin: true, canSeePage: false })),
 	).toBe(true)
+
+	// the admin role gives no right to write another user's note
+	expect(canEditNote("u1", { visibility: "private", ownerUserId: "u9" }, admin)).toBe(false)
+	expect(canEditNote("u1", { visibility: "team", ownerUserId: "u9" }, admin)).toBe(false)
+	expect(canEditNote("u1", { visibility: "private", ownerUserId: "u1" }, admin)).toBe(true)
+})
+
+// the admin role alone opens no inspection and none of its notes
+test("an admin reads the notes of an inspection only if they can open it", async () => {
+	// admin-2 follows the inspection, and nobody has an invite or a Team
+	stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "subscriptions"')) {
+			return values.includes("admin-2") ? [["topic-1"]] : []
+		}
+		// the two admins and the free owner
+		if (text.includes('from "invites"') || !text.includes('from "users"')) {
+			return []
+		}
+		return values.includes("owner-1") ? [FREE_USER_ACCESS_ROW] : [ADMIN_USER_ACCESS_ROW]
+	})
+	const inspectionTopic = {
+		id: "topic-1",
+		name: "Security of the shop",
+		ownerId: "owner-1",
+		visibility: "invite",
+		teamId: null,
+		topicKind: "inspection",
+	} as const
+
+	// admin-1 can't open the inspection, and admin-2 can. admin-1 also reads the private note of an ordinary Topic
+	const privateNote = { visibility: "private", ownerUserId: "owner-1" } as const
+	const inspectionTopicPage = { kind: "topic", topic: inspectionTopic } as const
+	expect(canSeeNote("admin-1", privateNote, await loadPageAccess("admin-1", inspectionTopicPage))).toBe(false)
+	expect(canSeeNote("admin-2", privateNote, await loadPageAccess("admin-2", inspectionTopicPage))).toBe(true)
+	const scanTopicPage = { kind: "topic", topic: { ...inspectionTopic, topicKind: "topic" } } as const
+	expect(canSeeNote("admin-1", privateNote, await loadPageAccess("admin-1", scanTopicPage))).toBe(true)
 })
 
 // deleting is the owner's or an admin's, and nobody else's

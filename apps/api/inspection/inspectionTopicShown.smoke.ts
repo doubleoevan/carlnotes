@@ -41,7 +41,7 @@ async function loadShownPlaces(topic: { id: string; name: string }): Promise<Sho
 		await Promise.all([
 			loadTopicSectionIds(null, "popular"),
 			readProfilePageRead({ profileUserId: ownerId, sessionUserId: `${runId}-reader`, audienceUserId: null }),
-			searchTopics({ userId: null, isAdmin: false, query: topic.name, limit: 5, isInspection: true }),
+			searchTopics({ userId: null, isAdmin: false, query: topic.name, limit: 5, topicKind: "inspection" }),
 			toTextMatchQuery({ query: topic.name, viewFilter: toPodcastEpisodeViewFilter(null), limit: 5 }),
 			loadEverySitemapXml(APP_URL),
 			loadLlmsTxtRows(),
@@ -69,7 +69,7 @@ async function publishPodcastEpisode(topic: { id: string; name: string }, kind: 
 	const publishedAt = new Date()
 	await db.insert(podcastEpisodes).values({
 		topicId: topic.id,
-		ownerId,
+		billedUserId: ownerId,
 		kind,
 		status: "published",
 		title: `${topic.name} agents`,
@@ -105,7 +105,14 @@ try {
 		usernameNormalized: ownerId.toLowerCase(),
 	})
 	await db.insert(topics).values([
-		{ ...inspectionTopic, ownerId, visibility: "public", inspectionKind: "performance", frequency: "weekly" },
+		{
+			...inspectionTopic,
+			ownerId,
+			visibility: "public",
+			topicKind: "inspection",
+			inspectionKind: "performance",
+			frequency: "weekly",
+		},
 		{ ...scanTopic, ownerId, visibility: "public" },
 	])
 	for (const topic of [inspectionTopic, scanTopic]) {
@@ -126,7 +133,7 @@ try {
 	reportPlaces("a Topic that runs Scans with a podcast episode", await loadShownPlaces(scanTopic), false)
 } finally {
 	// the owner's delete removes both Topics and their podcast episodes, and the popular section forgets them
-	await db.delete(podcastEpisodes).where(eq(podcastEpisodes.ownerId, ownerId))
+	await db.delete(podcastEpisodes).where(eq(podcastEpisodes.billedUserId, ownerId))
 	await db.delete(users).where(eq(users.id, ownerId))
 	await deleteRedisKeys(TOPIC_SECTION_IDS_KEY)
 	await connectionPool.end()

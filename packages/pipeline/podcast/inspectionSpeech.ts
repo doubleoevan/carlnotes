@@ -7,7 +7,7 @@ import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/insp
 import { reportError } from "@carlnotes/server/monitoring"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { and, eq, gt, sql } from "drizzle-orm"
-import { loadInspectionMediaOwnerId } from "../inspections/inspectionMediaAccess"
+import { loadInspectionMediaBilledUserId } from "../inspections/inspectionMediaAccess"
 import { readInspectionRevision } from "./inspectionRevision"
 
 async function allowRevision(
@@ -68,7 +68,7 @@ export async function claimInspectionSpeech(
 			!episode?.inspectionId ||
 			!episode.topicId ||
 			!allowed ||
-			!(await loadInspectionMediaOwnerId(episode.inspectionId, transaction))
+			!(await loadInspectionMediaBilledUserId(episode.inspectionId, transaction))
 		) {
 			throw new Error("Inspection recording ended")
 		}

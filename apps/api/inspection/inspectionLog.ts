@@ -20,7 +20,8 @@ type LoadInspectionLogOptions = { userId: string | null; topic: typeof topics.$i
 
 /**
  * Loads an inspection Topic's newest Inspections, at most INSPECTION_LOG_LIMIT, and how many Inspections it has. A
- * failure reason is an editor's alone, and a podcast episode is a published one that the reader may listen to.
+ * failure reason is an editor's alone. What an own model key paid shows to the person who paid it alone. A podcast
+ * episode is a published one that the reader may listen to.
  */
 export async function loadInspectionLog({
 	userId,
@@ -48,6 +49,7 @@ export async function loadInspectionLog({
 			recoveryMetrics: inspections.recoveryMetrics,
 			findingUsage: inspections.findingUsage,
 			reportCard: reportCardWithoutMergedFindings,
+			billedUserId: inspections.billedUserId,
 		})
 		.from(inspections)
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
@@ -70,6 +72,7 @@ export async function loadInspectionLog({
 			providerPause,
 			customerModelCents,
 			inspectionPayer,
+			billedUserId,
 			...inspectionRow
 		}) => {
 			// show only published reasons and leave encrypted paths on the authorized report page
@@ -81,7 +84,7 @@ export async function loadInspectionLog({
 				...inspectionRow,
 				readReasons: toShownReadReasons({ readReasons: inspectionRow.readReasons, reportCard, recoveryMetrics }),
 				...(coverage.length ? { coverage } : {}),
-				...(userId === topic.ownerId && inspectionPayer === "customer"
+				...(userId === billedUserId && inspectionPayer === "customer"
 					? { customerModelCents, isProviderPaused: !!providerPause }
 					: {}),
 				startedAt: inspectionRow.startedAt.toISOString(),

@@ -65,7 +65,14 @@ export async function seedInspectionRecoveryFixture(
 		.insert(users)
 		.values({ id: ownerId, ...owner })
 		.onConflictDoNothing()
-	await db.insert(topics).values({ id: topicId, ownerId, name: "Fixture", inspectionKind: kind, visibility: "private" })
+	await db.insert(topics).values({
+		id: topicId,
+		ownerId,
+		name: "Fixture",
+		topicKind: "inspection",
+		inspectionKind: kind,
+		visibility: "private",
+	})
 
 	// use real foreign keys and encryption for all recovery records.
 	await db.insert(inspectionRepositories).values({
@@ -78,6 +85,7 @@ export async function seedInspectionRecoveryFixture(
 	await db.insert(inspections).values({
 		...identity,
 		id: inspectionId,
+		billedUserId: ownerId,
 		commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
 		progressRevision: 0,
 		trigger: "manual",
@@ -86,7 +94,7 @@ export async function seedInspectionRecoveryFixture(
 		inspectionKind: kind,
 		topicId,
 		commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
-		charge: { inspectionId, ownerId, reservedCents: 0 },
+		charge: { inspectionId, billedUserId: ownerId, reservedCents: 0 },
 		modulePaths: null,
 		progressRevision: 0,
 	}

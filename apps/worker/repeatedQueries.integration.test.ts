@@ -120,15 +120,15 @@ testOnDatabase("another caller of a reported query adds no issue, in a small rea
 // store an issue at the query and at each line that calls it, as an earlier Inspection of the same code left them
 async function storeQueryFindings(options: StoredCheckpointOptions): Promise<{ queryId: string; callerIds: string[] }> {
 	const querySite = { path: QUERY_PATH, line: 2 }
-	const storeAtLine = async (path: string, line: number): Promise<string> => {
-		const symbolRange = { symbolName: toFunctionName(path), startLine: line, endLine: line }
-		const symbolLines = readSymbolLines({ fileText: QUERY_FILES.get(path) ?? "", ...symbolRange })
+	const storeAtLine = async (filePath: string, line: number): Promise<string> => {
+		const symbolRange = { symbolName: toFunctionName(filePath), startLine: line, endLine: line }
+		const symbolLines = readSymbolLines({ fileText: QUERY_FILES.get(filePath) ?? "", ...symbolRange })
 		const { id } = await storeEarlierFinding(options, {
 			...symbolRange,
-			filePath: path,
+			filePath,
 			focusLine: line,
 			severity: "high",
-			qualityEvidence: { sites: [{ path, line }, querySite] },
+			qualityEvidence: { sites: [{ path: filePath, line }, querySite] },
 			symbolLinesHash: toSymbolLinesHash(symbolLines),
 		})
 		return id

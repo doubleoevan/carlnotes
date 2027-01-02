@@ -2,6 +2,7 @@
 // refusals of a repository over the user's limit or one they already inspect under the kind
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type DbHandle, db } from "@carlnotes/db"
+import { isOverRepositoryLimit } from "@carlnotes/db/inspectionPlan"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { parseGitHubRepositoryUrl } from "@carlnotes/pipeline/inspections/githubRepositoryUrl"
@@ -13,7 +14,6 @@ import {
 } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { and, eq } from "drizzle-orm"
-import { isOverRepositoryLimit } from "../authorization"
 import type {
 	InspectionCreateRefused,
 	InspectionCreateUnavailable,

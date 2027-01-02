@@ -15,6 +15,7 @@ import { socialRouteContracts } from "./socialRouteContracts"
 import { statusReadRouteContracts } from "./statusReadRouteContracts"
 import { teamRouteContracts } from "./teamRouteContracts"
 import { topicRouteContracts } from "./topicRouteContracts"
+import { topicTransferRouteContracts } from "./topicTransferRouteContracts"
 
 // how a route's body travels: json, a multipart form, or none
 type ApiRouteBody = { json: z.ZodType } | { multipart: z.ZodType }
@@ -95,4 +96,5 @@ export const API_ROUTE_CONTRACTS: Record<string, ApiRouteContract> = {
 	...statusReadRouteContracts,
 	...teamRouteContracts,
 	...topicRouteContracts,
+	...topicTransferRouteContracts,
 }

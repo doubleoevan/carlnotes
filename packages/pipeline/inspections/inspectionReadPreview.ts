@@ -2,14 +2,16 @@ import { inspectionSelectionPrice } from "@carlnotes/contracts/inspectionEstimat
 import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
 import { type InspectionSelection, inspectionSelectionPayload } from "@carlnotes/contracts/inspectionRepositories"
 import { INSPECTION_RECORDING_RESERVATION_CENTS, toInspectionReservationCents } from "@carlnotes/contracts/inspections"
-import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
+import type { InspectionReadPreviewInput, NextInspectionOwner } from "@carlnotes/contracts/inspectionWork"
 import type { PendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { authorizedRepositoryColumns, isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
+import { memoizeInRequest } from "@carlnotes/db/requestMemo"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { reportErrorName } from "@carlnotes/server/monitoring"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { eq } from "drizzle-orm"
 import {
@@ -19,10 +21,10 @@ import {
 } from "../stageTimeouts"
 import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { estimateInspectionRead } from "./estimateInspectionRead"
-import { canUseInspectionFileNotes, loadInspectionRepositoryWithBaseline } from "./inspectionReadEvidence"
+import { canUseInspectionFileNotes } from "./inspectionReadEvidence"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
-import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import { createNextOwnerReader, inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository, toStoredModulePaths } from "./measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
 import { loadReadBillingIdentity, loadReadQuotes, saveReadQuotes, toReadQuotesKey } from "./storedReadQuotes"
@@ -91,7 +93,7 @@ const SWEEP_READER_LIMITS = { timeLimitMs: 45_000, memoryLimitBytes: 512 * 1024 
 /**
  * Previews a Topic's next read. A person's preview runs on the inspections worker, so the api never holds a
  * repository's files. A client that polls gets "pending" while the preview runs. The sweep reads a small selection in
- * its own process.
+ * its own process. A next owner gets an estimate of what they would pay, or null if the estimate fails.
  */
 export async function previewInspectionReadOptions(
 	topicId: string,
@@ -101,10 +103,15 @@ export async function previewInspectionReadOptions(
 		includeFullInspection = false,
 		pendingWait,
 		draft,
-	}: InspectionReadOptions & { pendingWait?: PendingWait; draft?: InspectionSelection },
+		nextOwner,
+	}: InspectionReadOptions & {
+		pendingWait?: PendingWait
+		draft?: InspectionSelection
+		nextOwner?: NextInspectionOwner
+	},
 ): Promise<InspectionQuotes | "pending" | null> {
 	// a Topic that cannot be inspected has no quote
-	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull, draft)
+	const previewRepository = await loadPreviewRepository({ topicId, userId, ownerFull, draft, nextOwner })
 	if (!previewRepository) {
 		return null
 	}
@@ -141,25 +148,27 @@ export async function previewInspectionReadOptions(
 						encryptedModulePaths: encryptPrivateText(JSON.stringify(draft.modulePaths)),
 					}
 				: undefined,
+			nextOwner,
 		}
 		return (
 			(await runInspectionReadPreviewWorkflow(previewInput, toPreviewWaitMs(userId, pendingWait))) ??
-			defaultReadQuote(previewRepository, ownerFull)
+			toFailedEstimateQuotes({ previewRepository, ownerFull })
 		)
 	} catch (error) {
-		// a preview that still runs is pending for a client that polls. any other failure has the kind's default quote
+		// report a preview that still runs as pending to a client that polls
 		return error instanceof ReadPreviewWaitEndedError && pendingWait === "poll"
 			? "pending"
-			: defaultReadQuote(previewRepository, ownerFull)
+			: toFailedEstimateQuotes({ previewRepository, ownerFull })
 	}
 }
 
 // Separate in-flight estimates by commit, settings, model and selection without exposing private paths.
 function previewWorkflowKey(repository: PreviewRepository): string {
-	const { inspectionModel, commitSha, modulePaths, inspectionKind, repositoryRevision, isDraft } = repository
+	const { inspectionModel, commitSha, modulePaths, inspectionKind, repositoryRevision, isDraft, nextOwner } = repository
 	const selection = toModulePathsHash(modulePaths, inspectionKind)
+	const previewKeyParts = [commitSha, repositoryRevision, inspectionModel, selection, isDraft]
 	return new Bun.CryptoHasher("sha256")
-		.update(JSON.stringify([commitSha, repositoryRevision, inspectionModel, selection, isDraft]))
+		.update(JSON.stringify(nextOwner ? [...previewKeyParts, nextOwner] : previewKeyParts))
 		.digest("hex")
 }
 
@@ -201,6 +210,7 @@ export async function previewInspectionReadHere(
 		includeFullInspection = false,
 		draft: protectedDraft,
 		previewKey,
+		nextOwner,
 	}: InspectionReadPreviewInput,
 	signal?: AbortSignal,
 ): Promise<InspectionQuotes | null> {
@@ -211,7 +221,7 @@ export async function previewInspectionReadHere(
 				modulePaths: JSON.parse(decryptPrivateText(protectedDraft.encryptedModulePaths) ?? "null"),
 			})
 		: undefined
-	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull, draft)
+	const previewRepository = await loadPreviewRepository({ topicId, userId, ownerFull, draft, nextOwner })
 	if (!previewRepository || (previewKey && previewKey !== previewWorkflowKey(previewRepository))) {
 		return null
 	}
@@ -231,7 +241,11 @@ export async function previewInspectionReadHere(
 		if (signal?.aborted) {
 			throw error
 		}
-		return defaultReadQuote(previewRepository, ownerFull)
+		// report a failed estimate for a next owner, because the next owner then sees no estimate
+		if (nextOwner) {
+			reportErrorName(error, "inspection", { step: "nextOwnerEstimate" })
+		}
+		return toFailedEstimateQuotes({ previewRepository, ownerFull })
 	}
 }
 
@@ -243,7 +257,9 @@ export type PreviewRepository = Pick<
 > & {
 	repositoryRevision?: number
 	isDraft?: boolean
-	modelChanged?: boolean
+	// the user who pays for the read. this is the next owner of an offered Topic, and the Topic's owner otherwise
+	billedUserId: string
+	nextOwner?: NextInspectionOwner
 	reader: RepositoryReader
 	repository: RepositoryMetadata
 	commitSha: string
@@ -252,19 +268,22 @@ export type PreviewRepository = Pick<
 
 // load the Topic's repository row, the reader, GitHub's metadata of the repository and its default branch's commit.
 // return null if the Topic cannot be inspected or the user may not ask for a full read
-async function loadPreviewRepository(
-	topicId: string,
-	userId: string | null,
-	ownerFull: boolean,
-	draft?: InspectionSelection,
-): Promise<PreviewRepository | null> {
+async function loadPreviewRepository({
+	topicId,
+	userId,
+	ownerFull,
+	draft,
+	nextOwner,
+}: Pick<InspectionReadPreviewInput, "topicId" | "userId" | "ownerFull" | "nextOwner"> & {
+	draft?: InspectionSelection
+}): Promise<PreviewRepository | null> {
 	// read the authorized repository
 	const [row] = await db
 		.select(authorizedRepositoryColumns)
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
 	// reject missing or paused repositories and unauthorized full reads
-	if (!row || isInspectionBlocked(row) || ((ownerFull || draft) && row.ownerId !== userId)) {
+	if (!row || isPreviewBlocked(row, nextOwner) || ((ownerFull || draft) && row.ownerId !== userId)) {
 		return null
 	}
 	const { inspectionKind, inspectionModel, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha } = row
@@ -276,9 +295,13 @@ async function loadPreviewRepository(
 	) {
 		return null
 	}
-	// read current repository metadata
-	const reader = await inspectionRepositoryReader(topicId)
-	const repository = await reader.readRepositoryById(githubRepositoryId)
+	// read the current repository metadata once for each request, because a next owner's request estimates every
+	// Inspection of the repository
+	const reader = nextOwner ? await createNextOwnerReader(row, nextOwner) : await inspectionRepositoryReader(topicId)
+	const repositoryKey = JSON.stringify([nextOwner ?? topicId, githubRepositoryId, row.repositoryVisibility])
+	const repository = await memoizeInRequest(`preview-repository:${repositoryKey}`, () =>
+		reader.readRepositoryById(githubRepositoryId),
+	)
 	// check archive status and repository identity
 	if (
 		repository.isArchived ||
@@ -289,7 +312,9 @@ async function loadPreviewRepository(
 	}
 
 	// resolve the commit of the default branch
-	const commitSha = await reader.readDefaultBranchCommit(repository)
+	const commitSha = await memoizeInRequest(`preview-commit:${repositoryKey}`, () =>
+		reader.readDefaultBranchCommit(repository),
+	)
 	const repositoryRowFields = {
 		inspectableBytes: row.inspectableBytes,
 		inspectionKind,
@@ -297,21 +322,40 @@ async function loadPreviewRepository(
 		modulePaths: draft ? toStoredModulePaths(draft.modulePaths) : modulePaths,
 		repositoryRevision: row.updatedAt?.getTime(),
 		isDraft: !!draft,
-		modelChanged: draft && draft.inspectionModel !== inspectionModel,
 		ownerId,
+		billedUserId: nextOwner?.userId ?? ownerId,
+		nextOwner,
 		baseline: inspectedCommitSha,
 	}
 	return { topicId, reader, repository, commitSha, ...repositoryRowFields }
+}
+
+// check whether no read can start. the present owner's lost access doesn't stop a next owner's read
+function isPreviewBlocked(
+	repositoryRow: Pick<typeof inspectionRepositories.$inferSelect, "pausedAt" | "pauseReason" | "accessChange">,
+	nextOwner: NextInspectionOwner | undefined,
+): boolean {
+	return nextOwner
+		? repositoryRow.pausedAt !== null && repositoryRow.pauseReason !== "unavailable"
+		: isInspectionBlocked(repositoryRow)
+}
+
+// return the quote after a failed estimate. an owner gets the kind's default estimate and can start with it. a next
+// owner gets no quote
+function toFailedEstimateQuotes({
+	previewRepository,
+	ownerFull,
+}: {
+	previewRepository: PreviewRepository
+	ownerFull: boolean
+}): Promise<InspectionQuotes> | null {
+	return previewRepository.nextOwner ? null : defaultReadQuote(previewRepository, ownerFull)
 }
 
 // Keep the authorized commit, provider and selection pinned when an estimate cannot load.
 async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolean): Promise<InspectionQuotes> {
 	const { inspectionKind, inspectionModel, ownerId, topicId, modulePaths, commitSha, baseline } = repository
 	const { inspectionPayer, inspectionModelAlias } = await loadReadBillingIdentity(repository)
-	// Keep the saved reason even when the worker is unavailable and the commit has not changed.
-	const modelChanged =
-		repository.modelChanged ||
-		(await loadInspectionRepositoryWithBaseline({ topicId })).decodedBaseline.state === "modelChanged"
 	// Recover the selected file count when a shared read or a different workspace needs it.
 	const canUseSharedReads = await canUseInspectionFileNotes(inspectionKind, inspectionModel, inspectionPayer)
 	const measure = repository.isDraft || canUseSharedReads ? await measureRepository(repository).catch(() => null) : null
@@ -345,7 +389,7 @@ async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolea
 			customerHoldCents: reserved - platformHoldCents,
 			changedBytes: totalBytes,
 			totalBytes,
-			reasons: modelChanged ? ["model"] : ["coverage"],
+			reasons: ["coverage"],
 		},
 	}
 }

@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm"
 import { prepareInspectionProgressCommit, readInspectionProgress } from "./inspectionProgress"
 import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
-import { priorSkillAnswers } from "./inspectionSkillHistory"
+import { loadSkillReviewIdentities, priorSkillAnswers } from "./inspectionSkillHistory"
 
 setUpInspectionRecoveryTests()
 
@@ -23,9 +23,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const digest = "b".repeat(64)
 			const assignment = { registry: "npm" as const, name }
 			// Create a matching public assignment before its publication.
-			await db
-				.insert(topics)
-				.values({ id: topicId, ownerId: charge.ownerId, name, visibility: "public", packageSkill: assignment })
+			await db.insert(topics).values({
+				id: topicId,
+				ownerId: charge.billedUserId,
+				name,
+				visibility: "public",
+				topicKind: "skill",
+				packageSkill: assignment,
+			})
 			await db.insert(packageSkills).values({ name, slug: name, topicId })
 			try {
 				// Keep an executable check on the private row only.
@@ -101,7 +106,7 @@ test.skipIf(!isIsolatedInspectionDatabase)("recover a partial review once and ne
 	await withInspectionFixture("quality", async (options) => {
 		const {
 			topicId,
-			charge: { inspectionId },
+			charge: { inspectionId, billedUserId: ownerId },
 		} = options
 		const checkpoint = toInspectionCheckpointFixture("quality", 1)
 		const answers = { pair: { outcome: "unaffected" as const } }
@@ -122,5 +127,13 @@ test.skipIf(!isIsolatedInspectionDatabase)("recover a partial review once and ne
 		expect(row?.readEvidence).toBeNull()
 		expect(await priorSkillAnswers(topicId)).toEqual(answers)
 		expect(await priorSkillAnswers(crypto.randomUUID())).toBeUndefined()
+
+		// Expect an identity that names no user, model or payer, and one former identity that names all three.
+		await db.update(inspections).set({ readAlias: "fixture" }).where(eq(inspections.id, inspectionId))
+		const skillReviewSelection = { topicId, githubRepositoryId: 42, selection: "whole repository" }
+		expect(await loadSkillReviewIdentities(skillReviewSelection)).toEqual({
+			identity: JSON.stringify([topicId, 42, "whole repository"]),
+			formerIdentities: [JSON.stringify([ownerId, topicId, 42, "whole repository", "fixture", "platform"])],
+		})
 	})
 })

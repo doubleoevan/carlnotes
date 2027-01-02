@@ -69,7 +69,7 @@ import { isTopicPodcastEpisodeVideoEnabled } from "./workflows/recordPodcastEpis
 type StalePodcastEpisodeRow = StaleRow & {
 	scanId: string | null
 	topicId: string | null
-	ownerId: string
+	billedUserId: string
 	isManualScan: boolean
 	isFirstScan: boolean
 }
@@ -83,7 +83,7 @@ async function loadStalePodcastEpisodeRows(startedBefore: Date): Promise<StalePo
 			id: podcastEpisodes.id,
 			scanId: podcastEpisodes.scanId,
 			topicId: podcastEpisodes.topicId,
-			ownerId: podcastEpisodes.ownerId,
+			billedUserId: podcastEpisodes.billedUserId,
 			createdAt: podcastEpisodes.createdAt,
 			restartedAt: podcastEpisodes.restartedAt,
 			isManualScan: scans.isManual,
@@ -114,14 +114,14 @@ async function loadStalePodcastEpisodeRows(startedBefore: Date): Promise<StalePo
 // start a podcast episode's recording again with the input its Scan started it with, then record the restart on the
 // row. the recording reuses its row, its saved script, and its stored chapters
 async function restartPodcastEpisodeRecording(staleRow: StalePodcastEpisodeRow): Promise<RestartOutcome> {
-	const { scanId, topicId, ownerId, isManualScan, isFirstScan } = staleRow
+	const { scanId, topicId, billedUserId, isManualScan, isFirstScan } = staleRow
 	if (!scanId || !topicId) {
 		throw new Error(`podcast episode ${staleRow.id} has no Scan or no Topic to record from`)
 	}
 
 	// the same workflow, id, queue, and input as the Scan's own child start
 	const trigger = toScanTrigger({ isManual: isManualScan, isFirstScan })
-	await startPodcastEpisodeRecordingWorkflow({ scanId, topicId, billedUserId: ownerId, trigger })
+	await startPodcastEpisodeRecordingWorkflow({ scanId, topicId, billedUserId, trigger })
 	return recordRestart(podcastEpisodes, staleRow.id, "recording")
 }
 
@@ -135,14 +135,14 @@ export const STALE_PODCAST_EPISODES: ReapedKind<StalePodcastEpisodeRow> = {
 	failRow: (staleRow, reason) => failPodcastEpisode({ podcastEpisodeId: staleRow.id, reason }),
 }
 
-// an Inspection still running past its limit, with what its restart reads: its owner, its kind, the stage it reached,
-// and what it spent in dollars
+// an Inspection still running past its limit, with what its restart reads: its billed user, its kind, the stage that it
+// reached, and its cost in dollars
 type StaleInspectionRow = StaleRow & {
 	progressRevision?: number | null
 	customerHoldCents?: number
 	findingBudgetCents?: number | null
 	readEstimateCents?: number | null
-	ownerId: string
+	billedUserId: string
 	inspectionKind: InspectionKind
 	stage: InspectionStage
 	cost: string
@@ -156,7 +156,7 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 		.select({
 			id: inspections.id,
 			topicId: inspections.topicId,
-			ownerId: inspections.ownerId,
+			billedUserId: inspections.billedUserId,
 			inspectionKind: inspections.inspectionKind,
 			stage: inspections.stage,
 			cost: inspections.cost,
@@ -188,14 +188,14 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 
 // recover the paid report before considering a legacy restart
 async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<RestartOutcome> {
-	const { id: inspectionId, ownerId, inspectionKind, stage, cost } = staleRow
+	const { id: inspectionId, billedUserId, inspectionKind, stage, cost } = staleRow
 	if (staleRow.progressRevision != null && (await recoverInterruptedInspection(inspectionId, "error", true))) {
 		return "recovered"
 	}
 	if (
 		(await restartInspection({
 			inspectionId,
-			ownerId,
+			billedUserId,
 			inspectionKind,
 			stage,
 			cost,

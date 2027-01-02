@@ -128,6 +128,7 @@ async function runStorageEncryptionCanary(localS3Bucket: LocalS3Bucket): Promise
 			id: inspectionTopicId,
 			ownerId: topicOwnerId,
 			name: "Storage encryption test",
+			topicKind: "inspection",
 			inspectionKind: "performance",
 			visibility: "invite",
 		})
@@ -321,7 +322,7 @@ async function seedInspectionVideoFixtures(): Promise<void> {
 		id: inspectionPodcastEpisodeId,
 		inspectionId: privateInspectionId,
 		topicId: inspectionTopicId,
-		ownerId: topicOwnerId,
+		billedUserId: topicOwnerId,
 		kind: "inspection",
 		status: "published",
 		season: 2026,

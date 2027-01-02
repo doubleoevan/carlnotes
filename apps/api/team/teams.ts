@@ -1,6 +1,10 @@
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
 import { clearPages } from "@carlnotes/db/clearPages"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import {
+	assertPersonalSourcesConverted,
+	lockPersonalSourcesTopic,
+	lockTopicWithSameOwner,
+} from "@carlnotes/db/personalSourcesLocks"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
@@ -16,6 +20,7 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm"
 import { isLeaderRole } from "../authorization"
 import { deleteTopicListenerTokens } from "../podcast/podcastFeedTokens"
 import { toTopicAccessFilter } from "../topic/permissions"
+import { saveSkillTeamLanguage } from "../topic/skillTeam"
 import { updateTopicSubscriberCount } from "../topic/subscriberCounts"
 import { saveTeamTopicSubscriptions, toTeamRole } from "./members"
 
@@ -65,6 +70,8 @@ export async function addTopicToTeam(
 		addTopicInTransaction(transaction, userId, teamId, topicId),
 	)
 	if (addTopicResult === "added") {
+		// store the Skill's language on the Team, if the Topic is a Skill
+		void saveSkillTeamLanguage(userId, topicId)
 		if (changes) {
 			// rebuild the Topic's and the platform's Dashboards after the save, and clear the visitor pages now
 			changes.topicIds.push(topicId)
@@ -183,6 +190,90 @@ async function addTopicInTransaction(
 }
 
 /**
+ * Takes a topic out of a team in the caller's transaction, and returns the members whose subscription ended with it.
+ * The named owner keeps their own subscription.
+ */
+export async function detachTopicFromTeam(
+	transaction: DbTransaction,
+	{ topicId, teamId, ownerId }: { topicId: string; teamId: string; ownerId: string | null },
+): Promise<string[]> {
+	// the team's active members, who lose their subscription unless another of their teams has the topic
+	const teamMemberRows = await transaction
+		.select({ userId: teamMembers.userId })
+		.from(teamMembers)
+		.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true)))
+
+	// end both ways that the team can have the topic: the owning column and the shared-in row
+	const ownedTopicRows = await transaction
+		.update(topics)
+		.set({ teamId: null })
+		.where(and(eq(topics.id, topicId), eq(topics.teamId, teamId)))
+		.returning({ id: topics.id })
+	await transaction.delete(teamTopics).where(and(eq(teamTopics.teamId, teamId), eq(teamTopics.topicId, topicId)))
+
+	// if this team was the owning team, the oldest other team that has the topic and that the topic's owner leads becomes
+	// the owning team
+	if (ownedTopicRows.length > 0 && ownerId) {
+		const [nextOwningTeam] = await transaction
+			.select({ teamId: teamTopics.teamId })
+			.from(teamTopics)
+			.innerJoin(
+				teamMembers,
+				and(eq(teamMembers.teamId, teamTopics.teamId), eq(teamMembers.userId, ownerId), eq(teamMembers.role, "leader")),
+			)
+			.where(eq(teamTopics.topicId, topicId))
+			.orderBy(teamTopics.createdAt)
+			.limit(1)
+
+		// store the next owning team on the topic, and delete the team's share row
+		if (nextOwningTeam) {
+			await transaction.update(topics).set({ teamId: nextOwningTeam.teamId }).where(eq(topics.id, topicId))
+			await transaction
+				.delete(teamTopics)
+				.where(and(eq(teamTopics.teamId, nextOwningTeam.teamId), eq(teamTopics.topicId, topicId)))
+		}
+	}
+
+	// the active members of the other teams that the topic is shared with, who keep their subscription
+	const coveredMemberIds = transaction
+		.select({ userId: teamMembers.userId })
+		.from(teamMembers)
+		.innerJoin(teamTopics, eq(teamTopics.teamId, teamMembers.teamId))
+		.where(and(eq(teamTopics.topicId, topicId), eq(teamMembers.isActive, true)))
+
+	// the active members of the topic's owning team, who keep their subscription too
+	const owningTeamMemberIds = transaction
+		.select({ userId: teamMembers.userId })
+		.from(teamMembers)
+		.innerJoin(topics, eq(topics.teamId, teamMembers.teamId))
+		.where(and(eq(topics.id, topicId), eq(teamMembers.isActive, true)))
+
+	// leave out the topic's owner, and stop if no other member is left
+	const teamMemberIds = teamMemberRows.map((teamMemberRow) => teamMemberRow.userId).filter((id) => id !== ownerId)
+	if (teamMemberIds.length === 0) {
+		return []
+	}
+
+	// end the subscription of every other member
+	const deactivatedSubscriptionRows = await transaction
+		.update(subscriptions)
+		.set({ isActive: false, isEmailEnabled: false })
+		.where(
+			and(
+				eq(subscriptions.topicId, topicId),
+				inArray(subscriptions.subscriberUserId, teamMemberIds),
+				notInArray(subscriptions.subscriberUserId, coveredMemberIds),
+				notInArray(subscriptions.subscriberUserId, owningTeamMemberIds),
+			),
+		)
+		.returning({ subscriberUserId: subscriptions.subscriberUserId })
+
+	// update the stored count after the deactivations, and return the members who lost a subscription
+	await updateTopicSubscriberCount(topicId, transaction)
+	return deactivatedSubscriptionRows.map((deactivatedSubscriptionRow) => deactivatedSubscriptionRow.subscriberUserId)
+}
+
+/**
  * Detach a topic from the team, ending team access while ownership never moved.
  */
 export async function removeTopicFromTeam(
@@ -202,84 +293,11 @@ export async function removeTopicFromTeam(
 
 	// scoped to this team, so a stale id cannot detach through it
 	const deactivatedSubscriberUserIds = await db.transaction(async (transaction) => {
-		// the team's active members, whose subscriptions the deactivation below is scoped to
-		const teamMemberRows = await transaction
-			.select({ userId: teamMembers.userId })
-			.from(teamMembers)
-			.where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.isActive, true)))
-
-		// whichever way this team has it ends: the owning column or the shared-in row
-		await transaction
-			.update(topics)
-			.set({ teamId: null })
-			.where(and(eq(topics.id, topicId), eq(topics.teamId, teamId)))
-		await transaction.delete(teamTopics).where(and(eq(teamTopics.teamId, teamId), eq(teamTopics.topicId, topicId)))
-
-		// when the owning team lets go, the oldest team with it that the topic's owner leads becomes the owning team
-		if (topic && topic.teamId === teamId) {
-			const [nextOwningTeam] = await transaction
-				.select({ teamId: teamTopics.teamId })
-				.from(teamTopics)
-				.innerJoin(
-					teamMembers,
-					and(
-						eq(teamMembers.teamId, teamTopics.teamId),
-						eq(teamMembers.userId, topic.ownerId),
-						eq(teamMembers.role, "leader"),
-					),
-				)
-				.where(eq(teamTopics.topicId, topicId))
-				.orderBy(teamTopics.createdAt)
-				.limit(1)
-
-			// the next owning team's share row becomes the owning-team column
-			if (nextOwningTeam) {
-				await transaction.update(topics).set({ teamId: nextOwningTeam.teamId }).where(eq(topics.id, topicId))
-				await transaction
-					.delete(teamTopics)
-					.where(and(eq(teamTopics.teamId, nextOwningTeam.teamId), eq(teamTopics.topicId, topicId)))
-			}
+		// the topic keeps the owner whose rights were checked. a takeover locks it before the first write too
+		if (topic) {
+			await lockTopicWithSameOwner(transaction, { id: topicId, ownerId: topic.ownerId })
 		}
-
-		// members still reached through another team that has it keep their subscription
-		const coveredMemberIds = transaction
-			.select({ userId: teamMembers.userId })
-			.from(teamMembers)
-			.innerJoin(teamTopics, eq(teamTopics.teamId, teamMembers.teamId))
-			.where(and(eq(teamTopics.topicId, topicId), eq(teamMembers.isActive, true)))
-
-		// the owning team's members count as covered the same way
-		const owningTeamMemberIds = transaction
-			.select({ userId: teamMembers.userId })
-			.from(teamMembers)
-			.innerJoin(topics, eq(topics.teamId, teamMembers.teamId))
-			.where(and(eq(topics.id, topicId), eq(teamMembers.isActive, true)))
-
-		// leave out the topic's owner, and stop if no other member is left
-		const teamMemberIds = teamMemberRows
-			.map((teamMemberRow) => teamMemberRow.userId)
-			.filter((id) => id !== topic?.ownerId)
-		if (teamMemberIds.length === 0) {
-			return []
-		}
-
-		// everyone else loses the subscription it fanned out
-		const deactivatedSubscriptionRows = await transaction
-			.update(subscriptions)
-			.set({ isActive: false, isEmailEnabled: false })
-			.where(
-				and(
-					eq(subscriptions.topicId, topicId),
-					inArray(subscriptions.subscriberUserId, teamMemberIds),
-					notInArray(subscriptions.subscriberUserId, coveredMemberIds),
-					notInArray(subscriptions.subscriberUserId, owningTeamMemberIds),
-				),
-			)
-			.returning({ subscriberUserId: subscriptions.subscriberUserId })
-
-		// update the stored count after the deactivations, and return the members who lost a subscription
-		await updateTopicSubscriberCount(topicId, transaction)
-		return deactivatedSubscriptionRows.map((deactivatedSubscriptionRow) => deactivatedSubscriptionRow.subscriberUserId)
+		return detachTopicFromTeam(transaction, { topicId, teamId, ownerId: topic?.ownerId ?? null })
 	})
 
 	// delete the podcast feed token of each member who lost the subscription, drop the visitors' copies of the

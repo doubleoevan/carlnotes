@@ -45,13 +45,13 @@ export async function writeInspectionFindingTitlesActivity({
 			await refreshReportChapterTitlesAndRanks(inspectionId)
 			return
 		}
-		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
+		const { topicId, billedUserId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingTitles", () =>
 			writeInspectionFindingTitles({ topicId, inspectionKind }),
 		)
 		await chargeInspection({
 			inspectionId,
-			ownerId,
+			billedUserId,
 			reservedCents,
 			dollars,
 			stepKey: isDurable ? "findingTitles" : undefined,
@@ -83,13 +83,13 @@ export async function rankInspectionFindingsActivity({
 			await refreshReportChapterTitlesAndRanks(inspectionId)
 			return
 		}
-		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
+		const { topicId, billedUserId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingRanks", () =>
 			rankInspectionFindings({ topicId, inspectionKind }),
 		)
 		await chargeInspection({
 			inspectionId,
-			ownerId,
+			billedUserId,
 			reservedCents,
 			dollars,
 			stepKey: isDurable ? "findingRanks" : undefined,

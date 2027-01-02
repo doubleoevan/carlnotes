@@ -1,7 +1,12 @@
 // podcast episode shape tests: each topic's latest podcast episode with its chapters or as a summary with its chapter
 // count, limited to what the user may listen to, and whether the player may ask carl and vienna about it
 import { afterEach, expect, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
+import {
+	ADMIN_USER_ACCESS_ROW,
+	restoreConnectionPool,
+	stubConnectionPool,
+	toTableRow,
+} from "@carlnotes/db/connectionPoolStub"
 import { podcastEpisodeChapters } from "@carlnotes/db/schema/podcast"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
@@ -132,6 +137,34 @@ test("a summary of each topic's latest podcast episode counts its chapters in on
 	expect(chapterQueries[0]?.values).toEqual(["public-episode"])
 })
 
+test("an admin's table of somebody else's topics plays no podcast episode of an inspection that the admin can't open", async () => {
+	// the podcast episode of an inspection, and the topics that the admin may open
+	Bun.env.PODCAST_SPEECH_MODEL = "test-speech-model"
+	let viewableTopicRows: unknown[][] = []
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "episodes"')) {
+			return [[...toTopicPodcastEpisodeRow("security-episode", "security-topic"), "inspection", "security", null]]
+		}
+		// the admin's access row, then the topics of the query that the admin may open
+		if (text.includes('from "users" where "users"."id"')) {
+			return [ADMIN_USER_ACCESS_ROW]
+		}
+		return text.startsWith('select "id" from "topics"') ? viewableTopicRows : []
+	})
+
+	// the same read with and without an invite to the inspection
+	const loadPlayableTopicIds = async (userId: string): Promise<string[]> => [
+		...(await loadLatestPodcastEpisodeSummaries([toTopicRow("security-topic", "invite")], userId)).keys(),
+	]
+	expect(await loadPlayableTopicIds("admin-1")).toEqual([])
+	viewableTopicRows = [["security-topic"]]
+	expect(await loadPlayableTopicIds("admin-1")).toEqual(["security-topic"])
+
+	// the inspection's owner plays the podcast episode without a view check
+	viewableTopicRows = []
+	expect(await loadPlayableTopicIds("owner-1")).toEqual(["security-topic"])
+})
+
 test("summaries keep their order, an episode with no chapter row counts none, and each says if it has a film", async () => {
 	// two podcast episodes, and a chapter count and a ready film for the second alone
 	const sentQueries = stubConnectionPool(({ text }) => {
@@ -211,6 +244,7 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 			name: "Agents",
 			visibility: "public",
 			imageHash: null,
+			topicKind: "topic",
 			inspectionKind: null,
 			packageSkill: null,
 		},

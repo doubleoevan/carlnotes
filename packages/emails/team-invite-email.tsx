@@ -5,7 +5,7 @@ import { SITE_URL } from "@carlnotes/contracts/site"
 import { Link } from "@react-email/components"
 import { render } from "@react-email/render"
 import type { ReactElement } from "react"
-import AuthEmail, { type AuthEmailProps } from "./auth-email"
+import AuthEmail, { type AuthEmailProps, INVITE_CLOSING_NOTE } from "./auth-email"
 import { summaryLink } from "./emailShell"
 
 export type TeamInviteEmailProps = {
@@ -51,7 +51,7 @@ function toAuthEmailProps({
 		buttonLabel: "Join the team",
 		url: inviteUrl,
 		linkNote: `This invite was sent to ${recipientEmail}. Sign up or log in and the team opens for you. Joining is your call once you've had a look.`,
-		closingNote: "Not interested? Ignore this email and nothing will change.",
+		closingNote: INVITE_CLOSING_NOTE,
 		appUrl,
 	}
 }

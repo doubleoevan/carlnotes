@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
-import * as authorization from "@carlnotes/db/authorization"
-import * as execution from "@carlnotes/db/inspectionExecution"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import {
 	inspectionConnections,
 	inspectionModelCalls,
@@ -12,7 +12,7 @@ import {
 import { customerGrant } from "@carlnotes/models/inspectionGrantTestFixtures"
 import { eq } from "drizzle-orm"
 import * as temporal from "../temporalClient"
-import { loadInspectionMediaOwnerId } from "./inspectionMediaAccess"
+import { loadInspectionMediaBilledUserId } from "./inspectionMediaAccess"
 import { retryPausedProvider, verifyPausedProvider } from "./inspectionProviderRecovery"
 import { recoverInterruptedInspection } from "./inspectionPublication"
 import { isIsolatedInspectionDatabase } from "./inspectionRecoveryFixtures"
@@ -27,17 +27,17 @@ setUpInspectionRecoveryTests()
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"retry an outage without transferring the payer or publishing a snapshot alone",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			const startRecording = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
 			await retryPausedProvider(inspectionId, 30000)
-			expect(await loadInspectionMediaOwnerId(inspectionId)).toBe(ownerId)
+			expect(await loadInspectionMediaBilledUserId(inspectionId)).toBe(ownerId)
 			expect(await recoverInterruptedInspection(inspectionId, "error")).toBe(false)
 			// Losing the grant must prevent further access to the recording.
 			await db
 				.update(inspectionRepositories)
 				.set({ repositoryVisibility: "private" })
 				.where(eq(inspectionRepositories.topicId, topicId))
-			expect(await loadInspectionMediaOwnerId(inspectionId)).toBeUndefined()
+			expect(await loadInspectionMediaBilledUserId(inspectionId)).toBeUndefined()
 			expect(startRecording).not.toHaveBeenCalled()
 			// Leave a zero-work interruption to the failure handler.
 			const [inspectionRow] = await db
@@ -52,12 +52,12 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a durable provider pause resumes only after the last charge settles",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			// Keep the original payer, model and spending grant through the outage.
 			const grant = { ...customerGrant, ownerId }
-			spyOn(authorization, "hasInspectionPlan").mockResolvedValue(true)
-			spyOn(execution, "loadInspectionPayer").mockResolvedValue("customer")
-			const recheck = spyOn(execution, "customerInspectionGrant").mockResolvedValue(grant)
+			spyOn(inspectionPlan, "hasInspectionPlan").mockResolvedValue(true)
+			spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
+			const recheck = spyOn(inspectionBillingPin, "customerInspectionGrant").mockResolvedValue(grant)
 			await db.insert(inspectionConnections).values({
 				ownerId,
 				version: grant.version,

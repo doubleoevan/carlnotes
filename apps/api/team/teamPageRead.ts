@@ -3,7 +3,6 @@
 import type { TeamUserState } from "@carlnotes/contracts/pageUserStates"
 import type { TeamPageResponse, TeamTopicCardsPage, TeamTopicsPage } from "@carlnotes/contracts/teams"
 import type { TopicPostCardsPage } from "@carlnotes/contracts/topicPosts"
-import type { TopicFeedKind } from "@carlnotes/contracts/topics"
 import { loadTeamPageAccess, type TeamPageAccess } from "@carlnotes/db/teamPageAccess"
 import { readVisitorPage, toVisitorTeamPageKey } from "@carlnotes/db/visitorPageCaches"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -121,28 +120,29 @@ export async function readTeamTopicPostCards(
 	return { topicPosts: topicPostCards, totalCount: topicPostCardsPage?.totalCount ?? topicPostCards.length }
 }
 
-// the reader, null for a visitor, the team, the zero-based page, and the one topic kind the page keeps, if any
-type ReadTeamTopicCardsOptions = { userId: string | null; teamId: string; page: number; topicKind?: TopicFeedKind }
+// the reader, null for a visitor, the team, the zero-based page, and the kinds of Topic the page keeps, if the read
+// names any
+type ReadTeamTopicCardsOptions = { userId: string | null; teamId: string; page: number; topicFeedKindsQuery?: string }
 
 /**
- * Reads only the requested page of topic cards, of one topic kind if the read names one, after checking the reader can
- * open the team. A member reads every topic's card, and anyone else the public topics' cards alone.
+ * Reads only the requested page of topic cards, of the kinds of Topic that the read names, if any, after checking the
+ * reader can open the team. A member reads every topic's card, and anyone else the public topics' cards alone.
  */
 export async function readTeamTopicCards({
 	userId,
 	teamId,
 	page,
-	topicKind,
+	topicFeedKindsQuery,
 }: ReadTeamTopicCardsOptions): Promise<TeamTopicCardsPage | null> {
 	const teamPageAccess = await loadOpenTeamPageAccess(userId, teamId)
 	if (!teamPageAccess) {
 		return null
 	}
 
-	// the page of the cards that the reader sees, of one topic kind if the read names one
+	// the page of the cards that the reader sees, of the kinds of Topic that the read names, if any
 	const topicFilter = and(
 		toShownTeamTopicFilter({ teamId, isAllTopicsShown: Boolean(teamPageAccess.role) }),
-		toTopicFeedKindFilter(topicKind),
+		toTopicFeedKindFilter(topicFeedKindsQuery),
 	)
 	const { rows: topicRows, position: topicCardsPagePosition } = await loadTeamTopicCardRowPage(topicFilter, page)
 	return { topicCards: await toTopicCards(topicRows, userId), totalCount: topicCardsPagePosition.totalCount }

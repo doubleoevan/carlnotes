@@ -903,7 +903,7 @@ filled in by hand.
      models configured in `litellm-config.yaml`. If Anthropic's credit runs out, an inspection pauses for up to an hour
      and then ends. A new start within seven days of the first goes on from its last saved step.
    - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection and
-     every Skill guide. A guide's sections take 4 to 102 requests. A worker keeps them until the guide is read, for a
+     every Skill guide. A guide's sections take 4 to 105 requests. A worker keeps them until the guide is read, for a
      day at most.
    - crates.io: one request a second, shared by every inspection. It has no key and no plan. More worker replicas do not
      make the lookups of Rust crates faster.
@@ -1435,3 +1435,66 @@ Use the [telemetry coverage table](telemetry-coverage.md) to check each release.
 5. In [Doppler](https://dashboard.doppler.com/) create a dedicated publisher config with production database, monitoring and cache invalidation settings. Include the worker’s `LITELLM_BASE_URL` and `LITELLM_MASTER_KEY` for bounded repairs. Verify the Inspection full-read alias `health-inspection-security-full` resolves only to `anthropic/claude-opus-5-6` and advertises all four token prices. Keep the job suspended until the entry suite meets the recall target. Set `SKILLS_REPOSITORY=carlnotes/skills`, `SKILLS_GITHUB_APP_CLIENT_ID` to the new client ID and `SKILLS_GITHUB_APP_PRIVATE_KEY` to its multiline PEM. Keep these keys out of shared configs. Bind a config-scoped service token to the new job only.
 6. Create the [Northflank](https://app.northflank.com/) cron job `skills-publish` from the worker image. Use `bun run skills:publish`, UTC `*/5 * * * *`, one concurrent run and a four-minute timeout. Add the job to worker releases. After the first Sentry check-in add `skills-publish` to **prd: monitors (uptime + error spike)**. Verify notification routing and an idle run before assigning packages.
 7. Edit Hono and Zod through the ordinary Topic form. Review the resulting PRs, failed entries and readback. Disable the job and revoke the dedicated App token to stop publication. That stops no guide that a worker is reading, and neither does pausing `scan-sweep`. Clear the package from its Topic to stop its guide. To stop every guide, pause `scan-sweep` and terminate the `skills-guide:` workflows in Temporal, which takes up to a minute to reach a running guide. Keep the additive data for recovery.
+
+## Open Source Releases and new Skills
+
+Only an admin makes these Topics.
+
+**Open Source Releases** lists the new major versions of widely used packages. Choose **New topic**, then
+**Inspection**, then **Releases**. That makes the Topic, starts its first Scan and opens it. An installation has one, so
+afterwards the same choice opens it. Its Scan needs `GITHUB_PUBLIC_TOKEN`.
+
+**A Skill** follows one package. Press **Make a Skill** at the end of a release's row in Open Source Releases, then
+confirm. The server fills in every field and starts the first Scan. If it can't confirm the package, or you lead no Team
+for its language, the form opens with that field marked. To start from the form, choose **Skill** in the same menu and
+fill in **Language** and **Package**:
+
+| Language | Package |
+|---|---|
+| JavaScript, TypeScript, Vue, Svelte | The name on npm, such as `hono` |
+| Go | The module's full path with its major suffix, such as `github.com/redis/go-redis/v9` |
+| Java, Kotlin | The Maven group and artifact with a colon between them, such as `com.google.guava:guava` |
+| Swift | `owner/repository` or the public GitHub address. A fork has its own Skill |
+| Python, Rust, .NET, PHP, Ruby | The name in the language's registry |
+
+For Swift only a stable release tag such as `v2.0.0` names a version. The verifier compiles Swift examples offline on
+Linux. A package that needs Xcode, an Apple framework, a simulator or a dependency that the verifier can't pin gets a
+coverage note in place of an entry.
+
+**The article about Inspections** is a Topic Post. Once it is public, set its path as `EXPLAINER_ARTICLE.path` in
+`packages/contracts/inspectionsExplainer.ts` and link it from the docs page about Inspections in the same change. After
+the deploy, each Skill and Open Source Releases publishes it as a link Topic Post at the next Scan.
+
+## Offer an Inspection to another account
+
+Only an admin who owns an Inspection can offer it, for example to the company whose public repository we inspected. The
+person who accepts needs no admin rights. [Take over an
+inspection](src/content/docs/inspections/take-over-an-inspection.md) tells them what they get.
+
+1. Sign in with the account that owns the Inspection and wait until its report, podcast episode and film are finished.
+   Nobody can take an Inspection over while it runs. A report from the last day also has to finish its podcast episode,
+   its film and its email first.
+2. Turn **Pause** on under **Edit inspection**, so that no run starts while the offer is open.
+3. Choose **Transfer inspection** in the actions menu. Find the person by username or email. For somebody without an
+   account, type the full email address.
+4. Every Inspection of the same repository that you own is switched on. Switch off what you keep. The dialog says who
+   can still read each one and until when its first full read counts.
+5. Press **Send offer**. The person gets one email. It holds no issue, no grade of Security, and nothing about a private
+   repository.
+
+| Limit | Value |
+|---|---|
+| Offers of one admin in a day | 20 |
+| Open offers for one Inspection | One. **Withdraw** in the same dialog ends it |
+| End of an offer | After 30 days, or earlier on the day when the first full read is 90 days old |
+
+You get an email when the person accepts. Activity also shows when they decline or the offer ends. After a takeover:
+
+- Your earlier costs stay on your account. No run of the new owner is billed to you, and your API key, your model
+  provider and your GitHub access are never used for it again.
+- You still read Performance, Code Quality and Tech Stack of a public repository, as a follower. Security and every
+  Inspection of a private repository close for you and for all followers. Being an admin doesn't open them.
+- The Inspection leaves your Teams and keeps its address, its history and its README badge.
+
+An offer needs `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Without them the dialog says that the email didn't go out, and
+nothing is offered.

@@ -9,6 +9,11 @@ import { render } from "@react-email/render"
 import type { CSSProperties, ReactElement, ReactNode } from "react"
 import { EmailIntro, EmailShell, footerText } from "./emailShell"
 
+/**
+ * The closing note of an email that invites a person or offers a Topic to them.
+ */
+export const INVITE_CLOSING_NOTE = "Not interested? Ignore this email and nothing will change."
+
 // what an auth email says. the link is the point, and everything else is one sentence around it
 export type AuthEmailProps = {
 	heading: string

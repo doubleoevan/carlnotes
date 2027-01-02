@@ -92,6 +92,21 @@ export function toUtcDay(moment: Date): string {
 	return moment.toISOString().slice(0, 10)
 }
 
+// the format of a full UTC date, such as January 30, 2027
+const FULL_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+	month: "long",
+	day: "numeric",
+	year: "numeric",
+	timeZone: "UTC",
+})
+
+/**
+ * Returns a time's UTC day written out, as in January 30, 2027.
+ */
+export function toUtcDateText(moment: Date): string {
+	return FULL_DATE_FORMAT.format(moment)
+}
+
 /**
  * Returns the last completed UTC day before now, yesterday's ISO date.
  */

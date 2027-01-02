@@ -4,8 +4,8 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
 import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
-import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import * as installedReader from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import {
 	addDueInspectionRepository,
@@ -213,7 +213,7 @@ test("a repository read in the last day asks no plan, and an unread or stale one
 	await runScheduledInspectionsStage()
 
 	// the plan is asked of the two repositories the sweep reads, once each
-	const hasInspectionPlanSpy = authorization.hasInspectionPlan as unknown as { mock: { calls: unknown[][] } }
+	const hasInspectionPlanSpy = inspectionPlan.hasInspectionPlan as unknown as { mock: { calls: unknown[][] } }
 	expect(hasInspectionPlanSpy.mock.calls.map((hasInspectionPlanCall) => hasInspectionPlanCall[2])).toEqual([2, 3])
 	expect(readRepositoryIds).toEqual([2, 3])
 })
@@ -227,7 +227,7 @@ test("a pending push read in the last day still asks the plan once", async () =>
 	})
 	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
 	await runScheduledInspectionsStage(new Date(NOW.getTime() + DAY_MS))
-	expect(authorization.hasInspectionPlan).toHaveBeenCalledTimes(1)
+	expect(inspectionPlan.hasInspectionPlan).toHaveBeenCalledTimes(1)
 })
 
 test("the sweep reads Inspection Repositories and their histories a page of 500 Topics at a time", async () => {

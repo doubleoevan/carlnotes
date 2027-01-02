@@ -3,6 +3,7 @@
 import { mock, spyOn } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import * as dispatchInspection from "@carlnotes/pipeline/inspections/dispatchInspection"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import {
@@ -39,7 +40,7 @@ type StubbedInspectionTopicCreate = {
 	// the spies each test may change
 	gateSpy: ReturnType<typeof spyOn<typeof authorization, "isAllowed">>
 	topicsRemainingSpy: ReturnType<typeof spyOn<typeof authorization, "topicsRemaining">>
-	repositoryLimitSpy: ReturnType<typeof spyOn<typeof authorization, "isOverRepositoryLimit">>
+	repositoryLimitSpy: ReturnType<typeof spyOn<typeof inspectionPlan, "isOverRepositoryLimit">>
 	startCheckSpy: ReturnType<typeof spyOn<typeof startInspectionModule, "checkInspectionStart">>
 	reserveSpy: ReturnType<typeof spyOn<typeof dispatchInspection, "reserveAndStartInspection">>
 }
@@ -114,7 +115,7 @@ export function stubCreateInspectionTopic(): void {
 	spyOn(moderation, "toObjectionableCategory").mockResolvedValue(null)
 	stubbedInspectionTopicCreate.gateSpy = spyOn(authorization, "isAllowed").mockResolvedValue(true)
 	stubbedInspectionTopicCreate.topicsRemainingSpy = spyOn(authorization, "topicsRemaining").mockResolvedValue(3)
-	stubbedInspectionTopicCreate.repositoryLimitSpy = spyOn(authorization, "isOverRepositoryLimit").mockResolvedValue(
+	stubbedInspectionTopicCreate.repositoryLimitSpy = spyOn(inspectionPlan, "isOverRepositoryLimit").mockResolvedValue(
 		false,
 	)
 	stubbedInspectionTopicCreate.startCheckSpy = spyOn(startInspectionModule, "checkInspectionStart").mockResolvedValue(

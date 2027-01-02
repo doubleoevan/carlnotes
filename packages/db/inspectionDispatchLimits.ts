@@ -9,7 +9,7 @@ import {
 	lockInspectionProvider,
 	withInspectionReservation,
 } from "./inspectionExecution"
-import { loadInspectionMediaOwnerId } from "./inspectionMedia"
+import { loadInspectionMediaBilledUserId } from "./inspectionMedia"
 import { inspectionModelCalls, inspections } from "./schema/inspections"
 
 /**
@@ -134,14 +134,14 @@ export async function reserveInspectionModelAttempt(
 	const { id: modelAttemptId, inspectionId, startedAt, payer: inspectionPayer } = measurement
 	await withInspectionReservation(inspectionId, async (transaction) => {
 		// Use the same lock order as connection edits and initial reservations.
-		const [inspectionOwner] = await transaction
-			.select({ id: inspections.ownerId })
+		const [billedUser] = await transaction
+			.select({ id: inspections.billedUserId })
 			.from(inspections)
 			.where(eq(inspections.id, inspectionId))
-		if (inspectionPayer === "customer" && inspectionOwner?.id) {
-			await lockInspectionProvider(transaction, inspectionOwner.id)
+		if (inspectionPayer === "customer" && billedUser?.id) {
+			await lockInspectionProvider(transaction, billedUser.id)
 		}
-		// Read the current hold under the owner lock.
+		// Read the current hold under the billed user's provider lock.
 		const [inspectionRow] = await transaction
 			.select({
 				customerHoldCents: inspections.customerHoldCents,
@@ -166,7 +166,7 @@ export async function reserveInspectionModelAttempt(
 		}
 		assertFinderOpen(measurement.role, inspectionRow)
 		await verifyScriptAccess(transaction, measurement, inspectionRow.isScriptPending)
-		// Recheck the owner's route after any wait for another request to settle.
+		// Recheck the billed user's route after any wait for another request to finish.
 		const providerGrant = await inspectionGrant(inspectionId, transaction)
 		assertRetentionRoute(measurement, providerGrant?.requiresOpus55)
 		// Reuse a hold only while the pass remains open.
@@ -186,7 +186,7 @@ export async function reserveInspectionModelAttempt(
 			inspectionRow,
 			pendingCents,
 			providerGrant,
-			inspectionOwner?.id,
+			billedUser?.id,
 			inspectionRow.isScriptPending,
 		)
 		// Reserve one dispatch per attempt id.
@@ -223,7 +223,7 @@ async function verifyScriptAccess(
 	if (role !== "outline" && role !== "chapter") {
 		return
 	}
-	if (!(await loadInspectionMediaOwnerId(inspectionId, transaction, shouldVerifyPlan))) {
+	if (!(await loadInspectionMediaBilledUserId(inspectionId, transaction, shouldVerifyPlan))) {
 		throw Error("Inspection recording access changed")
 	}
 }

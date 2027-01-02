@@ -52,7 +52,8 @@ and the package boundary check fails anything else, a type-only import of `@carl
   `nativeIntent.ts` decides what a link into the app opens: a web url maps through `platformPath.ts` the way the in-app
   links do, so a Topic's slug and a Podcast Episode's path reach their native routes, a listed path with no native route
   (`hasNativeRoute`) opens `app/open-web.tsx`, which shows the site's own url in the browser sheet and returns Home,
-  and a visitor's link to an account screen opens sign-in. `appIconBadge.ts` keeps the app icon's
+  and a visitor's link to an account screen opens sign-in. An offer of an Inspection shares the invite's address and has
+  a page on the web alone, so both open it in the browser. `appIconBadge.ts` keeps the app icon's
   badge at the account's update count. `appVersionLabel.ts` is the version line the Account screen ends with, drawn
   by `components/account/AppVersionLine.tsx`. `components/session/AppUpdateNotice.tsx` is the blocking notice an
   outdated build sees in place of every screen, on `core/stores/appUpdateStore.ts`, which `apiRequestSettings.ts`,
@@ -354,6 +355,7 @@ and `TeamSections` over `components/common/pageSectionsElements.tsx`. The profil
 in their loading states. `src/teamTopicRemoval.ts` removes a Topic from a team for the team screen and the add to team
 sheet, and throws the line both show if the remove fails. `components/team/TeamHeader.tsx` adapts core's `TeamHeader`
 with the leader's avatar picker, and `components/activity/ActivitySections.tsx` adapts core's `ActivitySections` with
+the offers of an Inspection and
 the subscriptions and sent invites tables, which read later pages through core's `SortedTablePage`, and whose delete
 confirmations `components/table/TableConfirmAlert.tsx` opens as the system alert.
 The Team route and editor share the leader’s addable Topics and retry state through `hooks/useAddableTopics.ts`. `team/AddTopicButton.tsx` uses core's `toAddTopicOptions` for
@@ -409,7 +411,9 @@ inspection dialog for every plan. Only a plan refusal on Start inspection opens 
 GitHub setup in the browser and offers connected repositories in a searchable `MultiCombobox` sheet. It shows the kind
 dropdown in a `ChoiceSelect` and a swipe right on the empty url field filling in `https://github.com/`, through the
 chat's `suggestedReplySwipe.ts` start rule at a threshold of its own below the sheet's pan, and its elements draw the
-workspaces table, which the module picker draws too. `components/inspection/InspectionScheduleField.tsx` is the schedule
+workspaces table, which the module picker draws too. `components/topic/TopicTransferDialog.tsx` is the sheet that offers
+an admin's Inspections to another person, in that sheet's frame with `components/common/UserSearchMenu.tsx`.
+`components/inspection/InspectionScheduleField.tsx` is the schedule
 field of both inspection sheets, with Monthly by default and Weekly on eligible plans, through `ScheduleRow` in
 `components/topic/EditTopicFields.tsx`, the row with the device's time picker that the Scan schedule shares, and
 `components/topic/VisibilitySelect.tsx` the visibility select both share. The Topic form's sheet takes its groups of

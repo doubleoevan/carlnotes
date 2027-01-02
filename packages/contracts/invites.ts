@@ -17,6 +17,9 @@ export type Invite = z.infer<typeof invite>
 
 export type PendingTopicInvitesPage = { invites: Invite[]; nextCursor?: string }
 
+// the typed email address of a person to invite, trimmed and in lowercase as an account stores it
+export const inviteEmailAddress = z.string().trim().toLowerCase().pipe(z.email())
+
 // which control created an invite
 export const inviteSources = ["compose", "copy-link", "share-sheet"] as const
 

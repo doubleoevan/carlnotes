@@ -115,7 +115,7 @@ isolated(
 )
 
 isolated("a queued customer retry observes a sibling's retention pin before reserving another call", async () => {
-	await withInspectionFixture("security", async ({ charge: { inspectionId, ownerId } }) => {
+	await withInspectionFixture("security", async ({ charge: { inspectionId, billedUserId: ownerId } }) => {
 		const firstAttempt = { ...pendingInspectionModelAttempt(inspectionId, "customer", 1), modelId: primaryOpusModelId }
 		const grant = {
 			...customerGrant,

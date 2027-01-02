@@ -17,6 +17,8 @@ export const pageHead = z.object({
 	// a public topic's podcast feed once the topic has an episode
 	podcastFeedUrl: z.string().nullable().optional(),
 	isIndexed: z.boolean(),
+	// whether a crawler follows the links of a page that is not indexed
+	areLinksFollowed: z.boolean().optional(),
 	// the page's structured data: one schema.org object, a list of them, or null for none
 	jsonLd: z.custom<object>((jsonLd) => typeof jsonLd === "object" && jsonLd !== null).nullable(),
 })

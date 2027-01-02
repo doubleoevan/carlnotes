@@ -1,5 +1,6 @@
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { isSiteUrl, SITE_URL } from "@carlnotes/contracts/site"
+import { isOfferToken } from "@carlnotes/contracts/topicTransfers"
 
 /**
  * Maps implemented CarlNotes pages to platform routes, including bylines and canonical Topic slugs.
@@ -37,6 +38,10 @@ export function toPlatformPath(href: string): string {
 	if (toPlatformDashboardWindow(pathname)) {
 		return pathname + url.search + url.hash
 	}
+	// the page of a Transfer Offer is after /invite too, and only the web has the page
+	if (isTransferOfferPath(pathname)) {
+		return `${SITE_URL}${pathname}${url.search}${url.hash}`
+	}
 	// strip the site origin while preserving the path, query and fragment
 	if (pathname === "/topics" || /^\/(?:account|plans|activity|calendar|teams|profiles)(?:\/|$)/.test(url.pathname)) {
 		return `${url.pathname}${url.search}${url.hash}`
@@ -59,5 +64,14 @@ const NATIVE_ROUTE_PATTERNS = [
  */
 export function hasNativeRoute(path: string): boolean {
 	const pathname = (path.split(/[?#]/, 1)[0] ?? path).replace(/\/+$/, "") || "/"
+	if (isTransferOfferPath(pathname)) {
+		return false
+	}
 	return !!toPlatformDashboardWindow(pathname) || NATIVE_ROUTE_PATTERNS.some((pattern) => pattern.test(pathname))
+}
+
+// whether a path opens the page of a Transfer Offer
+function isTransferOfferPath(pathname: string): boolean {
+	const inviteToken = pathname.match(/^\/invite\/([^/]+)$/)?.[1]
+	return inviteToken !== undefined && isOfferToken(inviteToken)
 }

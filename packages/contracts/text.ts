@@ -84,6 +84,14 @@ export function toDotSeparatedText(parts: (string | null | undefined)[]): string
 }
 
 /**
+ * Returns names as a sentence lists them, such as "Performance, Code Quality and Security".
+ * The mobile app's JavaScript engine has no Intl.ListFormat.
+ */
+export function toNameListText(names: string[]): string {
+	return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? "")
+}
+
+/**
  * Returns a regular noun for a count, singular if the count is one and plural otherwise, without the count.
  */
 export function toCountNoun(count: number, noun: string): string {

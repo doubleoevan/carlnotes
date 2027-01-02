@@ -46,14 +46,13 @@ export async function performanceSites(
 	if (!sourceTopicIds.length) {
 		return []
 	}
-	// Match the latest successful Performance Inspection to this commit.
+	// Match the latest successful Performance Inspection to this commit, no matter who paid for the Inspection.
 	const [latestPerformanceInspection] = await db
 		.select({ id: inspections.id, commit: inspections.commitSha, topicId: inspections.topicId })
 		.from(inspections)
 		.where(
 			and(
 				inArray(inspections.topicId, sourceTopicIds),
-				eq(inspections.ownerId, ownerId),
 				eq(inspections.inspectionKind, "performance"),
 				eq(inspections.status, "succeeded"),
 			),
@@ -182,19 +181,25 @@ export async function repositoryBackground(
 export async function scriptJournalBackground(
 	inspectionId: string,
 	topicId: string,
-	ownerId: string,
+	billedUserId: string,
 ): Promise<string[]> {
 	// load the Inspection's repository map and package changes
 	const [inspectionRow] = await db
 		.select({ evidence: inspections.readEvidence, inspectionPackageChanges: inspections.inspectionPackageChanges })
 		.from(inspections)
-		.where(and(eq(inspections.id, inspectionId), eq(inspections.ownerId, ownerId), eq(inspections.topicId, topicId)))
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.billedUserId, billedUserId),
+				eq(inspections.topicId, topicId),
+			),
+		)
 	const repositoryMap = (inspectionRow?.evidence as { map?: InspectionRepositoryMap } | null)?.map
 	if (!inspectionRow || !repositoryMap) {
 		return []
 	}
 	// Read only material the current ownership pool still permits.
-	const readContext = await repositoryReadContext(topicId, ownerId, repositoryMap, "script")
+	const readContext = await repositoryReadContext(topicId, billedUserId, repositoryMap, "script")
 	if (!inspectionRow.inspectionPackageChanges || !readContext.rankScope) {
 		return readContext.lines
 	}

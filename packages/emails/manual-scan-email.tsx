@@ -20,6 +20,7 @@ import {
 	summaryCard,
 	type TopicScanEmailFinding,
 	type TopicScanEmailPodcastEpisode,
+	toPodcastEpisodeNote,
 } from "./topic-scan-email"
 
 // the topic and links every manual-scan email includes, plus the outcome that decides what the body says.
@@ -144,8 +145,7 @@ function toSummaryLead(props: ManualScanEmailProps): string {
 
 	// count the findings, and name the podcast episode if the scan has one
 	const noun = props.findings.length === 1 ? "finding" : "findings"
-	const podcastEpisodeNote = props.podcastEpisode ? " and a new Coffee Break episode" : ""
-	return `Carl finished the brew you started, with ${props.findings.length} new ${noun} worth your time${podcastEpisodeNote} on `
+	return `Carl finished the brew you started, with ${props.findings.length} new ${noun} worth your time${toPodcastEpisodeNote(props.podcastEpisode)} on `
 }
 
 // the inbox preheader: the same sentence as the summary line, without the link

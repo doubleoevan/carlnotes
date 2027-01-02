@@ -1,6 +1,7 @@
 import { authClient, passSignupGate } from "@carlnotes/client/authClient"
 import { SIGNUP_CTA_COOKIE_NAME, toCtaTag } from "@carlnotes/contracts/signupCta"
 import { MIN_PASSWORD_LENGTH } from "@carlnotes/contracts/signupGate"
+import { SITE_URL } from "@carlnotes/contracts/site"
 import { SIGNUP_PROMPTS } from "@carlnotes/core/lib/signupPrompts"
 import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useEffect, useState } from "react"
@@ -10,7 +11,7 @@ import { VerifyEmailNotice } from "@/components/session/VerifyEmailNotice"
 import { useCtaPromptToast } from "@/hooks/useCtaPromptToast"
 import { usePageTitle } from "@/hooks/usePageTitle"
 import { useSearchParams } from "@/hooks/useSearchParams"
-import { toSafeRedirectPath } from "@/lib/utils"
+import { isPathAtOrAfter, toSafeRedirectPath } from "@/lib/utils"
 
 // the one toast that names the action a visitor tried
 const SIGNUP_PROMPT_TOAST_ID = "signup-prompt"
@@ -71,7 +72,12 @@ export function SignupPage() {
 			}
 			const name = email.split("@")[0] ?? email
 			visitAction("visit_sign_up_method_selected", { method: "email" })
-			const { error: signUpError } = await authClient().signUp.email({ email, password, name })
+			const { error: signUpError } = await authClient().signUp.email({
+				email,
+				password,
+				name,
+				callbackURL: toVerificationLinkPath(redirectPath),
+			})
 			if (signUpError) {
 				visitAction("visit_auth_action", { action: "failed", method: "email" })
 				failAndRenewChallenge(signUpError.message ?? "Sign up failed.")
@@ -100,7 +106,16 @@ export function SignupPage() {
 			passwordMinLength={MIN_PASSWORD_LENGTH}
 			footerPrompt={"Already have an account? "}
 			footerLinkLabel="Log in"
-			footerHref="/login"
+			footerHref={`/login?next=${encodeURIComponent(redirectPath)}`}
 		/>
 	)
+}
+
+// returns the page that the link in the verification email opens, which is the home page if the redirect path is an
+// app's sign-in request or its consent page. a link in an email must not repeat such a request
+function toVerificationLinkPath(redirectPath: string): string {
+	// a browser removes the dots from a path such as /topics/../api
+	const { pathname } = new URL(redirectPath, SITE_URL)
+	const isSignInRequest = ["/api", "/mcp"].some((parentPath) => isPathAtOrAfter(pathname, parentPath))
+	return isSignInRequest ? "/" : redirectPath
 }

@@ -151,7 +151,7 @@ test("the step adds the new notes from this Inspection, marks the outdated one, 
 
 	// the call charged to the Inspection, and the Topic's page copies cleared
 	expect(chargeSpy).toHaveBeenCalledWith(
-		expect.objectContaining({ inspectionId: "inspection-1", ownerId: "owner-1", reservedCents: 2000 }),
+		expect.objectContaining({ inspectionId: "inspection-1", billedUserId: "owner-1", reservedCents: 2000 }),
 	)
 	expect(clearSpy).toHaveBeenCalledWith("topic-1")
 })

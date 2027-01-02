@@ -16,6 +16,7 @@ import { toVideoRange } from "../chat/videoRange"
 import { countPodcastEpisodeListen, countWithinRateLimit, toRequestSender } from "../counts/viewerCounts"
 import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { toPodcastEpisodeChaptersJson, toTranscriptHtml } from "../share/podcastFeed"
 import { PLAY_TOKEN_LIFETIME_MS, type PlayTokenCaller, readPlayToken, toPlayToken } from "./playTokens"
 import {
@@ -24,7 +25,6 @@ import {
 	type PodcastEpisodeRow,
 	toPodcastEpisodeAnalyticsProperties,
 } from "./podcastEpisodeRows"
-import { isRestrictedInspection } from "./podcastFeedTokens"
 
 // a play request's listener, the play token's caller if a token named one, and the podcast episode under that
 // listener's access

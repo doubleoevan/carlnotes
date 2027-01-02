@@ -15,7 +15,7 @@ import { addViewer, readViewerEstimate, type ViewerCountRef } from "@carlnotes/d
 import { type RequestSender, toViewerElement } from "@carlnotes/server/viewerElements"
 import { eq } from "drizzle-orm"
 import type { Context } from "hono"
-import { isAllowed } from "../authorization"
+import { type GatedTopic, isAllowed } from "../authorization"
 import { type AppEnv, currentUser } from "../currentUser"
 import { loadAccessiblePodcastEpisode } from "../podcast/podcastEpisodeRows"
 import { toRateLimitKey } from "../rateLimit"
@@ -198,10 +198,7 @@ export async function loadTopicCounts(
 }
 
 // a topic's access fields and its saved counts
-type TopicCountsRow = Pick<
-	typeof topics.$inferSelect,
-	"id" | "ownerId" | "visibility" | "teamId" | "viewerCount" | "subscriberCount"
->
+type TopicCountsRow = GatedTopic & Pick<typeof topics.$inferSelect, "viewerCount" | "subscriberCount">
 
 /**
  * Returns a topic's viewers and subscribers from a row that already holds its access fields and saved counts, for

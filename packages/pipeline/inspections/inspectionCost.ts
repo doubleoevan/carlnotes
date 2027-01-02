@@ -1,6 +1,6 @@
-// an Inspection's spend: each paid call's cost is added to `inspections.cost`, which the owner's monthly spend counts,
-// and the reservation is replaced in the same step by the reserved amount less that cost, so a cost is never counted
-// twice. the Budget of the finding pass and the shared limit of the architecture read and the checks are read here
+// an Inspection's spend. each paid call adds its cost to `inspections.cost` and lowers the reservation by that cost, so
+// the billed user's monthly spend never counts a cost twice. the Budget of the finding pass and the shared limit of the
+// architecture read and the checks are read here
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { toFindingLimitCents } from "@carlnotes/contracts/inspectionEstimates"
@@ -10,25 +10,23 @@ import {
 	type InspectionGap,
 	toInspectionKeptCents,
 } from "@carlnotes/contracts/inspections"
-import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCalls"
-import { replaceUserSpendReservation } from "@carlnotes/models/spendReservations"
-import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { and, eq, sql } from "drizzle-orm"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
-import { mergeInspectionGaps, remainingPlatformDollars } from "./inspectionProgress"
+import { lowerInspectionReservation, mergeInspectionGaps } from "./inspectionProgress"
 
-// an Inspection a charge bills: its row, its owner, and the cents its start reserved
-export type InspectionCharge = { inspectionId: string; ownerId: string; reservedCents: number }
+// the Inspection of a charge: its row id, the user whom it bills, and the cents that its start reserved
+export type InspectionCharge = { inspectionId: string; billedUserId: string; reservedCents: number }
 
 /**
  * Applies the charge once, retaining keyed work even when the call costs zero dollars.
  */
 export async function chargeInspection({
 	inspectionId,
-	ownerId,
+	billedUserId,
 	reservedCents,
 	dollars,
 	isPlatformContext = false,
@@ -69,19 +67,12 @@ export async function chargeInspection({
 	if (chargedRow?.status !== "running") {
 		return
 	}
-	const remainingDollars = remainingPlatformDollars(chargedRow.inspectionPayer, reservedCents, Number(chargedRow.cost))
-	const reservationId = toInspectionWorkflowId(inspectionId)
-	await retryOperation({
-		boundary: "reservation",
-		operation: "replace",
-		run: () =>
-			replaceUserSpendReservation({
-				userId: ownerId,
-				kind: "inspection",
-				reservationId,
-				maxDollars: remainingDollars,
-				onlyIfHeld: true,
-			}),
+	await lowerInspectionReservation({
+		inspectionId,
+		billedUserId,
+		inspectionPayer: chargedRow.inspectionPayer,
+		reservedCents,
+		spentDollars: Number(chargedRow.cost),
 	})
 }
 

@@ -3,7 +3,7 @@ import { PENDING_INSPECTION_SCRIPT_STEP_KEY } from "@carlnotes/db/inspectionExec
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { and, eq } from "drizzle-orm"
 
-export { loadInspectionMediaOwnerId } from "@carlnotes/db/inspectionMedia"
+export { loadInspectionMediaBilledUserId } from "@carlnotes/db/inspectionMedia"
 
 export type PendingInspectionScript = true | { retryAt: number; delayMs: number }
 

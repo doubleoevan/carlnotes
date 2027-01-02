@@ -1,17 +1,20 @@
 import { showClientError } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { type FetchTopicPageOptions, sendDeleteTopic, sendTopicSubscription } from "@carlnotes/client/topicClient"
+import { isAdminRole } from "@carlnotes/contracts/enums"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type NewTopicPost, useNewTopicPost } from "@carlnotes/core/hooks/useNewTopicPost"
-import { isInspectionTopic, toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toTopicEditAction } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toTopicPageEditablePodcastEpisodes } from "@carlnotes/core/lib/podcastEpisodeEditor"
 import { PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
-import { isTeamJoinable, toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
+import { isTeamJoinable, isTopicTransferShown, toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
 import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { toDeleteTopicCopy, toDeleteTopicLine } from "@carlnotes/core/lib/topicScanPages"
+import { TOPIC_TRANSFER_COPY } from "@carlnotes/core/lib/topicTransfer"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { router } from "expo-router"
-import { ListOrdered, PawPrint, SquarePen, Trash2 } from "lucide-react-native"
+import { ArrowRightLeft, ListOrdered, PawPrint, SquarePen, Trash2 } from "lucide-react-native"
 import { useState } from "react"
 import { Alert, View } from "react-native"
 import { InspectionStartButton } from "@/components/inspection/InspectionStartButton"
@@ -73,7 +76,7 @@ export function TopicActionBar({
 				{layout.isShareOnLeft && <ShareTopic topic={topic} isLabeled isIconHighlighted />}
 			</View>
 			<View className="flex-row flex-wrap justify-end gap-2">
-				{/* Show Update on Skills, Inspect on Inspections and Brew on ordinary Topics. */}
+				{/* Show Update on Skills and the Releases Topic, Inspect on Inspections and Brew on ordinary Topics. */}
 				{isInspectionTopic(topic) ? (
 					<InspectionStartButton topic={topic} onReloadTopicPage={() => onScanned()} />
 				) : (
@@ -150,8 +153,14 @@ export function TopicPageActions({
 		}
 		actionOptions.push(...toNewTopicPostOptions(topic, newTopicPost))
 		actionOptions.push(toShareTopicOption(() => setDialog("share")))
-		// the editing options in the web's order, then Delete topic, or Delete inspection
+		// the editing options in the web's order, an admin's Transfer inspection, then Delete topic or Delete inspection
 		actionOptions.push(...toTopicEditOptions(topic, setDialog))
+		actionOptions.push(
+			...toTransferTopicOptions(topic, {
+				isAdminUser: isAdminRole(session?.user.role),
+				onSelect: () => setDialog("transfer"),
+			}),
+		)
 		actionOptions.push(
 			...toDeleteTopicOptions(topic, {
 				isDisabled: mutation.isPending,
@@ -180,6 +189,16 @@ export function TopicPageActions({
 			{topic && <TopicDialogs topic={topic} dialog={dialog} onClose={() => setDialog(null)} onRefresh={onRefresh} />}
 		</>
 	)
+}
+
+// Transfer inspection for an admin who owns the Inspection
+function toTransferTopicOptions(
+	topic: TopicResponse,
+	{ isAdminUser, onSelect }: { isAdminUser: boolean; onSelect: () => void },
+): PageActionOption[] {
+	return isTopicTransferShown({ topic, isAdminUser })
+		? [{ label: TOPIC_TRANSFER_COPY.title, icon: ArrowRightLeft, onSelect }]
+		: []
 }
 
 // Delete topic, or Delete inspection, for the topic's editor, which confirms before it deletes

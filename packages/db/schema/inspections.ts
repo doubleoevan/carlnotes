@@ -377,8 +377,9 @@ export const inspections = pgTable(
 		privateModulePaths: encryptedJson("private_module_paths").$type<string[]>(),
 		repositoryVisibility: text("repository_visibility").notNull(),
 		githubOwner: text("github_owner").notNull(),
-		// who the Inspection bills, and who started it, null for the sweep or a closed account
-		ownerId: text("owner_id")
+		// the user that the Inspection bills, also after its Topic got another owner
+		// who started the Inspection, null for the sweep or a closed account
+		billedUserId: text("owner_id")
 			.notNull()
 			.references(() => users.id, { onDelete: "cascade" }),
 		startedByUserId: text("started_by_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -398,12 +399,12 @@ export const inspections = pgTable(
 		reportCard: jsonb("report_card").$type<StoredInspectionReportCard>(),
 		...timestamps(),
 	},
-	// one Inspection under way for each Topic, the Topic's Inspections newest first, the owner's spend by time, and the
-	// commit subject's ciphertext
+	// one Inspection under way for each Topic, the Topic's Inspections newest first, the billed user's spend by time, and
+	// the commit subject's ciphertext
 	(table) => [
 		uniqueIndex("inspections_topic_running_unique").on(table.topicId).where(sql`${table.status} = 'running'`),
 		index("inspections_topic_started_idx").on(table.topicId, table.startedAt),
-		index("inspections_owner_started_idx").on(table.ownerId, table.startedAt),
+		index("inspections_owner_started_idx").on(table.billedUserId, table.startedAt),
 		// the few Inspections under way, which the reaper reads by when each began
 		index("inspections_pending_report_idx")
 			.on(table.updatedAt, table.id)

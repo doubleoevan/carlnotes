@@ -39,14 +39,14 @@ import type { InspectionStartResult, RunningInspectionRow } from "./startInspect
 // Reserve zero for an admitted pass that has exhausted its finder allowance.
 export const UNADMITTED_FINDING_BUDGET_CENTS = -1
 
-type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
+type StartedInspection = Pick<RunningInspectionRow, "topicId" | "billedUserId" | "inspectionKind" | "readMode"> & {
 	inspectionId: string
 	estimateCents: number
 }
 
 // The workflow manages a combined limit. Only the platform portion goes into its monthly spend reservation.
 async function holdInspectionSpend(
-	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
+	{ inspectionId, billedUserId, inspectionKind, estimateCents, readMode }: StartedInspection,
 	reservationId: string,
 ): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
 	// Preserve the customer provider limit separately from the monthly Budget.
@@ -56,14 +56,14 @@ async function holdInspectionSpend(
 	const recordingReservationCents = INSPECTION_RECORDING_RESERVATION_CENTS
 	const customerHoldCents = await reserveInspectionModels(
 		inspectionId,
-		ownerId,
+		billedUserId,
 		maximumReservationCents - recordingReservationCents,
 		Math.min(maximumReservationCents, minimumStartCents) - recordingReservationCents,
 	)
 	// Limit new holds to available funds and check the balance atomically when reserving.
 	const platformHoldCents =
 		customerHoldCents === null
-			? Math.min(maximumReservationCents, await loadUnreservedBudgetCents(ownerId))
+			? Math.min(maximumReservationCents, await loadUnreservedBudgetCents(billedUserId))
 			: recordingReservationCents
 	const reservedCents = platformHoldCents + (customerHoldCents ?? 0)
 	// Admit only a funded reservation across both payers.
@@ -74,7 +74,7 @@ async function holdInspectionSpend(
 					operation: "hold",
 					run: () =>
 						reserveWholeUserSpend({
-							userId: ownerId,
+							userId: billedUserId,
 							kind: "inspection",
 							reservationId,
 							maxDollars: platformHoldCents / 100,
@@ -90,7 +90,7 @@ async function holdInspectionSpend(
  */
 export async function reserveAndStartInspection(started: StartedInspection): Promise<InspectionStartResult> {
 	// Use the workflow ID to reconcile ambiguous starts without reserving twice.
-	const { inspectionId, topicId, ownerId, inspectionKind, estimateCents } = started
+	const { inspectionId, topicId, billedUserId, inspectionKind, estimateCents } = started
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	let reservedCents: number
 	let reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>>
@@ -103,7 +103,7 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 	} catch (error) {
 		// A failed Redis response can arrive after Redis acquired the reservation.
 		reportError(error, "inspection", { inspectionId })
-		return failUnstartedInspection({ inspectionId, topicId, ownerId, failureReason: "reservationRejected" })
+		return failUnstartedInspection({ inspectionId, topicId, billedUserId, failureReason: "reservationRejected" })
 	}
 
 	// Keep the owner's platform balance private when a customer provider limit blocks the read.
@@ -152,7 +152,7 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 			if (isTemporalTransportFailure(error)) {
 				return { status: "unavailable" }
 			}
-			return failUnstartedInspection({ inspectionId, topicId, ownerId, failureReason: "workflowStartFailed" })
+			return failUnstartedInspection({ inspectionId, topicId, billedUserId, failureReason: "workflowStartFailed" })
 		}
 	}
 
@@ -165,9 +165,9 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 async function failUnstartedInspection({
 	inspectionId,
 	topicId,
-	ownerId,
+	billedUserId,
 	failureReason,
-}: Pick<StartedInspection, "inspectionId" | "topicId" | "ownerId"> & {
+}: Pick<StartedInspection, "inspectionId" | "topicId" | "billedUserId"> & {
 	failureReason: InspectionFailureReason
 }): Promise<InspectionStartResult> {
 	const results = await Promise.allSettled([
@@ -175,7 +175,8 @@ async function failUnstartedInspection({
 		retryOperation({
 			boundary: "reservation",
 			operation: "release",
-			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+			run: () =>
+				releaseUserSpendReservation({ userId: billedUserId, reservationId: toInspectionWorkflowId(inspectionId) }),
 		}),
 	])
 	for (const result of results) {

@@ -4,10 +4,12 @@ import { expect, test } from "bun:test"
 import type { ChatMention } from "@carlnotes/contracts/chat"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
+import type { TransferNotice } from "@carlnotes/contracts/topicTransfers"
 import {
 	toCommentMentionLabel,
 	toListedLines,
 	toMenuTriggerLabel,
+	toTransferNoticeLine,
 	toUpdateAccessibleLabel,
 	toUpdateCount,
 	toUpdateLabel,
@@ -104,4 +106,47 @@ test("a Comment Mention counts in the badge and lists who mentioned the user whe
 	const [line] = toUpdateSections(updateBadges)[0]?.lines ?? []
 	expect(line?.parts.map((part) => part.text).join("")).toBe("ben mentioned you on Home espresso: look at this @ava")
 	expect(line?.parts.filter((part) => part.isLabel).map((part) => part.text)).toEqual(["ben", "Home espresso"])
+})
+
+// the notice of an offer that the user hasn't opened, and the same notice once the user has opened the offer
+const NEW_TRANSFER_NOTICE: TransferNotice = {
+	offerToken: "transfer-1",
+	otherPersonName: "evan",
+	repositoryName: "roastery-labs/bean-market",
+	inspectionKinds: ["performance", "security"],
+	offerOutcome: null,
+	offerExpiresAt: "2026-10-28T09:00:00.000Z",
+	isNew: true,
+}
+const SEEN_TRANSFER_NOTICE: TransferNotice = { ...NEW_TRANSFER_NOTICE, offerToken: "transfer-2", isNew: false }
+
+test("the update count and its groups include a Transfer Offer until the recipient opens it", () => {
+	const updateBadges = {
+		chatMentions: [],
+		noteBadges: [],
+		invites: [],
+		transferNotices: [NEW_TRANSFER_NOTICE, SEEN_TRANSFER_NOTICE],
+	}
+	expect(toUpdateCount(updateBadges)).toBe(1)
+	expect(toUpdateLabel(updateBadges)).toBe("1 inspection offer")
+	expect(toUpdateSections(updateBadges)[0]?.lines.map(({ key }) => key)).toEqual(["transfer-1"])
+	expect(toUpdateCount({ ...updateBadges, transferNotices: [SEEN_TRANSFER_NOTICE] })).toBe(0)
+})
+
+test("the line of a Transfer Offer says who offers what, or how the user's own offer ended", () => {
+	const toNoticeText = (transferNoticeFields: Partial<TransferNotice>): string =>
+		toTransferNoticeLine({ ...NEW_TRANSFER_NOTICE, ...transferNoticeFields })
+			.parts.map(({ text }) => text)
+			.join("")
+	expect(toNoticeText({})).toBe("evan offers you the Performance and Security inspections of roastery-labs/bean-market")
+	expect(toNoticeText({ repositoryName: null, inspectionKinds: ["quality"] })).toBe(
+		"evan offers you the Code Quality inspection of a private repository",
+	)
+
+	// the sender's line names the person who answered the offer
+	const toEndedOfferText = (transferOutcome: TransferNotice["offerOutcome"]): string =>
+		toNoticeText({ otherPersonName: "jo", inspectionKinds: ["performance"], offerOutcome: transferOutcome })
+	expect(toEndedOfferText("accepted")).toBe("jo took over the Performance inspection of roastery-labs/bean-market")
+	expect(toEndedOfferText("declined")).toContain("jo turned down the Performance inspection")
+	expect(toEndedOfferText("expired")).toContain("jo didn't answer your offer of the Performance inspection")
 })

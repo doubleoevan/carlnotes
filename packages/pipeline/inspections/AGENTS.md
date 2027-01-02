@@ -839,9 +839,11 @@ for the updated worker's sweep. It starts no workflow itself.
 pass with new deadlines and nothing spent, and `restartInspection.ts` renews the reservation for the current stage. A
 full read that an error or an outage ended is continued on its own commit for seven days after its start. The pin asks
 `findInterruptedInspection` for it and stores that commit instead of the newest one. A report that kept its read has
-nothing left to continue, so the next start takes the newest commit. Both searches share their conditions. A changed
-prompt, model, reader version or policy key loses the saved verdicts, because the leads get new ids.
-`writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
+nothing left to continue, so the next start takes the newest commit. Both searches share their conditions. A teammate
+can go on with a read that the owner paid for, and nobody with one from before a takeover. New rules
+for the scopes, the files or the source reader end the saved read (`hasCurrentFileRules`). A new scanner version
+doesn't, because the scanners run again. A changed prompt or model loses the saved verdicts, because the leads get new
+ids. `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
 `inspectableFiles.ts` applies the kind’s selection as a pure function over a tree listing and the picked module paths,
 and returns the inspectable files, their total size, the omitted paths and the tree size. `inspectionKindFiles.ts` holds

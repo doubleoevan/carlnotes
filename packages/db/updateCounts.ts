@@ -1,5 +1,5 @@
-// the update count that a push sets as the app icon badge: a user's unseen chat mentions, unread note edits and
-// comments, and the topic invitations waiting for an answer, counted for many users at once
+// the update count that a push sets as the app icon badge, counted for many users at once
+// it sums unseen chat mentions, unread note changes, waiting topic invitations and new Transfer Offers
 import { and, count, countDistinct, eq, inArray, isNull, or, type SQL } from "drizzle-orm"
 import { toNotUserBlockedAuthorFilter, toTeamHoldsTopicFilter, toUnreportedFilter } from "./contentFilters"
 import { db } from "./index"
@@ -9,7 +9,9 @@ import { chatRoomMentions, chatRoomMessages } from "./schema/chat"
 import { invites } from "./schema/invites"
 import { teamMembers } from "./schema/teams"
 import { topics } from "./schema/topics"
+import { topicTransferOffers } from "./schema/topicTransfers"
 import { users } from "./schema/users"
+import { toNewTransferNoticeFilter } from "./topicTransfers"
 
 /**
  * Returns the filter for the unseen chat mentions of one user, or of each of several users, leaving out a mention by a
@@ -27,9 +29,8 @@ export function toUnseenChatMentionFilter(userIds: string | string[]): SQL | und
 }
 
 /**
- * Loads the update count of each given user in three grouped reads: the unseen chat mentions in the chat rooms of their
- * teams, their unread note edits and comments, and their pending topic invitations, one per topic. A user with nothing
- * waiting counts 0.
+ * Loads the update count of each user in four grouped reads, 0 for a user with nothing new.
+ * It sums the unseen chat mentions, unread note changes, pending topic invitations and new Transfer Offers.
  */
 export async function loadUpdateCounts(userIds: string[]): Promise<Map<string, number>> {
 	// no user reads nothing
@@ -37,16 +38,17 @@ export async function loadUpdateCounts(userIds: string[]): Promise<Map<string, n
 		return new Map()
 	}
 
-	// the three parts together, each grouped by user
-	const [chatMentionCounts, noteCounts, topicInviteCounts] = await Promise.all([
+	// load the four parts of the count at once, each grouped by user
+	const updatePartCounts = await Promise.all([
 		loadChatMentionCounts(userIds),
 		loadNoteCounts(userIds),
 		loadTopicInviteCounts(userIds),
+		loadTransferNoticeCounts(userIds),
 	])
 
 	// sum each user's parts
 	const toUpdateCount = (userId: string): number =>
-		(chatMentionCounts.get(userId) ?? 0) + (noteCounts.get(userId) ?? 0) + (topicInviteCounts.get(userId) ?? 0)
+		updatePartCounts.reduce((updateCount, partCountByUserId) => updateCount + (partCountByUserId.get(userId) ?? 0), 0)
 	return new Map(userIds.map((userId) => [userId, toUpdateCount(userId)]))
 }
 
@@ -91,4 +93,17 @@ async function loadTopicInviteCounts(userIds: string[]): Promise<Map<string, num
 
 	// each user's count under their id
 	return new Map(topicInviteRows.map((topicInviteRow) => [topicInviteRow.userId, topicInviteRow.topicInviteCount]))
+}
+
+// counts each user's new Transfer Offers. Topics that are offered together count once
+async function loadTransferNoticeCounts(userIds: string[]): Promise<Map<string, number>> {
+	const transferNoticeRows = await db
+		.select({ userId: users.id, transferNoticeCount: countDistinct(topicTransferOffers.token) })
+		.from(topicTransferOffers)
+		.innerJoin(users, inArray(users.id, userIds))
+		.where(toNewTransferNoticeFilter(JOINED_USER_INVITE_ADDRESS))
+		.groupBy(users.id)
+
+	// each user's count under their id
+	return new Map(transferNoticeRows.map(({ userId, transferNoticeCount }) => [userId, transferNoticeCount]))
 }

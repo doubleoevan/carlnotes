@@ -4,9 +4,10 @@ import {
 	type InspectionPayer,
 	inspectionOwnerFrequency,
 } from "@carlnotes/contracts/plans"
-import { loadUserAccess, resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
-import { loadInspectionBillingPin } from "@carlnotes/db/inspectionExecution"
+import { loadUserAccess } from "@carlnotes/db/authorization"
+import { loadInspectionBillingPin } from "@carlnotes/db/inspectionBillingPin"
 import { protectedModules, protectedRepository } from "@carlnotes/db/inspectionMetadata"
+import { resolveScheduledInspectionFrequency } from "@carlnotes/db/inspectionPlan"
 // The signed-in dialog can estimate a repository before upgrade. The MCP tool and every creation require plan access.
 import {
 	type CheckedInspectionTopic,
@@ -235,7 +236,7 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 	const startResult = await reserveAndStartInspection({
 		inspectionId,
 		topicId,
-		ownerId: userId,
+		billedUserId: userId,
 		inspectionKind,
 		estimateCents: checked.estimateCents,
 	})
@@ -306,6 +307,7 @@ async function writeInspectionTopic(
 		prompt,
 		visibility,
 		isPodcastEnabled: true,
+		topicKind: "inspection",
 		inspectionKind,
 		...(scheduledTime ? { scheduledTime } : {}),
 		...(scheduledDayOfWeek ? { scheduledDayOfWeek } : {}),
@@ -336,7 +338,7 @@ async function writeInspectionTopic(
 	const { inspectionId } = await insertRunningInspection(
 		{
 			topicId,
-			ownerId: userId,
+			billedUserId: userId,
 			inspectionKind,
 			trigger: "creation",
 			pinnedInspectionModel: options.inspectionModel,

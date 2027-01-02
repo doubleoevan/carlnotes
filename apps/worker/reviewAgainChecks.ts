@@ -313,7 +313,7 @@ async function changeFilteredPages(
 	// the third page was narrated by a chapter that a user rated after its Finding was removed
 	const [podcastEpisode] = await db
 		.insert(podcastEpisodes)
-		.values({ topicId, ownerId, status: "published", title: "review smoke" })
+		.values({ topicId, billedUserId: ownerId, status: "published", title: "review smoke" })
 		.returning({ id: podcastEpisodes.id })
 	if (!podcastEpisode) {
 		throw new Error("could not seed the podcast episode whose chapter is rated")

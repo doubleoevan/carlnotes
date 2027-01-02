@@ -12,18 +12,19 @@ export type HeadTags = {
 }
 
 /**
- * The head tags for a page the api described, or no tags if there is no head. A page that is not indexed gets a
- * robots noindex, nofollow tag.
+ * Returns the head tags for a page the api described, or no tags if there is no head.
+ * A page that is not indexed gets a robots tag, which lets a crawler follow its links only if areLinksFollowed is true.
  */
 export function toHeadTags(pageHead: PageHead | null | undefined): HeadTags {
 	if (!pageHead) {
 		return { meta: [], links: [], scripts: [] }
 	}
+	const robotsTagContent = pageHead.areLinksFollowed ? "noindex, follow" : "noindex, nofollow"
 	return {
 		meta: [
 			{ title: pageHead.title },
 			{ name: "description", content: pageHead.description },
-			...(pageHead.isIndexed ? [] : [{ name: "robots", content: "noindex, nofollow" }]),
+			...(pageHead.isIndexed ? [] : [{ name: "robots", content: robotsTagContent }]),
 			{ property: "og:title", content: pageHead.cardTitle },
 			{ property: "og:description", content: pageHead.description },
 			{ property: "og:image", content: pageHead.imageUrl },

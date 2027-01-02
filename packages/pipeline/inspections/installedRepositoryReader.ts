@@ -1,3 +1,4 @@
+import type { NextInspectionOwner } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { queueRevokedRepositories } from "@carlnotes/db/inspectionMetadata"
 import { githubRepositoryGrants as grants, inspectionRepositories } from "@carlnotes/db/schema/inspections"
@@ -120,6 +121,43 @@ export function checkedRepositoryVisibility(
 		throw new RepositoryReadError("notFound", "Reconnect the private repository")
 	}
 	return storedVisibility === "public" ? githubRepository : { ...githubRepository, visibility: storedVisibility }
+}
+
+/**
+ * Returns a reader of an offered repository that uses the next owner's GitHub access alone. A next owner without a
+ * grant can read only a public repository.
+ */
+export async function createNextOwnerReader(
+	{
+		githubRepositoryId,
+		repositoryVisibility,
+	}: Pick<typeof inspectionRepositories.$inferSelect, "githubRepositoryId" | "repositoryVisibility">,
+	nextOwner: NextInspectionOwner,
+): Promise<RepositoryReader> {
+	// read only a public repository if the next owner has no GitHub grant
+	if (!nextOwner.githubGrantId) {
+		if (repositoryVisibility !== "public") {
+			throw new RepositoryReadError("notFound", "Repository is unavailable")
+		}
+		return createGitHubRepositoryReader()
+	}
+
+	// check that the next owner's grant is for this repository
+	const installedReader = await createInstalledReader(nextOwner.userId, nextOwner.githubGrantId)
+	if (installedReader.installedRepositoryId !== githubRepositoryId) {
+		throw new RepositoryReadError("notFound", "Repository grant changed")
+	}
+
+	// keep a repository private if its row says private, even if GitHub says public
+	return {
+		...installedReader,
+		readRepositoryById: async (id) => {
+			const githubRepository = await installedReader.readRepositoryById(id)
+			return repositoryVisibility === "public"
+				? githubRepository
+				: { ...githubRepository, visibility: repositoryVisibility }
+		},
+	}
 }
 
 /** Resolve private reads from the stored grant. Loss of access never falls back to the public token. */

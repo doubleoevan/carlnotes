@@ -1,7 +1,14 @@
-// the invented users the admin console lists: the users table's signed-in admin and three users, and a topic's
-// subscribers
-import type { AdminTopicSubscriberPage, AdminTopicSubscriberRow, AdminUserRow } from "@carlnotes/contracts/admin"
+// the invented users the admin console lists: the users table's signed-in admin and three users, a topic's
+// subscribers, and the people that an admin's search finds
+import { fetchUserSearchPage } from "@carlnotes/client/billingClient"
+import type {
+	AdminTopicSubscriberPage,
+	AdminTopicSubscriberRow,
+	AdminUserRow,
+	SearchedUser,
+} from "@carlnotes/contracts/admin"
 import { DAY_MS } from "@carlnotes/contracts/time"
+import { mocked } from "storybook/test"
 import { FIXTURE_DATE, STORY_ADMIN, STORY_PEOPLE, toStoryEmail } from "../fixtures"
 
 // the story people the users table lists beside the admin
@@ -110,6 +117,30 @@ function toAdminUserRow(overrides: Partial<AdminUserRow> & Pick<AdminUserRow, "i
 		budgetCents: 200,
 		...overrides,
 	}
+}
+
+/**
+ * Mocks an admin's user search with the story people. The signed-in story admin and the people in `adminUsernames` are
+ * admins.
+ */
+export function mockUserSearch({ adminUsernames = [] }: { adminUsernames?: string[] } = {}): void {
+	const searchedUsers = [STORY_ADMIN, ...STORY_PEOPLE].map(
+		({ userId, username }): SearchedUser => ({
+			id: userId,
+			username,
+			email: toStoryEmail(username),
+			role: username === STORY_ADMIN.username || adminUsernames.includes(username) ? "admin" : "user",
+			avatarVersion: null,
+		}),
+	)
+	mocked(fetchUserSearchPage).mockImplementation(async ({ role, searchText = "" }) => ({
+		users: searchedUsers.filter(
+			(searchedUser) =>
+				(!role || searchedUser.role === role) &&
+				`${searchedUser.username} ${searchedUser.email}`.includes(searchText.toLowerCase()),
+		),
+		userPageCursor: null,
+	}))
 }
 
 export const TOPIC_SUBSCRIBER_PAGE_FIXTURE: AdminTopicSubscriberPage = {

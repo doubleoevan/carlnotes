@@ -69,7 +69,7 @@ test("no accounts load no weights and send no query", async () => {
 test("a block between two users is found in either direction", async () => {
 	// one user block row whichever way the query names the pair
 	const sentQueries = stubConnectionPool(() => [["user-2"]])
-	expect(await hasUserBlockBetween("user-1", "user-2")).toBe(true)
+	expect(await hasUserBlockBetween({ userId: "user-1", otherUserId: "user-2" })).toBe(true)
 
 	// the one query names both users as the blocker and as the blocked
 	expect(sentQueries[0]?.text).toContain(
@@ -83,7 +83,7 @@ test("a block between two users is found in either direction", async () => {
 
 test("no block row reads as no block", async () => {
 	stubConnectionPool()
-	expect(await hasUserBlockBetween("user-1", "user-2")).toBe(false)
+	expect(await hasUserBlockBetween({ userId: "user-1", otherUserId: "user-2" })).toBe(false)
 })
 
 test("the read filters pass a row with no author and hide a blocked or admin-blocked author", () => {

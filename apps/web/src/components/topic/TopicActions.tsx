@@ -1,4 +1,4 @@
-import type { TopicActionContext, TopicActionLayout } from "@carlnotes/core/lib/topicActions"
+import { isTopicTransferShown, type TopicActionContext, type TopicActionLayout } from "@carlnotes/core/lib/topicActions"
 
 export { toTopicActionLayout } from "@carlnotes/core/lib/topicActions"
 
@@ -12,7 +12,20 @@ import {
 import { HOME_RANK_OPTION_LABELS, PROFILE_RANK_OPTION_LABELS } from "@carlnotes/core/lib/rankDialog"
 import { TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
 import { toDeleteTopicCopy } from "@carlnotes/core/lib/topicScanPages"
-import { Clapperboard, Home, ListOrdered, Mic, PawPrint, Pencil, Share, SquarePen, Trash2, Users } from "lucide-react"
+import { TOPIC_TRANSFER_COPY } from "@carlnotes/core/lib/topicTransfer"
+import {
+	ArrowRightLeft,
+	Clapperboard,
+	Home,
+	ListOrdered,
+	Mic,
+	PawPrint,
+	Pencil,
+	Share,
+	SquarePen,
+	Trash2,
+	Users,
+} from "lucide-react"
 import type * as React from "react"
 import { ShareTopic } from "@/components/share/ShareTopic"
 import { AddTopicToTeamButton } from "@/components/team/AddTopicToTeamButton"
@@ -37,6 +50,7 @@ export function toTopicActionOptions({
 	onEditTopic,
 	onEditTopicVideo,
 	onEditPodcastEpisode,
+	onTransferTopic,
 	onDeleteTopic,
 }: {
 	topic: TopicResponse
@@ -51,6 +65,7 @@ export function toTopicActionOptions({
 	onEditTopic: () => void
 	onEditTopicVideo: () => void
 	onEditPodcastEpisode: () => void
+	onTransferTopic: () => void
 	onDeleteTopic: () => void
 }): PageActionOption[] {
 	// the podcast episodes that Edit film and Edit podcast edit, each null if the menu does not offer its option
@@ -74,8 +89,8 @@ export function toTopicActionOptions({
 			: []),
 		// the Add topic to team option opens its dialog if Join Team holds the bar's left
 		...(topicActionLayout.isAddTopicToTeamInMenu ? [toAddTopicToTeamOption(onAddTopicToTeam)] : []),
-		// New post for whoever may publish, then sharing directly above the editing options, and Delete topic, or Delete
-		// inspection, follows them
+		// New post for whoever may publish, then sharing directly above the editing options. Transfer inspection follows
+		// them, and Delete topic or Delete inspection comes last
 		...(topic.topicPosts?.canPublish
 			? [{ label: TOPIC_POST_LABELS.newTopicPost, Icon: SquarePen, onSelect: onNewTopicPost }]
 			: []),
@@ -85,6 +100,9 @@ export function toTopicActionOptions({
 			onEditTopicVideo: topicVideoPodcastEpisode ? onEditTopicVideo : null,
 			onEditPodcastEpisode: latestPodcastEpisode ? onEditPodcastEpisode : null,
 		}),
+		...(isTopicTransferShown({ topic, isAdminUser })
+			? [{ label: TOPIC_TRANSFER_COPY.title, Icon: ArrowRightLeft, onSelect: onTransferTopic }]
+			: []),
 		...(topic.canEdit ? [{ label: toDeleteTopicCopy(topic).actionLabel, Icon: Trash2, onSelect: onDeleteTopic }] : []),
 	]
 }

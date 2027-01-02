@@ -85,3 +85,16 @@ test("both Weekly and Daily Specials cold links retain their window and creation
 	expect(toPlatformPath("/topics/t1/coffee?finding=f1")).toBe("/topics/t1?finding=f1")
 	expect(toPlatformPath("/topics/t1/coffee/episodes/2026/1?play=video")).toBe("/topics/t1/episodes/2026/1?play=video")
 })
+
+test("a Transfer Offer opens its web page, and an invite opens its native screen", () => {
+	// the Activity screen links the path of an offer, and an email links the whole url
+	for (const transferOfferHref of ["/invite/transfer-1", "https://carlnotes.com/invite/transfer-1/"]) {
+		expect(toPlatformPath(transferOfferHref)).toBe("https://carlnotes.com/invite/transfer-1")
+	}
+
+	// the email's link says where the visit came from
+	const emailHref = "https://carlnotes.com/invite/transfer-1?src=transfer-email"
+	expect(toPlatformPath(emailHref)).toBe(emailHref)
+	expect(hasNativeRoute("/invite/transfer-1")).toBe(false)
+	expect(hasNativeRoute("/invite/topic-token")).toBe(true)
+})

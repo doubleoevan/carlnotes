@@ -53,9 +53,10 @@ test("shared search, Specials and Inspection presentations count once, without t
 		expect(captureVisitSpy.mock.calls[0]).toEqual(["visit_search_run", { resultCount: 0 }])
 		expect(JSON.stringify(captureVisitSpy.mock.calls)).not.toContain("private")
 
-		// avoid counting a nested page as a section selection
+		// avoid counting a nested page as a section selection, or an offer of a Topic Transfer as an invite
 		visitPageAction("/topics/private/topic")
 		visitPageAction("/teams/specials")
+		visitPageAction("/invite/transfer-private")
 		expect(captureVisitSpy).toHaveBeenCalledTimes(3)
 
 		// count a selection at the section root

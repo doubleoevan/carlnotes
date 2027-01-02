@@ -418,6 +418,12 @@ export const MENU_OPTION_CLASS =
 	"hover:bg-accent focus-visible:ring-ring/50 mt-1 flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none first:mt-0 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 sm:min-h-9"
 
 /**
+ * The search field above a popover menu's options.
+ */
+export const MENU_SEARCH_FIELD_CLASS =
+	"placeholder:text-muted-foreground mb-1 w-full bg-transparent px-2 py-1.5 text-sm outline-none"
+
+/**
  * The thin line between groups of options in a menu or an options dialog.
  */
 export const MENU_DIVIDER_CLASS = "bg-border my-1 h-px"

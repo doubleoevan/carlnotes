@@ -1,4 +1,5 @@
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
+import { isOfferToken } from "@carlnotes/contracts/topicTransfers"
 import { useEffect, useEffectEvent, useRef } from "react"
 
 type VisitEventSender = (visitEventName: VisitAnalyticsEvent, visitProperties?: AnalyticsEventProperties) => void
@@ -59,6 +60,11 @@ export function visitPageAction(pagePath: string): void {
 
 	// leave nested views such as Topics and Specials to their own actions
 	if (pageDetail || pageSubject === "specials" || (pageSection === "topics" && pageSubject)) {
+		return
+	}
+
+	// skip the page of a Transfer Offer, which has an invite's address and counts its own visits
+	if (pageSubject && isOfferToken(pageSubject)) {
 		return
 	}
 

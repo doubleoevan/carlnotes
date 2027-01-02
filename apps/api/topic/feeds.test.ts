@@ -1,7 +1,7 @@
 // feed tests for the rate-eligibility rule that the batched feed uses, and for the topic section ids that every
 // replica shares through Redis
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import type { Visibility } from "@carlnotes/contracts/enums"
+import type { TopicKind, Visibility } from "@carlnotes/contracts/enums"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { clearSharedTopicFeedCaches, clearVisitorTopicCaches, toTopicFeedXmlKey } from "@carlnotes/db/topicFeedCaches"
@@ -16,40 +16,95 @@ afterEach(() => {
 })
 
 // a topic with just the fields canRateInFeed needs
-function topic(ownerId: string, visibility: Visibility): Parameters<typeof canRateInFeed>[0] {
-	return { id: "t1", ownerId, visibility }
+function toFeedTopic({
+	ownerId,
+	visibility,
+	topicKind = "topic",
+}: {
+	ownerId: string
+	visibility: Visibility
+	topicKind?: TopicKind
+}): Parameters<typeof canRateInFeed>[0] {
+	return { id: "t1", ownerId, visibility, topicKind }
 }
 
-// no memberships, the common case
-const noMembers = new Set<string>()
+// the feed's data about the user. by default the user has no role on the topic, no subscription, and is no admin
+function toUserFeedData({
+	isSubscribed = false,
+	isMember = false,
+	isAdmin = false,
+} = {}): Parameters<typeof canRateInFeed>[2] {
+	return {
+		subscribedTopicIdSet: new Set(isSubscribed ? ["t1"] : []),
+		memberTopicIdSet: new Set(isMember ? ["t1"] : []),
+		isAdmin,
+	}
+}
 
 // the owner can always rate their own topic, whatever its visibility or the subscriber set is
 test("canRateInFeed lets the owner rate their own topic", () => {
-	expect(canRateInFeed(topic("u1", "private"), "u1", new Set(), noMembers)).toBe(true)
-	expect(canRateInFeed(topic("u1", "public"), "u1", new Set(), noMembers)).toBe(true)
+	expect(canRateInFeed(toFeedTopic({ ownerId: "u1", visibility: "private" }), "u1", toUserFeedData())).toBe(true)
+	expect(canRateInFeed(toFeedTopic({ ownerId: "u1", visibility: "public" }), "u1", toUserFeedData())).toBe(true)
 })
 
 // a non-owner can rate a public or invite topic only when the batched set marks them a subscriber
 test("canRateInFeed lets a subscriber rate a public or invite topic", () => {
 	// a subscription puts the topic id in the set
-	expect(canRateInFeed(topic("owner", "public"), "u2", new Set(["t1"]), noMembers)).toBe(true)
-	expect(canRateInFeed(topic("owner", "invite"), "u2", new Set(["t1"]), noMembers)).toBe(true)
+	expect(
+		canRateInFeed(
+			toFeedTopic({ ownerId: "owner", visibility: "public" }),
+			"u2",
+			toUserFeedData({ isSubscribed: true }),
+		),
+	).toBe(true)
+	expect(
+		canRateInFeed(
+			toFeedTopic({ ownerId: "owner", visibility: "invite" }),
+			"u2",
+			toUserFeedData({ isSubscribed: true }),
+		),
+	).toBe(true)
 	// not subscribed: the set does not contain the topic id
-	expect(canRateInFeed(topic("owner", "public"), "u2", new Set(), noMembers)).toBe(false)
+	expect(canRateInFeed(toFeedTopic({ ownerId: "owner", visibility: "public" }), "u2", toUserFeedData())).toBe(false)
 })
 
 // a team member rates their team's topics like an owner, private ones included
 test("canRateInFeed lets a team member rate a team topic of any visibility", () => {
-	expect(canRateInFeed(topic("owner", "private"), "u2", new Set(), new Set(["t1"]))).toBe(true)
-	expect(canRateInFeed(topic("owner", "public"), "u2", new Set(), new Set(["t1"]))).toBe(true)
+	expect(
+		canRateInFeed(toFeedTopic({ ownerId: "owner", visibility: "private" }), "u2", toUserFeedData({ isMember: true })),
+	).toBe(true)
+	expect(
+		canRateInFeed(toFeedTopic({ ownerId: "owner", visibility: "public" }), "u2", toUserFeedData({ isMember: true })),
+	).toBe(true)
 })
 
 // a private topic is only allowed to be rated by the owner, and a signed-out visitor is never allowed to rate
 test("canRateInFeed rejects a private topic and a signed-out visitor", () => {
 	// even if the subscriber set somehow has a user, a private topic cannot be rated without a role
-	expect(canRateInFeed(topic("owner", "private"), "u2", new Set(["t1"]), noMembers)).toBe(false)
+	expect(
+		canRateInFeed(
+			toFeedTopic({ ownerId: "owner", visibility: "private" }),
+			"u2",
+			toUserFeedData({ isSubscribed: true }),
+		),
+	).toBe(false)
 	// a signed-out visitor can be neither an owner, a member, nor a subscriber
-	expect(canRateInFeed(topic("owner", "public"), null, new Set(), new Set(["t1"]))).toBe(false)
+	expect(
+		canRateInFeed(toFeedTopic({ ownerId: "owner", visibility: "public" }), null, toUserFeedData({ isMember: true })),
+	).toBe(false)
+})
+
+// one shared thumbs-down hides a finding for every reader, so only an admin may rate on the Releases Topic
+test("canRateInFeed lets only an admin rate the Releases Topic", () => {
+	const releasesTopic = toFeedTopic({ ownerId: "owner", visibility: "public", topicKind: "releases" })
+	expect(canRateInFeed(releasesTopic, "owner", toUserFeedData())).toBe(false)
+	expect(canRateInFeed(releasesTopic, "u2", toUserFeedData({ isSubscribed: true, isMember: true }))).toBe(false)
+	expect(canRateInFeed(releasesTopic, "u2", toUserFeedData({ isAdmin: true }))).toBe(true)
+
+	// an admin rates no other Topic without a role or a subscription
+	expect(
+		canRateInFeed(toFeedTopic({ ownerId: "owner", visibility: "public" }), "u2", toUserFeedData({ isAdmin: true })),
+	).toBe(false)
 })
 
 // two replicas share one Redis key, so the second reads the first's order without a query, and a home order change

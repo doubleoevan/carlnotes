@@ -42,11 +42,13 @@ import * as topicImages from "./schema/topicImages"
 import * as topicMemories from "./schema/topicMemories"
 import * as topicPosts from "./schema/topicPosts"
 import * as topics from "./schema/topics"
+import * as topicTransfers from "./schema/topicTransfers"
 import * as uncheckedImages from "./schema/uncheckedImages"
 import * as userBlocks from "./schema/userBlocks"
 import * as users from "./schema/users"
 import * as vectors from "./schema/vectors"
 import * as viewerCounts from "./schema/viewerCounts"
+import { inspectionTopicFilter } from "./topicKindFilters"
 
 // the defaults for the pool's size and for how long a request waits for a connection.
 // the size is what the pool keeps if the max_connections read fails
@@ -117,6 +119,7 @@ export const schema = {
 	...teamTopics,
 	...topicEmailSends,
 	...topics,
+	...topicTransfers,
 	...userBlocks,
 	...users,
 	...vectors,
@@ -193,7 +196,7 @@ function hasPublishedPodcastEpisode(topicId: SQLWrapper): SQL {
  */
 export const isPublicAndShown = and(
 	eq(schema.topics.visibility, "public"),
-	sql`(case when ${schema.topics.inspectionKind} is null then ${hasEnoughFindingsToList(schema.topics.id)} else ${hasPublishedPodcastEpisode(schema.topics.id)} end)`,
+	sql`(case when ${inspectionTopicFilter} then ${hasPublishedPodcastEpisode(schema.topics.id)} else ${hasEnoughFindingsToList(schema.topics.id)} end)`,
 )
 
 /**
@@ -214,8 +217,20 @@ export async function runWithIterativeIndexScan<Result>(
  * Whether an error is Postgres rejecting a duplicate key, checked through each cause that a driver wraps the error in.
  */
 export function isUniqueViolation(error: unknown): boolean {
+	return hasPostgresErrorCode(error, "23505")
+}
+
+/**
+ * Whether Postgres ended a transaction because it and another one waited for each other. None of its writes stay, so it
+ * can run again.
+ */
+export function isDeadlock(error: unknown): boolean {
+	return hasPostgresErrorCode(error, "40P01")
+}
+
+function hasPostgresErrorCode(error: unknown, postgresErrorCode: string): boolean {
 	for (let cause = error; cause; cause = (cause as { cause?: unknown }).cause) {
-		if ((cause as { code?: string }).code === "23505") {
+		if ((cause as { code?: string }).code === postgresErrorCode) {
 			return true
 		}
 	}

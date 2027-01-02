@@ -2,8 +2,13 @@
 // row, and the subjects this release knows
 
 import { type InspectionFindingSeverity, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
-import type { InspectionReportCard, InspectionSeverityCounts } from "@carlnotes/contracts/inspectionReportCards"
+import {
+	type InspectionReportCard,
+	type InspectionSeverityCounts,
+	toInspectionScoreText,
+} from "@carlnotes/contracts/inspectionReportCards"
 import { INSPECTION_SUBJECT_NAMES, type InspectionSubject, inspectionSubjects } from "@carlnotes/contracts/inspections"
+import { type InspectionScoreColors, toInspectionScoreColors } from "@carlnotes/nightshift/inspectionReadmeBadge"
 
 // the words of the report card and of the button that opens it
 export const INSPECTION_REPORT_CARD_COPY = {
@@ -29,6 +34,19 @@ const TREND_WORDS: Record<InspectionScoreTrend["direction"], string> = { up: "Up
 export const TREND_ARROW_CLASSES: Record<InspectionScoreTrend["direction"], string> = {
 	up: "text-trend-up",
 	down: "text-trend-down",
+}
+
+/**
+ * Returns the text and the colors of a score's badge. The text stays undefined for a report without a score.
+ */
+export function toInspectionScoreBadge(inspectionScore: number | null): {
+	score?: string
+	scoreColors: InspectionScoreColors
+} {
+	return {
+		score: inspectionScore === null ? undefined : toInspectionScoreText(inspectionScore),
+		scoreColors: toInspectionScoreColors(inspectionScore),
+	}
 }
 
 /**

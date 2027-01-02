@@ -1,15 +1,13 @@
-import { fetchAdminRolePickerUsers } from "@carlnotes/client/billingClient"
-import type { AdminRolePickerPage, AdminRolePickerUser } from "@carlnotes/contracts/admin"
-import { type InfiniteData, keepPreviousData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronsUpDown, ShieldUser, X } from "lucide-react"
-import { useState } from "react"
+import type { SearchedUser } from "@carlnotes/contracts/admin"
+import { USER_SEARCH_QUERY_KEY, useUserSearch } from "@carlnotes/core/hooks/useUserSearch"
+import { useQueryClient } from "@tanstack/react-query"
+import { ShieldUser, X } from "lucide-react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
 import { UserAvatar } from "@/components/branding/UserAvatar"
 import { IconButton } from "@/components/common/IconButton"
+import { UserSearchMenu } from "@/components/common/UserSearchMenu"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/primitives/dialog"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
-import { FIELD_TRIGGER_CLASS, MENU_OPTION_CLASS } from "@/lib/styleClasses"
 import { type AdminUserChange, changeUserRole } from "@/lib/userRoleChange"
 
 /**
@@ -24,29 +22,29 @@ export function ManageAdminsModal({
 	onClose: () => void
 	onChanged: (change: AdminUserChange) => void
 }) {
-	// load the admins a page at a time when the role picker opens
+	// load the admins a page at a time when the modal opens
 	const client = useQueryClient()
-	const rolePickerAdmins = useRolePickerUsers({ signedInUserId, role: "admin" })
+	const adminSearch = useUserSearch({ signedInUserId, searchedRole: "admin" })
 
-	// reload the picker's admins and users, and keep the visible user table in sync after a save
+	// reload the admins and the users to add, and keep the visible user table in sync after a save
 	function updateUserRole(id: string, role: "admin" | "user"): void {
-		void client.invalidateQueries({ queryKey: [ROLE_PICKER_QUERY_KEY, signedInUserId] })
+		void client.invalidateQueries({ queryKey: [USER_SEARCH_QUERY_KEY, signedInUserId] })
 		onChanged({ id, role })
 	}
 	// yourself first, then the rest of the admins in the payload's order, sorted on a copy of the query's list
-	const admins = [...(rolePickerAdmins.data ?? [])].sort(
+	const admins = [...(adminSearch.data ?? [])].sort(
 		(firstUser, secondUser) => Number(secondUser.id === signedInUserId) - Number(firstUser.id === signedInUserId),
 	)
 
 	// promote a user to an admin and show a toast
-	const handleAddAdmin = async (user: AdminRolePickerUser): Promise<void> => {
+	const handleAddAdmin = async (user: SearchedUser): Promise<void> => {
 		if (await changeUserRole({ userId: user.id, username: user.username, role: "admin" })) {
 			updateUserRole(user.id, "admin")
 		}
 	}
 
 	// demote an admin to a user and show a toast
-	const handleRemoveAdmin = async (admin: AdminRolePickerUser): Promise<void> => {
+	const handleRemoveAdmin = async (admin: SearchedUser): Promise<void> => {
 		if (await changeUserRole({ userId: admin.id, username: admin.username, role: "user" })) {
 			updateUserRole(admin.id, "user")
 		}
@@ -60,20 +58,20 @@ export function ManageAdminsModal({
 					Manage admins
 				</DialogTitle>
 				<DialogDescription>An admin sees every user, team, and topic, and this console.</DialogDescription>
-				{rolePickerAdmins.isPending && (
+				{adminSearch.isPending && (
 					<div role="status">
 						<CoffeeLoading className="min-h-24" />
 					</div>
 				)}
-				{rolePickerAdmins.isError && (
+				{adminSearch.isError && (
 					<p role="alert">
 						Couldn’t load users.{" "}
-						<Button variant="outline" onClick={() => void rolePickerAdmins.refetch()}>
+						<Button variant="outline" onClick={() => void adminSearch.refetch()}>
 							Try again
 						</Button>
 					</p>
 				)}
-				{rolePickerAdmins.isSuccess && (
+				{adminSearch.isSuccess && (
 					<>
 						{/* the current admins, each removable but yourself */}
 						<ul className="space-y-2">
@@ -105,154 +103,27 @@ export function ManageAdminsModal({
 								</li>
 							))}
 						</ul>
-						<ShowMoreButton rolePickerQuery={rolePickerAdmins}>Show more admins</ShowMoreButton>
-						<AddAdminMenu
+						{adminSearch.hasNextPage && (
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={adminSearch.isFetchingNextPage}
+								onClick={() => void adminSearch.fetchNextPage()}
+							>
+								Show more admins
+							</Button>
+						)}
+						{/* the users who are not admins, each promoted by a press */}
+						<UserSearchMenu
 							signedInUserId={signedInUserId}
-							onAddAdmin={(newAdminUser) => void handleAddAdmin(newAdminUser)}
+							searchedRole="user"
+							label="Add an admin"
+							placeholder="add by email…"
+							onPickUser={(pickedUser) => void handleAddAdmin(pickedUser)}
 						/>
 					</>
 				)}
 			</DialogContent>
 		</Dialog>
-	)
-}
-
-// the query key every role picker page starts with
-const ROLE_PICKER_QUERY_KEY = "admin-role-picker-users"
-
-// the role picker's users of one role whose email or username contains the search, a page at a time, as one list
-function useRolePickerUsers({
-	signedInUserId,
-	role,
-	search = "",
-	isEnabled = true,
-}: {
-	signedInUserId: string
-	role: "admin" | "user"
-	search?: string
-	isEnabled?: boolean
-}) {
-	return useInfiniteQuery({
-		queryKey: [ROLE_PICKER_QUERY_KEY, signedInUserId, role, search],
-		queryFn: ({ pageParam, signal }) => fetchAdminRolePickerUsers({ role, search, userPageCursor: pageParam, signal }),
-		initialPageParam: undefined as string | undefined,
-		getNextPageParam: (lastPage) => lastPage.userPageCursor ?? undefined,
-		select: toRolePickerUsers,
-		placeholderData: keepPreviousData,
-		enabled: isEnabled,
-		gcTime: 0,
-		retry: false,
-	})
-}
-
-// the users of every role picker page loaded, in page order
-function toRolePickerUsers(rolePickerData: InfiniteData<AdminRolePickerPage>): AdminRolePickerUser[] {
-	return rolePickerData.pages.flatMap((rolePickerPage) => rolePickerPage.users)
-}
-
-// the button that loads the role picker's next page, shown while another page follows
-function ShowMoreButton({
-	rolePickerQuery,
-	className,
-	children,
-}: {
-	rolePickerQuery: ReturnType<typeof useRolePickerUsers>
-	className?: string
-	children: string
-}) {
-	if (!rolePickerQuery.hasNextPage) {
-		return null
-	}
-	return (
-		<Button
-			variant="ghost"
-			size="sm"
-			className={className}
-			disabled={rolePickerQuery.isFetchingNextPage}
-			onClick={() => void rolePickerQuery.fetchNextPage()}
-		>
-			{children}
-		</Button>
-	)
-}
-
-// the dropdown menu for adding admins
-function AddAdminMenu({
-	signedInUserId,
-	onAddAdmin,
-}: {
-	signedInUserId: string
-	onAddAdmin: (user: AdminRolePickerUser) => void
-}) {
-	const [isOpen, setIsOpen] = useState(false)
-	const [userFilter, setUserFilter] = useState("")
-
-	// load the users who are not admins, filtered by email or username, once the list opens
-	const rolePickerUsers = useRolePickerUsers({
-		signedInUserId,
-		role: "user",
-		search: userFilter.trim(),
-		isEnabled: isOpen,
-	})
-	const filteredUsers = rolePickerUsers.data ?? []
-
-	// selecting promotes, closes the list, and clears the filter for the next open
-	const handleSelectAdmin = (user: AdminRolePickerUser): void => {
-		onAddAdmin(user)
-		setIsOpen(false)
-		setUserFilter("")
-	}
-
-	return (
-		<Popover open={isOpen} onOpenChange={setIsOpen}>
-			<PopoverTrigger asChild>
-				<button type="button" className={FIELD_TRIGGER_CLASS}>
-					<span className="text-muted-foreground">add by email…</span>
-					<ChevronsUpDown className="size-4 shrink-0 opacity-50" />
-				</button>
-			</PopoverTrigger>
-			<PopoverContent align="start" className="w-(--radix-popover-trigger-width)" bodyClassName="p-1">
-				{/* the search filter, then the filtered users. the popover does not move focus when it opens */}
-				<input
-					// biome-ignore lint/a11y/noAutofocus: this field is why the panel opens
-					autoFocus
-					value={userFilter}
-					onChange={(event) => setUserFilter(event.target.value)}
-					placeholder="Search…"
-					aria-label="Filter the users"
-					className="placeholder:text-muted-foreground mb-1 w-full bg-transparent px-2 py-1.5 text-sm outline-none"
-				/>
-				<div className="max-h-56 overflow-y-auto">
-					{filteredUsers.map((user) => (
-						<button key={user.id} type="button" onClick={() => handleSelectAdmin(user)} className={MENU_OPTION_CLASS}>
-							<UserAvatar
-								userId={user.id}
-								username={user.username}
-								avatarVersion={user.avatarVersion}
-								className="size-5 shrink-0"
-							/>
-							<span className="min-w-0 flex-1 truncate">
-								{user.username}
-								<span className="text-muted-foreground">{` · ${user.email}`}</span>
-							</span>
-						</button>
-					))}
-					{/* the next page of users, if another follows */}
-					<ShowMoreButton rolePickerQuery={rolePickerUsers} className="w-full">
-						Show more users
-					</ShowMoreButton>
-				</div>
-				{/* loading, a failed load, or nothing left after filtering */}
-				{rolePickerUsers.isPending && <CoffeeLoading className="min-h-16" />}
-				{rolePickerUsers.isError && (
-					<p role="alert" className="text-muted-foreground px-2 py-2 text-sm">
-						Couldn’t load users.
-					</p>
-				)}
-				{rolePickerUsers.isSuccess && filteredUsers.length === 0 && (
-					<p className="text-muted-foreground px-2 py-2 text-sm">No matching user.</p>
-				)}
-			</PopoverContent>
-		</Popover>
 	)
 }

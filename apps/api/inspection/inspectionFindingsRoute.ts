@@ -46,10 +46,10 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 			sort,
 			isInspected,
 			cursor,
-			page,
+			page: pageNumber,
 			pageSize: requestedPageSize,
 		} = context.req.valid("query")
-		const pageSize = page && !cursor ? (requestedPageSize ?? INSPECTION_FINDINGS_LIST_PAGE_SIZE) : undefined
+		const pageSize = pageNumber && !cursor ? (requestedPageSize ?? INSPECTION_FINDINGS_LIST_PAGE_SIZE) : undefined
 		const [findingsPage, { canReadFixPrompts, canUpdateInspectionFindings }] = await Promise.all([
 			readInspectionFindings({
 				includePackageChanges: topic.inspectionKind === "upgrades" && !!pageSize,
@@ -61,7 +61,7 @@ export const inspectionFindingsRoute = new Hono<AppEnv>()
 				isInspected: isInspected === "true",
 				sort,
 				cursor,
-				pageNumber: page,
+				pageNumber,
 				pageSize,
 			}),
 			loadInspectionPermissions(userId, topic),

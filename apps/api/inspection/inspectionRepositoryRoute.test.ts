@@ -4,7 +4,7 @@ import { type InspectionKind, inspectionModels, type ReleasedInspectionModel } f
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import * as execution from "@carlnotes/db/inspectionExecution"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import type { topics } from "@carlnotes/db/schema/topics"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
@@ -27,6 +27,8 @@ let pauseReason: string | null
 let storedModulePaths: string[] | null
 let sentQueries: SentQuery[]
 let isRepositoryRead: boolean
+// whether the Inspection still has the owner that the form was read with
+let isOwnerUnchanged: boolean
 
 // a reader of a public repository with the test's tree, whose root names its workspace members
 function toFakeReader(): RepositoryReader {
@@ -43,6 +45,14 @@ function toFakeReader(): RepositoryReader {
 	return fakeReader as unknown as RepositoryReader
 }
 
+// store the model that a save names, and return the saved row if the Inspection still has the form's owner
+function applyInspectionRepositoryUpdate({ text, values }: SentQuery): unknown[][] {
+	if (text.includes('"inspection_model" =')) {
+		savedModel = inspectionModels.find((inspectionModel) => values.includes(inspectionModel)) ?? savedModel
+	}
+	return isOwnerUnchanged && text.includes("returning") ? [["topic-1"]] : []
+}
+
 // a repository of 14,800,000 inspectable bytes in two members, an Inspection Repository with no pause, and an editor
 beforeEach(() => {
 	editorId = `editor-${crypto.randomUUID()}`
@@ -54,6 +64,7 @@ beforeEach(() => {
 	pauseReason = null
 	storedModulePaths = ["apps/web"]
 	isRepositoryRead = false
+	isOwnerUnchanged = true
 	spyOn(githubRepositoryReader, "createGitHubRepositoryReader").mockImplementation(toFakeReader)
 
 	// the Topic the editor may view, and edit rights for the editor alone
@@ -75,8 +86,8 @@ beforeEach(() => {
 		if (text.startsWith('select "inspection_model" from "topic_repositories"') && values.includes(repositoryOwner)) {
 			return [[savedModel]]
 		}
-		if (text.startsWith('update "topic_repositories"') && text.includes('"inspection_model" =')) {
-			savedModel = inspectionModels.find((model) => values.includes(model)) ?? savedModel
+		if (text.startsWith('update "topic_repositories"')) {
+			return applyInspectionRepositoryUpdate({ text, values })
 		}
 
 		// the check's read
@@ -155,6 +166,12 @@ test("an editor's save stores module paths at or under the limit", async () => {
 	const [status, body] = await saveModulePaths(["apps/api"])
 	expect([status, body]).toEqual([200, { modulePaths: ["apps/api"], inspectableBytes: 3_000_000, pauseReason: null }])
 	expect(toInspectionRepositoryWrites()[0]?.values).toContain('{"apps/api"}')
+})
+
+test("a save for an Inspection that got another owner meanwhile changes nothing", async () => {
+	isOwnerUnchanged = false
+	expect(await saveModulePaths(["apps/api"])).toEqual([403, { error: "forbidden" }])
+	expect(toInspectionRepositoryWrites()[0]?.text).toContain('"topic_repositories"."owner_id" = $')
 })
 
 test("a save of no module path stores null for a whole repository under the limit", async () => {
@@ -244,12 +261,12 @@ test.each(inspectionModels)(
 		expect(selection).toEqual({ modulePaths: ["apps/web"], inspectableBytes: 11_800_000, pauseReason: "oversized" })
 		expect(isRepositoryRead).toBe(false)
 
-		// Verify the value returned by a fresh picker and the narrow writes made on save.
+		// Check the model that a fresh picker returns, and that the save writes the model alone. The last read stays.
 		const [, reload] = await requestInspectionRepository(editorId, "/modules")
 		expect(reload).toMatchObject({ inspectionModel: model, canEditInspectionModel: true })
 		const [update] = toInspectionRepositoryWrites()
-		expect(update?.text).toContain('"read_baseline" =')
-		expect(update?.text).not.toMatch(/pause|schedule|commit|module_paths/)
+		expect(update?.values).toContain(model)
+		expect(update?.text).not.toMatch(/read_baseline|pause|schedule|commit|module_paths/)
 		expect(sentQueries.some((query) => query.text.startsWith("insert "))).toBe(false)
 		// Pin only legacy runs with no saved starting model.
 		const pinRunningModel = sentQueries.find((query) => query.text.startsWith('update "inspections"'))
@@ -270,7 +287,7 @@ test("deny non-owner edits, unknown models, changes away from Security Opus, and
 
 	// Enforce billing at the write even if the owner opened Edit before connecting a key.
 	kind = "performance"
-	spyOn(execution, "loadInspectionPayer").mockResolvedValue("customer")
+	spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
 	expect((await requestInspectionRepository(editorId, "/modules"))[1].canEditInspectionModel).toBe(false)
 	expect((await chooseModel("openaiStandard"))[0]).toBe(403)
 	expect(toInspectionRepositoryWrites()).toHaveLength(0)

@@ -3,12 +3,10 @@ import { extname } from "node:path"
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider"
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { connectionPool, db, readPoolGauges, sizeConnectionPool } from "@carlnotes/db"
-import { PersonalSourcesConversionError } from "@carlnotes/db/personalSourcesLocks"
 import { runWithRequestMemo, runWithRowMemo } from "@carlnotes/db/requestMemo"
-import { FetchedSourceLimitError } from "@carlnotes/db/topicSourceCapacity"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { shutdownAnalytics } from "@carlnotes/server/analytics"
-import { reportError, shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
+import { shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personalSourcesSettings"
 import { startRuntimeGauges } from "@carlnotes/server/runtimeGauges"
 import { readSuggestedReplyChats } from "@carlnotes/server/suggestedReplySettings"
@@ -16,7 +14,6 @@ import { sql } from "drizzle-orm"
 import type { Context, Next } from "hono"
 import { Hono } from "hono"
 import { serveStatic } from "hono/bun"
-import { HTTPException } from "hono/http-exception"
 import { apiRoute } from "./api"
 import { readApiExtraGauges } from "./apiGauges"
 import { appVersionGate } from "./appVersionGate"
@@ -49,6 +46,7 @@ import { pageRenderRateLimiter, topicWidgetRateLimiter } from "./pageRenderRateL
 import { readApiProcessName } from "./processName"
 import { mcpRateLimiter } from "./rateLimit"
 import { RELEASE_PATH, RELEASES_PATH, releasesRoute } from "./releases"
+import { reportRouteError } from "./reportRouteError"
 import { traceRequest } from "./requestTracing"
 import { renderTopicWidgetPage } from "./topicWidget/renderTopicWidgetPage"
 import { topicWidgetScriptRoute } from "./topicWidget/topicWidgetScript"
@@ -313,24 +311,6 @@ async function checkReadiness(context: Context): Promise<Response> {
 	}
 	const renderReadiness = await checkRenderReadiness()
 	return context.json(renderReadiness, renderReadiness.status === "ok" ? 200 : 503)
-}
-
-// log and report an error no route handles, and respond 500 as Hono's own handler does
-function reportRouteError(error: Error, context: Context): Response {
-	// report expected privacy and Source-limit conflicts without sending private request bodies to monitoring
-	if (error instanceof PersonalSourcesConversionError || error instanceof FetchedSourceLimitError) {
-		return context.json({ error: error.message }, 409)
-	}
-	// an HTTPException is the response a route chose, returned as is
-	if (error instanceof HTTPException) {
-		const response = error.getResponse()
-		return context.newResponse(response.body, response)
-	}
-
-	// any other error is logged and reported, and the request gets Hono's plain 500
-	console.error("API request failed")
-	reportError(error, "api-route")
-	return context.text("Internal Server Error", 500)
 }
 
 // cache a hashed asset for a year, and a public file with the public file headers

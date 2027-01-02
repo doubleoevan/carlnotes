@@ -123,7 +123,7 @@ async function planPodcastEpisodeInMemo({
 		// the recording's row
 		const [podcastEpisode] = await transaction
 			.insert(podcastEpisodes)
-			.values({ topicId, ownerId: billedUserId, scanId, model: speechModel, isShort: isShortPodcastEpisode })
+			.values({ topicId, billedUserId, scanId, model: speechModel, isShort: isShortPodcastEpisode })
 			.returning({ id: podcastEpisodes.id })
 		return podcastEpisode
 	})

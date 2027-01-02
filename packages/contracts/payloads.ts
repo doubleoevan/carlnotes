@@ -29,7 +29,7 @@ import {
 	reportSubjectKinds,
 	teamRoles,
 } from "./enums"
-import { inviteSources } from "./invites"
+import { inviteEmailAddress, inviteSources } from "./invites"
 import { NOTE_COMMENT_MAX_CHARS, NOTE_HTML_MAX_CHARS, NOTE_NAME_MAX_CHARS } from "./notes"
 import { podcastEpisodeFormats } from "./podcast"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
@@ -180,7 +180,7 @@ export const notificationsEmailPayload = z.object({ isEnabled: z.boolean() })
 export const userInvitePayload = z
 	.object({
 		username: z.string().trim().min(1).optional(),
-		email: z.string().trim().toLowerCase().pipe(z.email()).optional(),
+		email: inviteEmailAddress.optional(),
 	})
 	.refine((payload) => (payload.username === undefined) !== (payload.email === undefined), {
 		message: "exactly one of username or email",

@@ -33,8 +33,12 @@ export type InspectionPodcastEpisodeWorkflowInput = {
 }
 export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopicVideoStarted: boolean }
 
-// a read preview workflow's input: the inspection Topic, the user who asks or null for the sweep, which quotes the
-// preview estimates, and whether its selection is small enough for the read preview queue
+// the recipient as the coming owner of an offered Topic. the read preview uses their plan or provider key
+// githubGrantId is their GitHub access to the repository, or null for a public repository that they haven't connected
+export type NextInspectionOwner = { userId: string; githubGrantId: string | null }
+
+// a read preview workflow's input. userId is null for the sweep, and the two full flags say which quotes to estimate
+// isSmallSelection is true if the selection fits the read preview queue. nextOwner is a Transfer Offer's recipient
 export type InspectionReadPreviewInput = {
 	topicId: string
 	userId: string | null
@@ -43,6 +47,7 @@ export type InspectionReadPreviewInput = {
 	isSmallSelection?: boolean
 	previewKey?: string
 	draft?: { inspectionModel: ReleasedInspectionModel; encryptedModulePaths: string }
+	nextOwner?: NextInspectionOwner
 }
 
 /**

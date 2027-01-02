@@ -172,8 +172,9 @@ the site search), `chatRouteContracts.ts` (the private chat, the chat rooms, and
 `teamRouteContracts.ts` (teams, blocks, and reports), `accountRouteContracts.ts` (activity, the app sign-up gate,
 billing, profiles and the account, and the Terms), `podcastRouteContracts.ts` (podcast episodes),
 `socialRouteContracts.ts` (reactions, comment threads, the news, and Topic Posts), `personalSourcesRouteContracts.ts`
-(Personal sources), `dashboardRouteContracts.ts` (a Dashboard's snapshot), and `scanCalendarRouteContracts.ts` (Carl's
-Calendar, its feed, and Schedule Changes). The part files load every other contract, and nothing loads them back.
+(Personal sources), `dashboardRouteContracts.ts` (a Dashboard's snapshot), `scanCalendarRouteContracts.ts` (Carl's
+Calendar, its feed, and Schedule Changes), and `topicTransferRouteContracts.ts` (the transfer of an Inspection). The
+part files load every other contract, and nothing loads them back.
 A stream contract may set `lineKindField: "type"`, which says its reader skips a line kind it does not know. The freeze
 check then passes a new line kind against a live snapshot and still compares every frozen kind, and the in-process
 compatibility test skips the new kind. The three `sendChatTurn` contracts set it, for the `saved` and

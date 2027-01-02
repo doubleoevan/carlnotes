@@ -12,7 +12,7 @@ import {
 } from "@carlnotes/contracts/inspectionRepositories"
 import { PENDING_WAIT_HEADER, toPendingWait } from "@carlnotes/contracts/pendingWork"
 import { db } from "@carlnotes/db"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/checkInspectionRepositoryPause"

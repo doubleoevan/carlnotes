@@ -78,6 +78,9 @@ invites to your unread chats and notes, and its tooltip lists all three. The app
 button, its Activity item and title, and its app icon, and a long press on a count lists what is waiting. An invite
 link opens in the app too, and a link you open before signing in comes back to the invite after you do.
 
+An inspection that somebody [offers you](/docs/inspections/take-over-an-inspection/) counts the same way until you open
+the offer, which waits under **Inspection offers** on the Activity page. It opens in your browser, from the app too.
+
 ## The Brew diary is your topic brew's history
 
 Every topic page has a **Brew diary**: one summary per brew, with "read N · kept N" counts and that brew's recap. The

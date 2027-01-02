@@ -179,7 +179,7 @@ type InspectionPair = {
 // run a test on a Performance and a Quality Inspection of one owner's repository
 function testOnInspectionPair(testName: string, runTest: (inspectionPair: InspectionPair) => Promise<void>): void {
 	testOnDatabase(testName, async (performanceOptions) => {
-		const qualityOptions = await seedInspectionRecoveryFixture("quality", performanceOptions.charge.ownerId)
+		const qualityOptions = await seedInspectionRecoveryFixture("quality", performanceOptions.charge.billedUserId)
 		await seedSharedRead(performanceOptions, ORDER_FILES)
 		await seedSharedRead(qualityOptions, ORDER_FILES)
 		await runTest({

@@ -1,5 +1,6 @@
 // subscription tests: a follow after an unfollow turns the email back on, and the Activity page's switch does not
 import { afterEach, expect, test } from "bun:test"
+import { db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
 import { activateSubscription } from "./subscriptions"
@@ -17,7 +18,9 @@ afterEach(() => {
  */
 async function toSubscriptionUpsert(isEmailRestored?: boolean): Promise<SentQuery | undefined> {
 	const sentQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [FOLLOWED_TOPIC_ROW] : []))
-	await activateSubscription({ userId: "follower-1", topicId: "topic-1", isEmailRestored })
+	await db.transaction((transaction) =>
+		activateSubscription({ userId: "follower-1", topicId: "topic-1", isEmailRestored, transaction }),
+	)
 	return sentQueries.find(({ text }) => text.startsWith('insert into "subscriptions"'))
 }
 

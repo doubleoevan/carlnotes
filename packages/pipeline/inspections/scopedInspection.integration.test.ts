@@ -71,7 +71,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			).toHaveLength(0)
 			// Compare under contention. Only the committed ranges and unique fingerprint count.
 			const publishReport = (): ReturnType<typeof publishRecoveredInspection> =>
-				publishRecoveredInspection({ inspectionId: inspectionId })
+				publishRecoveredInspection({ inspectionId })
 			expect(await Promise.all([publishReport(), publishReport()])).toEqual(["published", "published"])
 			// Check the durable report after both attempts return.
 			const [publishedInspection] = await db.select().from(inspections).where(inspectionFilter)
@@ -121,7 +121,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"carried money leaves the hold on the owner's own key whole too",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId } }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId } }) => {
 			// hold $5 on the owner's key beside a carried $23, with more than that left in the finding limit
 			spyOn(execution, "inspectionGrant").mockResolvedValue({ ...customerGrant, ownerId })
 			await db
@@ -207,7 +207,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const snapshotFiles = new Map([["src/work1.ts", "function load(){return db.query('select * from books')}"]])
 			const treeEntries = [{ path: "src/work1.ts", size: 55 }]
 			await saveInspectionCommitPages(await loadPinnedInspection(inspectionId), {
-				snapshotFiles: snapshotFiles,
+				snapshotFiles,
 				treeEntries,
 			})
 			const checkpoint = toInspectionCheckpointFixture("performance", 1)
@@ -229,7 +229,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 						findingBudgetCents: 1000,
 						chargedDollars: 10,
 						reservedCents,
-						snapshotFiles: snapshotFiles,
+						snapshotFiles,
 						repository: PRIVATE_REPOSITORY,
 						sourceRead: readTestSource(snapshotFiles),
 						treeEntries,
@@ -247,7 +247,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			expect(checkpoint.pass.unfinishedSubjects).toEqual(["databaseQueries", "hotPathIo", "memoryAndAllocation"])
 			// Publish the private page and verify the funded ending did not consume recording money.
 			await commitInspectionProgress({ options: checkpointOptions, previous: 0, checkpoint, dollars: 10 })
-			expect(await publishRecoveredInspection({ inspectionId: inspectionId })).toBe("published")
+			expect(await publishRecoveredInspection({ inspectionId })).toBe("published")
 			// Check the partial report under the production schema.
 			const [inspectionRow] = await db.select().from(inspections).where(inspectionFilter)
 			expect(inspectionRow?.findingCounts?.newCount).toBe(1)
@@ -355,10 +355,10 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 	"a missing admission never becomes a legacy reservation on restart",
 	async () => {
 		await withInspectionFixture("performance", async (checkpointOptions) => {
-			const { inspectionId, ownerId } = checkpointOptions.charge
+			const { inspectionId, billedUserId } = checkpointOptions.charge
 			const restartInput = {
 				inspectionId,
-				ownerId,
+				billedUserId,
 				inspectionKind: "performance" as const,
 				stage: "finding" as const,
 				cost: "0",

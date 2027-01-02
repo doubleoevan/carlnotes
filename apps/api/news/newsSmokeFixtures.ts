@@ -186,7 +186,7 @@ export async function seedOwnEvents(): Promise<void> {
 		{
 			id: toRunId("old-episode"),
 			topicId: topicIds.ownPublic,
-			ownerId: userIds.person,
+			billedUserId: userIds.person,
 			status: "published",
 			season: 2026,
 			episodeNumber: 1,
@@ -195,7 +195,7 @@ export async function seedOwnEvents(): Promise<void> {
 		{
 			id: toRunId("tied-episode"),
 			topicId: topicIds.ownPublic,
-			ownerId: userIds.person,
+			billedUserId: userIds.person,
 			status: "published",
 			season: 2026,
 			episodeNumber: 2,
@@ -364,7 +364,7 @@ export async function seedRecentUpdatesVideoBoundaries(until: Date, since: Date)
 		await db.insert(podcastEpisodes).values({
 			id,
 			topicId,
-			ownerId: userIds.teammate,
+			billedUserId: userIds.teammate,
 			status: item.name === "removed" ? "removed" : "published",
 			season: 2026,
 			episodeNumber: 100 + index,

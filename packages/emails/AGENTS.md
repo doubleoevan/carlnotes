@@ -9,12 +9,17 @@ Inspection's email; it imports
 - The templates, one `.tsx` file each, imported by name without the extension (`@carlnotes/emails/auth-email`):
   `topic-scan-email.tsx` (the scheduled Scan's email to its subscribers), `manual-scan-email.tsx` (the report of a
   Scan the user started by hand),
-  `auth-email.tsx` (the mail Better Auth asks for), `topic-invite-email.tsx`, `team-invite-email.tsx`, and
+  `auth-email.tsx` (the mail Better Auth asks for), `topic-invite-email.tsx`, `team-invite-email.tsx`,
+  `transfer-offer-email.tsx` (the offer that hands Inspections to one person), `transfer-accepted-email.tsx` (the
+  notice to their old owner), and
   `report-email.tsx` (a content report to the support inbox, and the sweep's reminder for one left open, with the
   reported text and the admin console link), and `notifications-email.tsx` (the daily email about what others wrote
   on a user's things, with fixed lines and at most ten quotes). Each exports its component, a `render<Name>Email` for
-  the HTML and a `render<Name>EmailText` for the plain text, and the invite, report, manual scan, and Health Code
+  the HTML and a `render<Name>EmailText` for the plain text, and the invite, transfer, report, manual scan, and Health
+  Code
   Inspection templates their subject line.
+  A transfer email holds no issue and never Security's grade, and it says nothing about a repository that GitHub doesn't
+  show to everybody.
 - The Health Code Inspection templates. Both templates use the shared sending limit.
   - `inspection-email.tsx` sends one report to Topic subscribers. Both versions include coverage and links to
     the Inspection log, episode and film. The recording can still be in progress. A repository with missing or
@@ -35,7 +40,8 @@ Inspection's email; it imports
   fails on a hex color or a pixel font size in a template. Line heights, weights, and spacing stay written in the style.
 - `email.ts` — `sendEmail` sends one message through Resend, and `sendScanEmailCall` sends one Scan's batch and
   returns the accepted sends or the Resend failure. `sendAccountEmail` sends one account email (verification,
-  password reset, change of address, invitation) for up to six attempts under one idempotency key: a rate limit
+  password reset, change of address, invitation, transfer) for up to six attempts under one idempotency key: a rate
+  limit
   after the wait Resend names, and any other retryable failure on a backoff that doubles from five seconds. It
   reports by its kind a send that no attempt delivers. Every call from the api or the worker first takes a rate limit
   slot. An account email takes its slot from the account emails' own limit (`waitForAccountEmailSlot` in

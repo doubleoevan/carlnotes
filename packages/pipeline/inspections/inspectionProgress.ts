@@ -162,7 +162,7 @@ export function prepareInspectionProgressCommit({
 	// bind an ambiguous retry to the same revision and logical receipt
 	const {
 		topicId,
-		charge: { inspectionId, ownerId, reservedCents },
+		charge: { inspectionId, billedUserId, reservedCents },
 	} = options
 	const writes = checkpoint.pass.fileNoteWrites ?? []
 	delete checkpoint.pass.fileNoteWrites
@@ -248,17 +248,12 @@ export function prepareInspectionProgressCommit({
 		progressCursor.committed()
 		// Reconcile the external hold from the committed amount.
 		if (debitDollars > 0 && reservedCents > 0) {
-			await retryOperation({
-				boundary: "reservation",
-				operation: "replace",
-				run: () =>
-					replaceUserSpendReservation({
-						userId: ownerId,
-						kind: "inspection",
-						reservationId: toInspectionWorkflowId(inspectionId),
-						maxDollars: remainingPlatformDollars(inspectionPayer, reservedCents, totalCostDollars),
-						onlyIfHeld: true,
-					}),
+			await lowerInspectionReservation({
+				inspectionId,
+				billedUserId,
+				inspectionPayer,
+				reservedCents,
+				spentDollars: totalCostDollars,
 			})
 		}
 		return revision
@@ -374,15 +369,41 @@ async function saveReportedInspectionFindings(
 	}
 }
 
-/** Keep own-key authorizations out of the platform reservation. */
-export function remainingPlatformDollars(
-	inspectionPayer: string | undefined,
-	reservedCents: number,
-	spentDollars: number,
-): number {
-	return inspectionPayer === "customer"
-		? INSPECTION_RECORDING_RESERVATION_CENTS / 100
-		: Math.max(0, reservedCents / 100 - spentDollars)
+type LowerInspectionReservationOptions = {
+	inspectionId: string
+	billedUserId: string
+	inspectionPayer: string | undefined
+	reservedCents: number
+	spentDollars: number
+}
+
+/**
+ * Lowers an Inspection's hold on the billed user's Budget to the unspent part of the reserved amount.
+ */
+export async function lowerInspectionReservation({
+	inspectionId,
+	billedUserId,
+	inspectionPayer,
+	reservedCents,
+	spentDollars,
+}: LowerInspectionReservationOptions): Promise<void> {
+	// Keep own-key authorizations out of the platform reservation.
+	const remainingDollars =
+		inspectionPayer === "customer"
+			? INSPECTION_RECORDING_RESERVATION_CENTS / 100
+			: Math.max(0, reservedCents / 100 - spentDollars)
+	await retryOperation({
+		boundary: "reservation",
+		operation: "replace",
+		run: () =>
+			replaceUserSpendReservation({
+				userId: billedUserId,
+				kind: "inspection",
+				reservationId: toInspectionWorkflowId(inspectionId),
+				maxDollars: remainingDollars,
+				onlyIfHeld: true,
+			}),
+	})
 }
 
 // Preserve completed pairs of an incomplete report without replacing the last complete baseline.

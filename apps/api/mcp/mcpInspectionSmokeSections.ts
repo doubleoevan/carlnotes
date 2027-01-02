@@ -69,6 +69,7 @@ export async function seedInspectionTopic(): Promise<void> {
 		name: `${runId} inspection`,
 		prompt: "smoke",
 		visibility: "public",
+		topicKind: "inspection",
 		inspectionKind: "performance",
 	})
 	await db.insert(inspectionRepositories).values({
@@ -95,7 +96,7 @@ export async function seedInspectionTopic(): Promise<void> {
 			inspectableBytes: 1_000,
 			repositoryVisibility: "public",
 			githubOwner,
-			ownerId,
+			billedUserId: ownerId,
 			findingsWrittenAt: new Date(),
 			findingCounts: counts,
 		})

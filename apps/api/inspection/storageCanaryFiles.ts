@@ -248,7 +248,7 @@ export async function verifyCaptionAccessByEpisodeSource({
 		const controlCaptionsKey = `controls/${podcastEpisodeId}.vtt`
 		await db.insert(podcastEpisodes).values({
 			id: podcastEpisodeId,
-			ownerId: topicOwnerId,
+			billedUserId: topicOwnerId,
 			topicId: inspectionTopicId,
 			status: "published",
 			kind: captionScenario === "scan" ? "scan" : "inspection",

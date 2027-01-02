@@ -15,6 +15,8 @@ import ReportEmail from "./report-email"
 import TeamInviteEmail from "./team-invite-email"
 import TopicInviteEmail from "./topic-invite-email"
 import TopicScanEmail from "./topic-scan-email"
+import TransferAcceptedEmail from "./transfer-accepted-email"
+import TransferOfferEmail from "./transfer-offer-email"
 
 // every template receives its own synthetic preview props
 const previewRoot = join(tmpdir(), `carlnotes-email-previews-${Bun.hash(process.cwd()).toString(16)}`)
@@ -40,6 +42,12 @@ const previews: [string, ReactElement][] = [
 	["team-invite-email", createElement(TeamInviteEmail, TeamInviteEmail.PreviewProps)],
 	["topic-invite-email", createElement(TopicInviteEmail, TopicInviteEmail.PreviewProps)],
 	["topic-scan-email", createElement(TopicScanEmail, TopicScanEmail.PreviewProps)],
+	["transfer-offer-email", createElement(TransferOfferEmail, TransferOfferEmail.PreviewProps)],
+	[
+		"transfer-offer-private",
+		createElement(TransferOfferEmail, { ...TransferOfferEmail.PreviewProps, offeredRepository: null }),
+	],
+	["transfer-accepted-email", createElement(TransferAcceptedEmail, TransferAcceptedEmail.PreviewProps)],
 	...toPersonalSourcesEmailPreviews(),
 ]
 // remove retired previews from this script's temporary directory

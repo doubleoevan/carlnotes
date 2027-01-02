@@ -3,6 +3,7 @@
 import type { ChatMention, ChatRoom } from "@carlnotes/contracts/chat"
 import type { TopicInviteBadge } from "@carlnotes/contracts/invites"
 import type { NoteBadge } from "@carlnotes/contracts/notes"
+import type { TransferNotice } from "@carlnotes/contracts/topicTransfers"
 
 // the topic and the team every fixture sits on
 export const UPDATE_STORY_TOPIC_ID = "topic-llm-tooling"
@@ -53,6 +54,37 @@ export const UPDATE_STORY_NOTE_BADGES: NoteBadge[] = [
 // one invitation to subscribe to a topic
 export const UPDATE_STORY_TOPIC_INVITES: TopicInviteBadge[] = [
 	{ inviteId: "invite-rust", topicId: "topic-rust", topicName: "Rust in production", inviterUsername: "carlos" },
+]
+
+// a new offer, an opened offer of a private repository, and the user's own offer after its takeover
+export const UPDATE_STORY_TRANSFER_NOTICES: TransferNotice[] = [
+	{
+		offerToken: "transfer-open",
+		otherPersonName: "evan",
+		repositoryName: "roastery-labs/bean-market",
+		inspectionKinds: ["performance", "security"],
+		offerOutcome: null,
+		offerExpiresAt: "2026-10-28T09:00:00.000Z",
+		isNew: true,
+	},
+	{
+		offerToken: "transfer-opened",
+		otherPersonName: "carlos",
+		repositoryName: null,
+		inspectionKinds: ["quality"],
+		offerOutcome: null,
+		offerExpiresAt: "2026-10-20T09:00:00.000Z",
+		isNew: false,
+	},
+	{
+		offerToken: "transfer-accepted",
+		otherPersonName: "jo@example.com",
+		repositoryName: "roastery-labs/grinder",
+		inspectionKinds: ["performance", "quality", "upgrades"],
+		offerOutcome: "accepted",
+		offerExpiresAt: "2026-10-28T09:00:00.000Z",
+		isNew: true,
+	},
 ]
 
 // twelve chat mentions, more than the count and the tooltip or the sheet show

@@ -10,7 +10,7 @@ import { hasBlockingInspectionAttempt } from "@carlnotes/db/inspectionModelCalls
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { and, desc, eq, isNotNull, lt, sql } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
-import { INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
+import { hasCurrentFileRules, INSPECTION_SCOPE_VERSION } from "./inspectionScopes"
 
 // how long after its start an interrupted Inspection is still continued on its own commit
 const INTERRUPTED_INSPECTION_LIFETIME_MS = 7 * DAY_MS
@@ -23,13 +23,13 @@ export async function findInspectionResumeSource({
 	commitSha,
 	inspectionKind,
 	modulePaths,
-	charge: { inspectionId, ownerId },
+	charge: { inspectionId, billedUserId },
 }: StoredCheckpointOptions): Promise<InspectionWithoutReadEvidence | null> {
 	const currentInspection = await loadInspection(inspectionId)
 	// Reject callers outside the authorized selection.
 	if (
 		currentInspection?.topicId !== topicId ||
-		currentInspection.ownerId !== ownerId ||
+		currentInspection.billedUserId !== billedUserId ||
 		currentInspection.commitSha !== commitSha ||
 		currentInspection.inspectionKind !== inspectionKind
 	) {
@@ -107,7 +107,7 @@ async function findResumableInspection({
 	currentInspection: InspectionWithoutReadEvidence
 	isSavedStepRequired: boolean
 }): Promise<(InspectionWithoutReadEvidence & { hasReadEvidence: boolean }) | null> {
-	const { topicId, ownerId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
+	const { topicId, billedUserId, inspectionKind, trigger, readMode, status, startedAt } = currentInspection
 	if (!topicId || trigger !== "manual" || readMode !== "full" || status !== "running") {
 		return null
 	}
@@ -122,7 +122,7 @@ async function findResumableInspection({
 		.where(
 			and(
 				eq(inspections.topicId, topicId),
-				eq(inspections.ownerId, ownerId),
+				eq(inspections.billedUserId, billedUserId),
 				eq(inspections.inspectionKind, inspectionKind),
 				lt(inspections.startedAt, startedAt),
 				isSavedStepRequired ? hasSavedStep : undefined,
@@ -200,10 +200,8 @@ function isCompatibleRead(previousInspection: ReadBinding, currentInspection: Re
 		return false
 	}
 	// Allow compatible complete coverage while fencing incompatible partial cursors.
-	if (
-		previousInspection.findingUsage?.policyKey &&
-		previousInspection.findingUsage.policyKey !== inspectionPolicyKey(currentInspection.inspectionKind)
-	) {
+	const previousPolicyKey = previousInspection.findingUsage?.policyKey
+	if (previousPolicyKey && !hasCurrentFileRules(previousPolicyKey, currentInspection.inspectionKind)) {
 		return false
 	}
 	// Keep legacy checkpoints eligible until a policy is recorded.

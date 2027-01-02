@@ -155,6 +155,15 @@ test("renderTopicScanEmail names a new episode in its summary line if the scan h
 	expect(podcastEpisodeEmailHtml).not.toContain("Episode summary")
 	expect(podcastEpisodeEmailHtml).not.toContain("talk about")
 
+	// the podcast of a Skill has its own name in the line and over the podcast episode
+	const skillEmailHtml = await renderTopicScanEmail({
+		...topicScanEmailProps,
+		podcastEpisode: { title: "Evals grow up", podcastName: "Skill podcast" },
+	})
+	expect(skillEmailHtml).toContain("worth your time and a new Skill episode on ")
+	expect(skillEmailHtml).toContain("Skill podcast with Carl and Vienna")
+	expect(skillEmailHtml).not.toContain("Coffee Break")
+
 	// a scan with no podcast episode has the line without the podcast episode
 	const noPodcastEpisodeEmailHtml = await renderTopicScanEmail(topicScanEmailProps)
 	expect(noPodcastEpisodeEmailHtml).toContain("2 new findings worth your time on ")

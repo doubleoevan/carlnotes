@@ -6,12 +6,14 @@ import type { ProfileResponse } from "@carlnotes/contracts/profilePage"
 import { toInvitePath, toPodcastFeedPath } from "@carlnotes/contracts/seo"
 import type { TeamPageResponse } from "@carlnotes/contracts/teams"
 import { toTopicImageUrls } from "@carlnotes/contracts/topicImages"
+import { isOfferToken } from "@carlnotes/contracts/topicTransfers"
 import type { PodcastEpisodePageAddress } from "@carlnotes/db/visitorPageCaches"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { loadUserAvatarRow, toPublishedAvatarFromUser } from "../avatars"
 import type { AppEnv } from "../currentUser"
+import { isRestrictedInspection } from "../inspection/restrictedInspection"
 import { toInviteTarget } from "../invite/invites"
 import { lastScan, type ScanFinding, scanFindings, toCreativeWorkLd, toFindingListLd } from "../jsonLd"
 import {
@@ -24,6 +26,7 @@ import { loadTopicFeedUpdatedAt } from "../seo"
 import { loadTopicRow } from "../topic/accessibleFindings"
 import type { TopicPageHeadRows } from "../topic/topicPageHeadRows"
 import { toTopicPostPageHead } from "../topicPost/topicPostPageHead"
+import { toTransferPageHead } from "../topicTransfer/transferPreview"
 import {
 	type PodcastEpisodeTopicPreview,
 	toInvitePageHead,
@@ -42,7 +45,11 @@ import { toTopicPostPreviewKey } from "./topicPostImage"
 
 // the page head route of the join page, found by the invite's token. a private team's invite still gets a card
 export const pageHeadRoute = new Hono<AppEnv>().get("/invites/:token/head", async (context) => {
+	// a Transfer Offer opens at the same address, and its page head has the same fixed words for every offer
 	const token = context.req.param("token")
+	if (isOfferToken(token)) {
+		return context.json(toTransferPageHead(token))
+	}
 	const inviteTarget = await toInviteTarget(token)
 	if (!inviteTarget) {
 		return context.json({ error: "not found" }, 404)
@@ -117,24 +124,11 @@ export function toTopicPageHeadFromRows({
 }: TopicPageHeadRows): PageHead {
 	// the topic's preview, as toTopicPreview reads it
 	const topicPreview: TopicPreview = {
-		topicId: topic.id,
-		title: topic.name,
-		visibility: topic.visibility,
+		...toTopicPreviewFields({ topic, owner, topicHeadFields: { keptCount, scanSummary } }),
 		ownerUserId: owner.userId,
 		ownerUsername: owner.username,
 		ownerAvatar: toPublishedAvatarFromUser(owner),
-		keptCount,
 		sourceCount,
-		inspectionKind: topic.inspectionKind,
-		imageHash: topic.imageHash,
-		description: toTopicPreviewDescription({
-			visibility: topic.visibility,
-			name: topic.name,
-			prompt: topic.prompt,
-			scanSummary,
-			ownerUsername: owner.username,
-			keptCount,
-		}),
 	}
 
 	// a private or invite topic's head is its card alone
@@ -197,29 +191,29 @@ export async function loadPodcastEpisodePageHead(
 	}
 	// Private inspections have no public card. The page owner still needs the head after a live grant check.
 	const { topic } = podcastEpisodePageRow
-	if (topic.inspectionKind && topic.visibility !== "public" && !(await isAllowed(userId, "topic:view", topic))) {
+	if (isRestrictedInspection(topic) && !(await isAllowed(userId, "topic:view", topic))) {
 		return null
 	}
 	return toPodcastEpisodePageHead({
-		topicPreview: toPodcastEpisodeTopicPreview(podcastEpisodePageRow),
+		topicPreview: toTopicPreviewFields(podcastEpisodePageRow),
 		// the row was found by this season and number, which its own type leaves nullable until publish
 		podcastEpisodeRow: { ...podcastEpisodePageRow.podcastEpisodeRow, season, episodeNumber },
 		appUrl: appUrl(),
 	})
 }
 
-// the topic fields of a podcast episode page's head, from the podcast episode's page row
-function toPodcastEpisodeTopicPreview({
+// the topic fields that the head of a topic page and the head of a podcast episode page share
+function toTopicPreviewFields({
 	topic,
 	owner,
 	topicHeadFields,
-}: PodcastEpisodePageRow): PodcastEpisodeTopicPreview {
+}: Pick<PodcastEpisodePageRow, "topic" | "owner" | "topicHeadFields">): PodcastEpisodeTopicPreview {
 	return {
 		topicId: topic.id,
 		title: topic.name,
 		visibility: topic.visibility,
 		keptCount: topicHeadFields.keptCount,
-		inspectionKind: topic.inspectionKind,
+		topicKind: topic.topicKind,
 		imageHash: topic.imageHash,
 		description: toTopicPreviewDescription({
 			visibility: topic.visibility,

@@ -12,6 +12,7 @@ import {
 	activitySubscriptionsPage,
 	activityTableQuery,
 } from "./activity"
+import { userSearchPage, userSearchQuery } from "./admin"
 import type { ApiRouteContract } from "./apiRouteContracts"
 import { badgesResponse } from "./badges"
 import { inviteAcceptResponse } from "./invites"
@@ -154,6 +155,13 @@ export const accountRouteContracts: Record<string, ApiRouteContract> = {
 		path: "/api/billing/store/sync",
 		body: { json: storeSubscriptionSyncPayload },
 		response: billingWireState,
+	},
+	// an admin's search for users
+	"billingClient.fetchUserSearchPage": {
+		method: "GET",
+		path: "/api/admin/console/accounts",
+		query: userSearchQuery,
+		response: userSearchPage,
 	},
 
 	// profiles and the account

@@ -1772,6 +1772,13 @@
       "when": 1798717400117,
       "tag": "0252_topic_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1798784022837,
+      "tag": "0253_topic_transfers",
+      "breakpoints": true
     }
   ]
 }

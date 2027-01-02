@@ -1,11 +1,13 @@
 // a new Inspection after an interrupted one: it pins the interrupted one's commit, goes on from its saved findings at no
 // cost of its own, and sends its first request. every other ending leaves the newest commit pinned
 import { expect, spyOn, test } from "bun:test"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { repeatableInspectionCallRoles } from "@carlnotes/contracts/inspectionModelCalls"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionModelCalls, type inspections } from "@carlnotes/db/schema/inspections"
+import { users } from "@carlnotes/db/schema/users"
 import * as store from "@carlnotes/db/store"
 import { eq } from "drizzle-orm"
 import { createStoredCheckpointStore, type StoredCheckpointOptions } from "./inspectionCheckpoint"
@@ -28,7 +30,10 @@ import {
 	withInspectionFixture,
 } from "./inspectionRecoveryTestFixtures"
 import { findInterruptedInspection } from "./inspectionResumeSource"
+import { inspectionPolicyKey } from "./inspectionScopes"
+import { emptyInspectionTurnUsage } from "./inspectionSubjectUsage"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+import { seedFixtureUser } from "./transferredInspectionTestFixtures"
 
 setUpInspectionRecoveryTests()
 
@@ -128,6 +133,18 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			})
 		}
 
+		// an Inspection that the former owner paid for
+		await withInterruptedInspection(async (options) => {
+			const formerOwnerId = await seedFixtureUser()
+			// pin the commit as the new owner, and delete the former owner's user even if the check fails
+			try {
+				await updateInspectionRow(options.charge.inspectionId, { billedUserId: formerOwnerId })
+				expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(NEWEST_COMMIT_SHA)
+			} finally {
+				await db.delete(users).where(eq(users.id, formerOwnerId))
+			}
+		})
+
 		// a gap of a provider outage is an interruption too, as are missed checks alone and a run that published no report
 		for (const interruption of [
 			{ reportGaps: [{ reason: "recheck" as const }, { reason: "outage" as const }] },
@@ -138,6 +155,30 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				await updateInspectionRow(options.charge.inspectionId, interruption)
 				expect(await pinOnMovedBranch(await startOnMovedBranch(options))).toBe(INSPECTION_FIXTURE_COMMIT_SHA)
 			})
+		}
+	},
+	30000,
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a release that changes only a scanner goes on with an interrupted read, and one with other file rules starts over",
+	async () => {
+		// save the read under a policy key with one older version. the scanners' versions stand after the first three
+		const policyVersions = inspectionPolicyKey("quality").split(".")
+		for (const [versionIndex, version] of policyVersions.entries()) {
+			const policyKey = policyVersions.with(versionIndex, String(Number(version) - 1)).join(".")
+			const findingUsage = { ...emptyInspectionTurnUsage(), policyKey }
+			const isScannerVersion = versionIndex > 2
+			const expectedCommitSha = isScannerVersion ? INSPECTION_FIXTURE_COMMIT_SHA : NEWEST_COMMIT_SHA
+
+			// pin the next read, and look for the saved findings at the commit that it pinned
+			await withInterruptedInspection(async (options) => {
+				await updateInspectionRow(options.charge.inspectionId, { findingUsage })
+				const secondInspectionOptions = { ...(await startOnMovedBranch(options)), commitSha: expectedCommitSha }
+				expect(await pinOnMovedBranch(secondInspectionOptions)).toBe(expectedCommitSha)
+				const checkpoint = await createStoredCheckpointStore(secondInspectionOptions).read()
+				expect(checkpoint?.pass.step).toBe(isScannerVersion ? 30 : undefined)
+			}, "quality")
 		}
 	},
 	30000,
@@ -276,12 +317,15 @@ test.skipIf(!isIsolatedInspectionDatabase)("only a manual full read continues an
 })
 
 // run with an Inspection whose report has the gap of an error after 30 saved steps
-async function withInterruptedInspection(run: (options: StoredCheckpointOptions) => Promise<void>): Promise<void> {
-	await withInspectionFixture("performance", async (options) => {
+async function withInterruptedInspection(
+	run: (options: StoredCheckpointOptions) => Promise<void>,
+	inspectionKind: InspectionKind = "performance",
+): Promise<void> {
+	await withInspectionFixture(inspectionKind, async (options) => {
 		spyOn(store, "uploadAttachment").mockResolvedValue(undefined)
 		// save the findings with an architecture read, a check and guidance that were all paid for
 		const checkpoints = createStoredCheckpointStore({ ...options, heartbeat: () => {} })
-		const { pass } = toInspectionCheckpointFixture("performance", 30)
+		const { pass } = toInspectionCheckpointFixture(inspectionKind, 30)
 		const interruptedCheckpoint = {
 			pass: { ...pass, subjectStartSpentDollars: 12 },
 			architecture: { read: EMPTY_ARCHITECTURE, dollars: 2, sharedLimitDollars: 20 },

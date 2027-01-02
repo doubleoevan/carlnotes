@@ -20,6 +20,7 @@ import { attachTopicFindingFaviconPaths } from "../favicons"
 import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadReactionSummaries } from "../social/reactionRows"
 import { loadTopicFeedData } from "./feedData"
+import { isTopicRatable } from "./findingPermissions"
 import { filteredTopicFindings, newTopicFindingCount, toTopicFinding } from "./findings"
 import { toScanDurationMs, toScheduledTimeWithoutSeconds } from "./helpers"
 import { toTopicSourceSummary } from "./topicSourceSummary"
@@ -262,8 +263,10 @@ function buildTopicFeed(
 	// read the attachments, dropping the grouping key from each row
 	const topicAttachments = toFeedAttachments(feedData.attachmentsByTopic.get(topic.id) ?? [])
 
-	// shape each row into a topic finding and set its isConsumed flag
-	const topicFindings: TopicFinding[] = findingRows.map(toTopicFinding)
+	// shape each row into a topic finding with its isConsumed flag and the Skill of its package
+	const topicFindings: TopicFinding[] = findingRows.map((findingRow) =>
+		toTopicFinding(findingRow, feedData.findingSkills),
+	)
 
 	// return the topic feed with its metadata
 	return {
@@ -279,6 +282,7 @@ function buildTopicFeed(
 		scheduleVersion: topic.scheduleVersion,
 		isSchedulePaused: topic.schedulePausedAt !== null,
 		maxTopicFindings: topic.maxTopicFindings,
+		topicKind: topic.topicKind,
 		inspectionKind: topic.inspectionKind,
 		packageSkill: topic.packageSkill,
 		// the topic owner to show
@@ -287,7 +291,7 @@ function buildTopicFeed(
 		...toFeedTeamFields(topic, userId, feedData),
 		chatMentions: feedData.mentionsByTopic.get(topic.id) ?? [],
 		// what this user may do with the topic, plus their unconsumed topic findings count
-		canRate: canRateInFeed(topic, userId, feedData.subscribedTopicIdSet, feedData.memberTopicIdSet),
+		canRate: canRateInFeed(topic, userId, feedData),
 		isSubscribed: feedData.subscribedTopicIdSet.has(topic.id),
 		newCount: newTopicFindingCount(topicFindings),
 		subscriberCount,
@@ -344,21 +348,24 @@ function toFeedAttachments(
 }
 
 /**
- * Whether the user may rate the topic in the feed. The owner and the topic's team members always may.
- * Anyone else only as a subscriber to a "public" or "invite" visibility topic, never a "private" one.
+ * Whether the user may rate the topic in the feed, by the rule of canRateTopic on the batched data.
  */
 export function canRateInFeed(
-	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility">,
+	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "topicKind">,
 	userId: string | null,
-	subscribedTopicIdSet: Set<string>,
-	memberTopicIdSet: Set<string>,
+	{
+		subscribedTopicIdSet,
+		memberTopicIdSet,
+		isAdmin,
+	}: Pick<Awaited<ReturnType<typeof loadTopicFeedData>>, "subscribedTopicIdSet" | "memberTopicIdSet" | "isAdmin">,
 ): boolean {
 	// a signed-out visitor has no account to rate as
 	if (!userId) {
 		return false
 	}
-	if (topic.ownerId === userId || memberTopicIdSet.has(topic.id)) {
-		return true
-	}
-	return topic.visibility !== "private" && subscribedTopicIdSet.has(topic.id)
+	return isTopicRatable(topic, {
+		hasRole: topic.ownerId === userId || memberTopicIdSet.has(topic.id),
+		isSubscribed: subscribedTopicIdSet.has(topic.id),
+		isAdmin,
+	})
 }

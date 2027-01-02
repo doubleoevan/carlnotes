@@ -19,7 +19,7 @@ import {
 import { readInspectionCommitPages } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
 import { chargeInspection, readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
-import { loadInspectionMediaOwnerId } from "@carlnotes/pipeline/inspections/inspectionMediaAccess"
+import { loadInspectionMediaBilledUserId } from "@carlnotes/pipeline/inspections/inspectionMediaAccess"
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
@@ -155,7 +155,7 @@ export async function readInspectionContextActivity({
 	reservedCents,
 }: InspectionActivityInput): Promise<InspectionContext> {
 	const pinned = await loadPinnedInspection(inspectionId)
-	const { repository, commitSha, ownerId, topicId } = pinned
+	const { repository, commitSha, billedUserId, topicId } = pinned
 	// Keep private repository references out of external page lookups and workflow history.
 	if (repository.visibility !== "public") {
 		return { releases: [], pages: [], costDollars: 0 }
@@ -171,7 +171,7 @@ export async function readInspectionContextActivity({
 	if (isDurable) {
 		const previousInspection = await findInspectionResumeSource({
 			...pinned,
-			charge: { inspectionId, ownerId, reservedCents },
+			charge: { inspectionId, billedUserId, reservedCents },
 		})
 		const context =
 			previousInspection && !previousInspection.reportGaps?.some((gap) => gap.reason === "context")
@@ -180,7 +180,7 @@ export async function readInspectionContextActivity({
 		if (context) {
 			await chargeInspection({
 				inspectionId,
-				ownerId,
+				billedUserId,
 				reservedCents,
 				isPlatformContext: true,
 				stepKey: "context",
@@ -201,7 +201,7 @@ export async function readInspectionContextActivity({
 	})
 	await chargeInspection({
 		inspectionId,
-		ownerId,
+		billedUserId,
 		reservedCents,
 		isPlatformContext: true,
 		...(isDurable
@@ -283,7 +283,7 @@ export async function recheckInspectionFindingsActivity({
 				)
 				await chargeInspection({
 					inspectionId,
-					ownerId: pinned.ownerId,
+					billedUserId: pinned.billedUserId,
 					reservedCents,
 					dollars: titleCostDollars,
 					stepKey: "findingTitles",
@@ -369,14 +369,14 @@ async function compareInspectionFindingsOnce({
  */
 export async function askInspectionRecordingPauseActivity(inspectionId: string, interim = false): Promise<boolean> {
 	// Keep the full read reservation while a provider is down.
-	const ownerId = await loadInspectionMediaOwnerId(inspectionId)
-	if (!ownerId) {
+	const billedUserId = await loadInspectionMediaBilledUserId(inspectionId)
+	if (!billedUserId) {
 		throw new Error("Inspection recording is no longer authorized")
 	}
 	// Renew the recording allowance only after the read ends.
 	if (!interim) {
 		await pauseUnsettledInspection(inspectionId)
-		await renewInspectionRecordingReservation({ inspectionId, ownerId })
+		await renewInspectionRecordingReservation({ inspectionId, billedUserId })
 	}
 	return isInspectionRecordingPaused()
 }

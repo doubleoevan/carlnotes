@@ -7,7 +7,7 @@ import { PLANS } from "@carlnotes/contracts/plans"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { canCreateInvitesToday } from "@carlnotes/db/inviteLimits"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { assertPersonalSourcesConverted, lockTopicWithSameOwner } from "@carlnotes/db/personalSourcesLocks"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { invites } from "@carlnotes/db/schema/invites"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -63,8 +63,8 @@ export async function createTopicInvite(
 	// the link names no address, so it has a use limit and an expiry instead
 	const expiresAt = new Date(Date.now() + LINK_INVITE_DAYS * DAY_MS)
 	const invite = await db.transaction(async (transaction) => {
-		// serialize invitation creation with private confirmation
-		await lockPersonalSourcesTopic(transaction, topicId)
+		// lock the topic against a confirmation of Personal sources, and stop if a takeover changed the owner
+		await lockTopicWithSameOwner(transaction, topic)
 		await assertPersonalSourcesConverted(transaction, topicId)
 
 		// store the link

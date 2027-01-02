@@ -26,15 +26,15 @@ import { CountBadge } from "./CountBadge"
 import { Sheet } from "./Sheet"
 
 /**
- * Shows one badge summing chat mentions, note changes, topic invitations, and open reports, as nothing while none waits. A press
- * runs the badge's own press or follows its destination, and a long press lists each group under its own heading, the
- * web tooltip's native replacement. A decorative badge sits inside a control that reads its count itself.
+ * Shows one badge that sums the given updates, or nothing while no update waits. A long press lists each update.
+ * A decorative badge is hidden from a screen reader, because the control around the badge reads the count.
  */
 export function UpdateCountBadge({
 	chatMentions = [],
 	commentMentions = [],
 	noteBadges = [],
 	invites = [],
+	transferNotices = [],
 	openReportCount = 0,
 	href,
 	onPress,
@@ -52,7 +52,7 @@ export function UpdateCountBadge({
 	countBadgeClassName?: string
 }) {
 	// share the long press and focus return with menu controls
-	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, openReportCount }
+	const updateBadges = { chatMentions, commentMentions, noteBadges, invites, transferNotices, openReportCount }
 	const { triggerRef, unreadCount, handleOpenUpdatesSheet, updatesSheetHint, updatesSheet } =
 		useUpdatesSheet(updateBadges)
 	if (unreadCount === 0) {

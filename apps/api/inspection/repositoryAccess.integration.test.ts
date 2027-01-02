@@ -1,11 +1,11 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, expect, spyOn } from "bun:test"
 import { db } from "@carlnotes/db"
 import { isInspectionBlocked } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/checkInspectionRepositoryPause"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
-import { isIsolatedInspectionDatabase } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
+import { isolatedDatabaseTest } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
 import { pauseInspectionRepository } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -26,7 +26,6 @@ import {
 	reconnectRepository,
 } from "./repositoryAccessFixtures"
 
-const isolatedDatabaseTest = test.skipIf(!isIsolatedInspectionDatabase)
 afterEach(cleanUpRepositoryAccess)
 
 const accessLossEvents = [
@@ -336,6 +335,7 @@ isolatedDatabaseTest(
 			id: secondTopicId,
 			name: "Second",
 			ownerId: fixture.ownerId,
+			topicKind: "inspection",
 			inspectionKind: "quality",
 			visibility: "public",
 		})
@@ -406,7 +406,7 @@ for (const githubAction of ["archived", "removed"] as const) {
 			await db.insert(inspections).values({
 				id: inspectionId,
 				topicId: fixture.topicId,
-				ownerId: fixture.ownerId,
+				billedUserId: fixture.ownerId,
 				inspectionKind: "performance",
 				trigger: "manual",
 				repositoryVisibility: "public",

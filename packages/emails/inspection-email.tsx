@@ -9,6 +9,8 @@ import {
 } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KIND_NAMES, INSPECTION_LOG_TITLE } from "@carlnotes/contracts/inspections"
 import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
+import { toNameListText } from "@carlnotes/contracts/text"
+import { TOPIC_KIND_DEFINITIONS } from "@carlnotes/contracts/topicKinds"
 import { toCapitalizedRepositoryName } from "@carlnotes/contracts/topics"
 import { Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"
@@ -122,8 +124,8 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 				<EmailIntro heading="Health Code inspection">{reportLinks}</EmailIntro>
 				{props.podcastEpisodeTitle && (
 					<PodcastEpisodeSection
-						podcastName="Health Code podcast"
 						podcastEpisode={{
+							podcastName: TOPIC_KIND_DEFINITIONS.inspection.podcastName,
 							title: toUnlinkedText(props.podcastEpisodeTitle),
 							url: props.podcastEpisodeUrl,
 							coverUrl: props.podcastEpisodeCoverUrl,
@@ -165,8 +167,8 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 			{/* the podcast episode with its cover, the summary and the Inspection Findings */}
 			{props.podcastEpisodeTitle && (
 				<PodcastEpisodeSection
-					podcastName="Health Code podcast"
 					podcastEpisode={{
+						podcastName: TOPIC_KIND_DEFINITIONS.inspection.podcastName,
 						title: props.podcastEpisodeTitle,
 						description: props.podcastEpisodeDescription,
 						url: props.podcastEpisodeUrl,
@@ -387,13 +389,8 @@ function toClosingCountsText({ stillOpenCount, reopenedCount, fixedCount }: Insp
 		stillOpenCount && `${stillOpenCount} still open`,
 		reopenedCount && `${reopenedCount} reopened`,
 		fixedCount && `${fixedCount} fixed`,
-	].filter(Boolean)
-	if (!countTexts.length) {
-		return "."
-	}
-	const countsText =
-		countTexts.length > 1 ? `${countTexts.slice(0, -1).join(", ")} and ${countTexts.at(-1)}` : countTexts.join("")
-	return ` with ${countsText}.`
+	].filter((countText) => typeof countText === "string")
+	return countTexts.length > 0 ? ` with ${toNameListText(countTexts)}.` : "."
 }
 
 // Style the summary and the lines after the issues.

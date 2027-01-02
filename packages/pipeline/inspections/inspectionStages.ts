@@ -67,13 +67,13 @@ async function updateInspectionStage(
 	// keep the original workflow compatible while separating recording from report success.
 	await checkRecordingStage(inspectionId, inspectionStage, isDurable)
 
-	// the stage, with the cost and owner the reservation reads
+	// save the stage, and return the cost and the billed user for the reservation
 	const saveStage = async (
 		handle: typeof db | DbTransaction,
 	): Promise<
 		Pick<
 			typeof inspections.$inferSelect,
-			"stageDurationsMs" | "topicId" | "ownerId" | "cost" | "inspectionPayer" | "isPlatformSponsored"
+			"stageDurationsMs" | "topicId" | "billedUserId" | "cost" | "inspectionPayer" | "isPlatformSponsored"
 		>[]
 	> =>
 		handle
@@ -105,7 +105,7 @@ async function updateInspectionStage(
 			.returning({
 				stageDurationsMs: inspections.stageDurationsMs,
 				topicId: inspections.topicId,
-				ownerId: inspections.ownerId,
+				billedUserId: inspections.billedUserId,
 				cost: inspections.cost,
 				inspectionPayer: inspections.inspectionPayer,
 				isPlatformSponsored: inspections.isPlatformSponsored,
@@ -134,7 +134,7 @@ async function updateInspectionStage(
 
 	// the reservation the stage holds: none once done
 	const reservationId = toInspectionWorkflowId(inspectionId)
-	const userId = inspectionStageRow.ownerId
+	const userId = inspectionStageRow.billedUserId
 	if (inspectionStage === "done" || inspectionStageRow.isPlatformSponsored) {
 		await retryOperation({
 			boundary: "reservation",
@@ -143,7 +143,7 @@ async function updateInspectionStage(
 		})
 	} else if (RECORDING_STAGES.has(inspectionStage)) {
 		// the recording's 1,500 cents from its stage on
-		await renewInspectionRecordingReservation({ inspectionId, ownerId: userId })
+		await renewInspectionRecordingReservation({ inspectionId, billedUserId: userId })
 	} else {
 		// what the reserved amount has left before the recording
 		const maxDollars =
@@ -174,17 +174,17 @@ async function updateInspectionStage(
  */
 export async function renewInspectionRecordingReservation({
 	inspectionId,
-	ownerId,
+	billedUserId,
 }: {
 	inspectionId: string
-	ownerId: string
+	billedUserId: string
 }): Promise<void> {
 	await retryOperation({
 		boundary: "reservation",
 		operation: "replaceUserSpendReservation",
 		run: () =>
 			replaceUserSpendReservation({
-				userId: ownerId,
+				userId: billedUserId,
 				kind: "inspection",
 				reservationId: toInspectionWorkflowId(inspectionId),
 				maxDollars: INSPECTION_RECORDING_RESERVATION_CENTS / 100,
@@ -256,9 +256,9 @@ export async function endFailedInspection({
 	inspectionId: string
 	failureReason: InspectionFailureReason
 }): Promise<void> {
-	// the row's Topic and owner
+	// read the Inspection's Topic, billed user and status
 	const [inspectionRow] = await db
-		.select({ topicId: inspections.topicId, ownerId: inspections.ownerId, status: inspections.status })
+		.select({ topicId: inspections.topicId, billedUserId: inspections.billedUserId, status: inspections.status })
 		.from(inspections)
 		.where(and(eq(inspections.id, inspectionId), runningOnly ? eq(inspections.status, "running") : undefined))
 	if (!inspectionRow || (staleBefore && inspectionRow.status !== "succeeded")) {
@@ -311,14 +311,13 @@ export async function endFailedInspection({
 		operation: "releaseUserSpendReservation",
 		run: () =>
 			releaseUserSpendReservation({
-				userId: inspectionRow.ownerId,
+				userId: inspectionRow.billedUserId,
 				reservationId: toInspectionWorkflowId(inspectionId),
 			}),
 	})
 }
 
-// a running Inspection the reaper starts again: its row, its owner, its kind, the stage it reached, and what it spent
-// in dollars
+// fail a running Inspection whose Topic was deleted, and return whether this call closed its row
 async function failDetachedInspection(inspectionId: string): Promise<boolean> {
 	// close the last stage of an inspection whose topic was deleted
 	const [detachedInspectionRow] = await db
@@ -367,7 +366,6 @@ export async function publishInspectionStatus(
 			),
 		)
 		.returning({
-			pinnedInspectionModel: inspections.pinnedInspectionModel,
 			inspectionPackageChanges: inspections.inspectionPackageChanges,
 			readReasons: inspections.readReasons,
 			reportGaps: inspections.reportGaps,
@@ -410,9 +408,7 @@ export async function publishInspectionStatus(
 			inspectedCommitSha: commitSha,
 			...(completedInspection.readEvidence
 				? {
-						// Keep a late completion from repopulating a migrated Topic’s baseline.
-						readBaseline: sql`case when ${inspectionRepositories.inspectionModel} = ${completedInspection.pinnedInspectionModel ?? inspectionRepositories.inspectionModel}
-							then (select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId}) else ${inspectionRepositories.readBaseline} end`,
+						readBaseline: sql`(select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId})`,
 					}
 				: {}),
 		})

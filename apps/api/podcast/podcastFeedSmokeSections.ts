@@ -53,7 +53,7 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 		.values(
 			Array.from({ length: 100 }, (_, i) => ({
 				topicId: publicTopicId,
-				ownerId,
+				billedUserId: ownerId,
 				model: "smoke-speech-model",
 				status: "published" as const,
 				title: `Older podcast episode ${i + 1}`,

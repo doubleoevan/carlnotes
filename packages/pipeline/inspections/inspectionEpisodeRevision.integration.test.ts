@@ -35,7 +35,7 @@ setUpInspectionRecoveryTests()
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"retry exhausted paid drafts only on a later recording with the same evidence",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			// Run both model routes under a recording hold with identical evidence.
 			const podcastEpisodeId = crypto.randomUUID()
 			const evidence = { topicId, scriptEvidenceHash: "unchanged" }
@@ -46,7 +46,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// Link each paid attempt to one episode.
 			await db
 				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				.values({ id: podcastEpisodeId, inspectionId, billedUserId: ownerId, topicId, kind: "inspection" })
 			// Stub one route at a time without changing the evidence.
 			const outline = (
 				recordingRunId: string,
@@ -143,7 +143,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// Keep both editions on the same episode and report.
 			const {
 				topicId,
-				charge: { inspectionId, ownerId },
+				charge: { inspectionId, billedUserId: ownerId },
 			} = checkpoint
 			const podcastEpisodeId = crypto.randomUUID()
 			// Publish one finding without using a provider.
@@ -169,7 +169,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// Save the temporary edition under the permanent identity.
 			await db
 				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				.values({ id: podcastEpisodeId, inspectionId, billedUserId: ownerId, topicId, kind: "inspection" })
 			// Request narration from the published finding.
 			const chapter = { chapterKind: "finding" as const, inspectionFindingId: finding.id, minutes: 3 }
 			const plan = { ...SCRIPT_INPUT.plan, chapters: [chapter], dismissedMentionFindingIds: [] }
@@ -265,13 +265,13 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"recover a final recording even when its interim film is ready",
 	async () => {
-		await withInspectionFixture("quality", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("quality", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			// Simulate an interrupted final publication with a playable earlier edition.
 			const podcastEpisodeId = crypto.randomUUID()
 			await db.insert(podcastEpisodes).values({
 				id: podcastEpisodeId,
 				inspectionId,
-				ownerId,
+				billedUserId: ownerId,
 				topicId,
 				kind: "inspection",
 				status: "published",
@@ -286,7 +286,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				payload: { replaceInterim: true },
 			})
 			// Keep the replacement pending while the first workflow owns the recording identity.
-			spyOn(mediaAccess, "loadInspectionMediaOwnerId").mockResolvedValue(ownerId)
+			spyOn(mediaAccess, "loadInspectionMediaBilledUserId").mockResolvedValue(ownerId)
 			spyOn(mediaSettings, "isInspectionRecordingPaused").mockResolvedValue(false)
 			spyOn(temporal, "readWorkflowStatus").mockResolvedValueOnce("RUNNING").mockResolvedValue("COMPLETED")
 			const submit = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
@@ -309,13 +309,13 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"retain a replacement request until the film matches the resumed audio",
 	async () => {
-		await withInspectionFixture("quality", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("quality", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			// Leave the old film playable after the replacement recording commits.
 			const podcastEpisodeId = crypto.randomUUID()
 			await db.insert(podcastEpisodes).values({
 				id: podcastEpisodeId,
 				inspectionId,
-				ownerId,
+				billedUserId: ownerId,
 				topicId,
 				kind: "inspection",
 				status: "published",
@@ -326,7 +326,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.insert(inspectionSteps)
 				.values({ inspectionId, topicId, stepKey: "report-film-pending", revision: 0, payload: true })
 			// Simulate a workflow collision that cannot confirm the replacement was rendered.
-			spyOn(mediaAccess, "loadInspectionMediaOwnerId").mockResolvedValue(ownerId)
+			spyOn(mediaAccess, "loadInspectionMediaBilledUserId").mockResolvedValue(ownerId)
 			spyOn(mediaSettings, "selectNewTopicVideoRenderVersion").mockResolvedValue(4)
 			const start = spyOn(videoWorkflow, "startTopicVideoRenderWorkflow").mockResolvedValue(undefined)
 			await resumeInspectionReportMedia(inspectionId)

@@ -5,7 +5,7 @@
 import { isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { DAY_MS, HOUR_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
-import { hasInspectionPlan } from "@carlnotes/db/authorization"
+import { hasInspectionPlan } from "@carlnotes/db/inspectionPlan"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { createGitHubRepositoryReader } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { previewInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
@@ -117,15 +117,15 @@ async function startScheduledInspection({
 	reader: RepositoryReader
 }): Promise<ScheduledInspectionOutcome> {
 	// a kind switched off, and a scheduled read within a day of the last one, read nothing and ask no plan
-	const { topicId, ownerId, githubRepositoryId, commitCheckedAt } = inspectionRepository
+	const { topicId, ownerId, githubRepositoryId, commitCheckedAt, inspectionKind } = inspectionRepository
 	const isReadInLastDay =
 		!inspectionRepository.isPush && !!commitCheckedAt && now.getTime() - commitCheckedAt.getTime() < DAY_MS
-	if (!isInspectionEnabled(inspectionRepository.inspectionKind) || isReadInLastDay) {
+	if (!isInspectionEnabled(inspectionKind) || isReadInLastDay) {
 		return "notRead"
 	}
 
 	// an owner off the plan reads nothing
-	if (!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, inspectionRepository.inspectionKind))) {
+	if (!(await hasInspectionPlan(ownerId, "execution", githubRepositoryId, { inspectionKind }))) {
 		return "notRead"
 	}
 

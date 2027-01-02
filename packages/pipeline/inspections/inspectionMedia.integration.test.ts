@@ -1,10 +1,11 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { db } from "@carlnotes/db"
-import * as authorization from "@carlnotes/db/authorization"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import * as execution from "@carlnotes/db/inspectionExecution"
 import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
 import { saveInspectionAttempt, saveInspectionResult } from "@carlnotes/db/inspectionModelCalls"
+import * as inspectionPlan from "@carlnotes/db/inspectionPlan"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { inspectionRepositories, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -93,7 +94,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"charge a late customer script against the remaining monthly allowance",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId: ownerId }, topicId }) => {
 			// Close the original hold and retain the same verified customer account.
 			await db
 				.update(inspections)
@@ -103,8 +104,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.insert(inspectionSteps)
 				.values({ inspectionId, topicId, stepKey: "report-script-pending", revision: 0, payload: true })
 			// Keep plan checks and monthly reservations active for the late script.
-			spyOn(authorization, "hasInspectionPlan").mockResolvedValue(true)
-			spyOn(execution, "loadInspectionPayer").mockResolvedValue("customer")
+			spyOn(inspectionPlan, "hasInspectionPlan").mockResolvedValue(true)
+			spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
 			spyOn(execution, "inspectionGrant").mockResolvedValue({ ...customerGrant, ownerId, monthlyLimitCents: 100 })
 			const reserve = (index: number, cents: number): Promise<void> =>
 				saveInspectionAttempt(
@@ -125,7 +126,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"reuse a paid fallback after recovery and reserve only eligible new requests",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId }, topicId }) => {
 			// Resume a completed report whose original recording hold has ended.
 			const podcastEpisodeId = crypto.randomUUID()
 			await db.update(inspections).set({ stage: "done", status: "succeeded" }).where(eq(inspections.id, inspectionId))
@@ -134,9 +135,9 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.values({ inspectionId, topicId, stepKey: "report-script-pending", revision: 0, payload: true })
 			await db
 				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				.values({ id: podcastEpisodeId, inspectionId, billedUserId, topicId, kind: "inspection" })
 			// Check access before reserving a new charge.
-			const plan = spyOn(authorization, "hasInspectionPlan").mockResolvedValue(false)
+			const plan = spyOn(inspectionPlan, "hasInspectionPlan").mockResolvedValue(false)
 			const hold = spyOn(reservations, "replaceUserSpendReservation").mockResolvedValue(undefined)
 			const release = spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
 			const draft = (
@@ -167,7 +168,9 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				await draft("changed", true)
 				expect(sentChatRequestBodies).toHaveLength(2)
 				expect(hold).toHaveBeenCalledTimes(2)
-				expect(hold.mock.calls.every(([options]) => options.maxDollars > 0 && options.userId === ownerId)).toBeTrue()
+				expect(
+					hold.mock.calls.every(([options]) => options.maxDollars > 0 && options.userId === billedUserId),
+				).toBeTrue()
 				expect(release).toHaveBeenCalledTimes(2)
 				// Retain a paid dispatch's hold when its receipt cannot be committed.
 				spyOn(modelCallRows, "saveInspectionResult").mockRejectedValueOnce(new Error("receipt failed"))
@@ -182,7 +185,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a retried episode draft and speech debit charge only the episode once",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId }, topicId }) => {
 			// simulate a recording activity losing the response after the provider was paid
 			const podcastEpisodeId = crypto.randomUUID()
 			await db
@@ -191,7 +194,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.where(eq(inspections.id, inspectionId))
 			await db
 				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				.values({ id: podcastEpisodeId, inspectionId, billedUserId, topicId, kind: "inspection" })
 			// count only the provider calls for this draft
 			sentChatRequestBodies.length = 0
 			const draft = (): ReturnType<typeof generateInspectionPodcastEpisodeOutline> =>
@@ -223,7 +226,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a failed upload reuses paid speech without a second synthesis",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId }, topicId }) => {
 			const podcastEpisodeId = crypto.randomUUID()
 			const chapter = { findingId: null, title: "An example", turns: [{ speaker: "host" as const, text: "Hello." }] }
 			// Create one recording and a missing storage object.
@@ -234,7 +237,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			await db.insert(podcastEpisodes).values({
 				id: podcastEpisodeId,
 				inspectionId,
-				ownerId,
+				billedUserId,
 				topicId,
 				kind: "inspection",
 				script: { coldOpen: [], segments: [{ transition: [], chapters: [chapter] }], signOff: [] },
@@ -264,7 +267,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
 					recordPodcastEpisodeChapter({
 						podcastEpisodeId,
-						billedUserId: ownerId,
+						billedUserId,
 						position: 0,
 						speechTier: "standard",
 					}),
@@ -301,7 +304,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			record.mockResolvedValue({ outcome: "retryable", httpStatus: 503, reason: "upstream unavailable" })
 			const retry = (): ReturnType<typeof recordPodcastEpisodeChapter> =>
 				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
-					recordPodcastEpisodeChapter({ podcastEpisodeId, billedUserId: ownerId, position: 1, speechTier: "standard" }),
+					recordPodcastEpisodeChapter({ podcastEpisodeId, billedUserId, position: 1, speechTier: "standard" }),
 				)
 			await expect(retry()).rejects.toThrow()
 			await expect(retry()).rejects.toMatchObject({ isRetryable: false })
@@ -329,7 +332,7 @@ for (const status of ["recording", "failed"] as const) {
 	test.skipIf(!isIsolatedInspectionDatabase)(
 		`a ${status} episode retains buffered paid speech after activity cancellation`,
 		async () => {
-			await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+			await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId }, topicId }) => {
 				// Issue a clip while Postgres cannot accept the paid response.
 				stubRedisClient()
 				const podcastEpisodeId = crypto.randomUUID()
@@ -340,7 +343,7 @@ for (const status of ["recording", "failed"] as const) {
 				// create a recording before the first dispatch
 				await db
 					.insert(podcastEpisodes)
-					.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+					.values({ id: podcastEpisodeId, inspectionId, billedUserId, topicId, kind: "inspection" })
 				const speechClaim = await inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
 					claimInspectionSpeech(podcastEpisodeId, "cancelled-clip"),
 				)
@@ -364,7 +367,7 @@ for (const status of ["recording", "failed"] as const) {
 }
 
 test.skipIf(!isIsolatedInspectionDatabase)("late script usage credits the owning episode exactly once", async () => {
-	await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+	await withInspectionFixture("performance", async ({ charge: { inspectionId, billedUserId }, topicId }) => {
 		// Save a draft with pending usage.
 		const podcastEpisodeId = crypto.randomUUID()
 		await db
@@ -374,7 +377,7 @@ test.skipIf(!isIsolatedInspectionDatabase)("late script usage credits the owning
 		// give the draft its own episode to charge
 		await db
 			.insert(podcastEpisodes)
-			.values({ id: podcastEpisodeId, topicId, ownerId, inspectionId, kind: "inspection" })
+			.values({ id: podcastEpisodeId, topicId, billedUserId, inspectionId, kind: "inspection" })
 		const attempt = {
 			...pendingInspectionModelAttempt(inspectionId, "platform", 1),
 			role: "chapter" as const,
@@ -383,7 +386,7 @@ test.skipIf(!isIsolatedInspectionDatabase)("late script usage credits the owning
 		await saveInspectionAttempt(attempt)
 		await saveInspectionResult({ ...attempt, durationMs: 99 }, { scriptDraft: "fixture" }, podcastEpisodeId)
 		// Keep the reservation while the stored charge is unknown.
-		const scope = { scriptReservationOwnerId: ownerId, resultKey: attempt.logicalCallId }
+		const scope = { scriptReservationOwnerId: billedUserId, resultKey: attempt.logicalCallId }
 		const release = spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
 		await releaseLateScript(scope, attempt)
 		expect(release).not.toHaveBeenCalled()
@@ -392,7 +395,7 @@ test.skipIf(!isIsolatedInspectionDatabase)("late script usage credits the owning
 		await Promise.all([saveInspectionAttempt(receipt), saveInspectionAttempt(receipt)])
 		// Release from the committed receipt even when the original caller still sees an unknown cost.
 		await releaseLateScript(scope, attempt)
-		expect(release.mock.calls).toEqual([[{ userId: ownerId, reservationId: attempt.id }]])
+		expect(release.mock.calls).toEqual([[{ userId: billedUserId, reservationId: attempt.id }]])
 		const [episode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
 		const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 		expect(Number(episode?.cost)).toBe(1)

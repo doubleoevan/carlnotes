@@ -76,7 +76,7 @@ test("a missing owner or a removed origin cannot generate a second animation", a
 	expect(await reserveTopicVideoAnimation("owner", "episode", "picture")).toEqual({ kind: "full" })
 })
 
-// model the locked episode owner and the month's reservations across successive calls
+// model the locked Topic owner and the month's reservations across successive calls
 function stubAnimationReservations(plan: Plan, role: "user" | "admin", used: number): SentQuery[] {
 	// Keep the included reservations so a later release affects the next admission.
 	const included = new Set<string>()

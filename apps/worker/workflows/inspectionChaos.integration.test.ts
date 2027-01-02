@@ -162,7 +162,7 @@ async function runInspectionScenario(
 	} finally {
 		// remove the account even when a seed fails.
 		scopes.delete(inspectionId)
-		await db.delete(users).where(eq(users.id, options.charge.ownerId))
+		await db.delete(users).where(eq(users.id, options.charge.billedUserId))
 	}
 }
 
@@ -299,7 +299,7 @@ for (const [index, point] of (["finding", "recheck", "comparison", "publication"
 			} finally {
 				// Dispose of this isolated server and owner.
 				await environment.teardown()
-				await db.delete(users).where(eq(users.id, options.charge.ownerId))
+				await db.delete(users).where(eq(users.id, options.charge.billedUserId))
 			}
 		},
 		420_000,
@@ -314,7 +314,7 @@ test.skipIf(!isIsolatedInspectionDatabase || !!crashWorkerInputJson)(
 		const environment = await createWorkflowTestEnvironment()
 		const options = await seedInspectionRecoveryFixture("quality")
 		const scenario: InspectionChaosScenario = { options, kind: "quality", rate: 0.05, seed: 917 }
-		const { inspectionId, ownerId } = options.charge
+		const { inspectionId, billedUserId } = options.charge
 		try {
 			// leave the reaper as the only remaining writer.
 			const workflowHandle = await startInspectionWorkflow(environment, inspectionId)
@@ -327,7 +327,7 @@ test.skipIf(!isIsolatedInspectionDatabase || !!crashWorkerInputJson)(
 			await STALE_INSPECTIONS.failRow(
 				{
 					id: inspectionId,
-					ownerId,
+					billedUserId,
 					progressRevision: revision,
 					inspectionKind: "quality",
 					stage: "finding",
@@ -341,7 +341,7 @@ test.skipIf(!isIsolatedInspectionDatabase || !!crashWorkerInputJson)(
 			await verifyPublishedInspection(toInspectionChaosScope(scenario), revision)
 		} finally {
 			await environment.teardown()
-			await db.delete(users).where(eq(users.id, ownerId))
+			await db.delete(users).where(eq(users.id, billedUserId))
 		}
 	},
 	180_000,

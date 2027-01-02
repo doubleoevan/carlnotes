@@ -1,6 +1,6 @@
 // a published podcast episode's own image: a scene written from the episode's title, description, topic tags, and
 // chapter titles, drawn in the topic image's house style with no text, stored at the topic image's sizes, and billed
-// to the episode's owner with the rest of the episode's cost
+// to the podcast episode's billed user with the rest of its cost
 
 import { db } from "@carlnotes/db"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -21,7 +21,7 @@ import { loadPodcastEpisodeImageSceneInput } from "./podcastEpisodeImageRenders"
 // why a podcast episode was left without an image: a spent budget or a rejection, which no retry fixes
 export class PodcastEpisodeImageRejectedError extends Error {}
 
-// the episode to draw, and whether the platform pays for it, as a backfill does, instead of the episode's owner
+// the podcast episode to draw, and whether the platform pays instead of the billed user, as it does for a backfill
 type DrawPodcastEpisodeImageOptions = { podcastEpisodeId: string; isPlatformBilled?: boolean }
 
 /**
@@ -32,11 +32,11 @@ export async function drawPodcastEpisodeImage({
 	podcastEpisodeId,
 	isPlatformBilled = false,
 }: DrawPodcastEpisodeImageOptions): Promise<void> {
-	// the podcast episode's owner, status, and image. one that is not published has nothing to draw, so a workflow that
-	// outlives a failed or removed row spends nothing on it
+	// read the podcast episode's billed user, status and image
+	// an unpublished podcast episode has nothing to draw, so a workflow that outlives its row spends nothing
 	const [podcastEpisode] = await db
 		.select({
-			ownerId: podcastEpisodes.ownerId,
+			billedUserId: podcastEpisodes.billedUserId,
 			status: podcastEpisodes.status,
 			imageHash: podcastEpisodes.imageHash,
 		})
@@ -52,8 +52,9 @@ export async function drawPodcastEpisodeImage({
 		return
 	}
 
-	// the scene from the episode's own words, on the owner's key or the master key for the platform
-	const litellmApiKey = isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(podcastEpisode.ownerId)
+	// write the scene from the podcast episode's own words
+	// the billed user's key pays for it, or the master key if the platform pays
+	const litellmApiKey = isPlatformBilled ? undefined : await loadOrProvisionUserLiteLLMKey(podcastEpisode.billedUserId)
 	const scene = await writeTopicImageScene({ ...sceneInput, litellmApiKey })
 
 	// the original from the scene and the house style. a spent budget and a rejection are final. the drawn bytes are
@@ -73,9 +74,8 @@ export async function drawPodcastEpisodeImage({
 		throw error
 	})
 
-	// the files under the original's hash, then the hash on the episode, with the cost only if the owner pays. an
-	// episode that got its image meanwhile keeps it, and this render's files go unless the episode's image is under the
-	// same hash, as it is if an overlapping draw read the same kept bytes
+	// store the files under the original's hash, then save the hash and the cost on the podcast episode
+	// the cost is 0 if the platform pays. a podcast episode that already has an image keeps its image
 	const hash = await storePodcastEpisodeImageFiles(podcastEpisodeId, original)
 	const imageCostDollars = isPlatformBilled ? 0 : topicImageCostDollars(model)
 	const updatedRows = await db

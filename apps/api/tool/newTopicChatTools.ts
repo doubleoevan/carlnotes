@@ -1,6 +1,7 @@
 // the new-topic chat's own tools: writing the topic draft, suggesting its sources, and proposing the topic, and the
 // create that an agreed proposal runs
 
+import { inviteEmailAddress } from "@carlnotes/contracts/invites"
 import { toModerationRejectionMessage } from "@carlnotes/contracts/moderation"
 import { TERMS_OUTDATED_LINE } from "@carlnotes/contracts/terms"
 import {
@@ -44,7 +45,7 @@ const topicDraftFieldsPayload = z.object({
 	name: z.string().trim().max(TOPIC_NAME_CHARS).optional(),
 	prompt: z.string().trim().max(TOPIC_PROMPT_CHARS).optional(),
 	sources: z.array(addTopicSourcePayload).max(MAX_TOPIC_SOURCES).optional(),
-	inviteEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(MAX_DRAFT_INVITES).optional(),
+	inviteEmails: z.array(inviteEmailAddress).max(MAX_DRAFT_INVITES).optional(),
 	team: topicDraftTeamPayload.nullable().optional(),
 })
 

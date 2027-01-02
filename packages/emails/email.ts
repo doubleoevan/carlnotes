@@ -9,7 +9,15 @@ import { runWithRetries } from "@carlnotes/server/retry"
 import { z } from "zod"
 
 // the account emails, each sent to one address on its own
-const ACCOUNT_EMAIL_KINDS = ["verification", "password-reset", "email-change", "topic-invite", "team-invite"] as const
+const ACCOUNT_EMAIL_KINDS = [
+	"verification",
+	"password-reset",
+	"email-change",
+	"topic-invite",
+	"team-invite",
+	// the Transfer Offer to the recipient, and the notice to the former owner after the recipient accepts
+	"topic-transfer",
+] as const
 type AccountEmailKind = (typeof ACCOUNT_EMAIL_KINDS)[number]
 
 // which kind of email is being sent, so a blocked signup reports differently from a missed scan email

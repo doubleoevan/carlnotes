@@ -7,6 +7,7 @@ import type { AppEnv } from "./currentUser"
 import { loadTopicInviteBadges } from "./invite/receivedInvites"
 import { countOpenReports } from "./report/adminReports"
 import { loadUnseenCommentMentions } from "./social/commentMentions"
+import { loadTransferNotices } from "./topicTransfer/transferNotices"
 
 /** Reads the mention count for the combined poll and the released chat route. */
 export function loadChatMentionCount(userId: string, version?: string): Promise<number> {
@@ -23,11 +24,12 @@ export const badgesRoute = new Hono<AppEnv>().get("/badges", async (context) => 
 	// Each legacy response is preserved inside the combined result.
 	const admin = isAdminRole(user.role)
 	const version = await readBadgeVersion(user.id, admin)
-	const [count, topicInvites, badges, commentMentions, openReportCount] = await Promise.all([
+	const [count, topicInvites, badges, commentMentions, transferNotices, openReportCount] = await Promise.all([
 		loadChatMentionCount(user.id, version),
 		loadTopicInviteBadges(user.id, version),
 		loadNoteBadges(user.id, version),
 		loadUnseenCommentMentions(user.id, version),
+		loadTransferNotices({ userId: user.id, version }),
 		admin
 			? readBadgeCache(
 					"openReports",
@@ -43,6 +45,7 @@ export const badgesRoute = new Hono<AppEnv>().get("/badges", async (context) => 
 		topicInvites,
 		notes: { badges },
 		mentions: { commentMentions },
+		transferNotices,
 		...(openReportCount === null ? {} : { reports: { openReportCount } }),
 	})
 })

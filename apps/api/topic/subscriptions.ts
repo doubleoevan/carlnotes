@@ -3,7 +3,12 @@
 import { inviteDeletePayload, subscriptionEmailPayload, subscriptionPayload } from "@carlnotes/contracts/payloads"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
-import { lockPersonalSourcesTopic, PersonalSourcesConversionError } from "@carlnotes/db/personalSourcesLocks"
+import {
+	lockPersonalSourcesTopic,
+	lockTopics,
+	lockTopicWithSameOwner,
+	PersonalSourcesConversionError,
+} from "@carlnotes/db/personalSourcesLocks"
 import { invites } from "@carlnotes/db/schema/invites"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -67,6 +72,8 @@ export async function setTopicSubscription({
 	// unsubscribing deactivates this user's direct row and turns its email preference off too
 	if (!isSubscribed) {
 		await db.transaction(async (transaction) => {
+			// lock the topic before the first write, because a takeover locks it first too
+			await lockTopics(transaction, [topicId])
 			await transaction
 				.update(subscriptions)
 				.set({ isActive: false, isEmailEnabled: false })
@@ -82,8 +89,12 @@ export async function setTopicSubscription({
 		return true
 	}
 
-	// subscribing reactivates an existing subscription row or inserts a new one, and the user's own news reads the Topic
-	await activateSubscription({ userId, topicId, isEmailRestored: !isEmailPreferenceKept })
+	// reactivate the subscription or insert one, unless a takeover changed the Topic's owner after the check. then clear
+	// the user's news, which reads the Topic
+	await db.transaction(async (transaction) => {
+		await lockTopicWithSameOwner(transaction, topic)
+		await activateSubscription({ userId, topicId, isEmailRestored: !isEmailPreferenceKept, transaction })
+	})
 	await clearOwnTopicUpdates(userId)
 	trackEvent("topic_subscribed", userId, subscriptionProperties)
 	return true
@@ -97,8 +108,9 @@ export async function deleteTopicSubscription(
 	topicId: string,
 	analyticsProperties: AnalyticsProperties,
 ): Promise<void> {
-	// the invite gets deleted with the subscription
+	// the invite gets deleted with the subscription. a takeover locks the topic before its first write too
 	await db.transaction(async (transaction) => {
+		await lockTopics(transaction, [topicId])
 		await transaction
 			.delete(subscriptions)
 			.where(and(eq(subscriptions.topicId, topicId), eq(subscriptions.subscriberUserId, userId)))
@@ -138,8 +150,9 @@ export async function deleteTopicInvite(ownerId: string, topicId: string, invite
 		return false
 	}
 
-	// the subscription gets deleted with the invite
+	// the subscription gets deleted with the invite, while the topic is still the owner's
 	await db.transaction(async (transaction) => {
+		await lockTopicWithSameOwner(transaction, { id: topicId, ownerId })
 		await transaction.delete(invites).where(eq(invites.id, invite.id))
 		// the invitee is the resolved account, or whoever holds the invited address
 		const inviteeId = invite.invitedUserId
@@ -189,14 +202,8 @@ export async function activateSubscription({
 	userId: string
 	topicId: string
 	isEmailRestored?: boolean
-	transaction?: DbTransaction
+	transaction: DbTransaction
 }): Promise<void> {
-	if (!transaction) {
-		return db.transaction((lockedTransaction) =>
-			activateSubscription({ userId, topicId, isEmailRestored, transaction: lockedTransaction }),
-		)
-	}
-
 	// serialize access changes with the first private confirmation
 	const topic = await lockPersonalSourcesTopic(transaction, topicId)
 	if (!topic || (topic.ownerId !== userId && (await hasUnconvertedPersonalSources(topicId, transaction)))) {

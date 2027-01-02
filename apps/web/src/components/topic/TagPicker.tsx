@@ -6,6 +6,7 @@ import { Badge } from "@/components/primitives/badge"
 import { Input } from "@/components/primitives/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/primitives/popover"
 import { MENU_OPTION_CLASS, STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
+import { focusSearchField } from "@/lib/utils"
 
 // canCreate lets typing add a tag that is not in knownTags. openPickerLabel renders a link that opens the picker
 type TagPickerProps = {
@@ -94,7 +95,7 @@ export function TagPicker({ tags, knownTags, canCreate = false, openPickerLabel,
 						</button>
 					</PopoverTrigger>
 				)}
-				<PopoverContent align="start" className="w-64" bodyClassName="p-2">
+				<PopoverContent align="start" className="w-64" bodyClassName="p-2" onOpenAutoFocus={focusSearchField}>
 					{/* the search box with its magnifying glass icon and clear button */}
 					<div className="border-input flex items-center gap-1.5 rounded-md border pl-2">
 						<Search className="text-muted-foreground size-3.5 shrink-0" />

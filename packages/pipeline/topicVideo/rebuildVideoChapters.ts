@@ -90,7 +90,7 @@ export async function downloadVideoChapters({
 	workDirectory,
 	signal,
 }: Pick<RebuildVideoChaptersOptions, "chaptersKey" | "workDirectory" | "signal">): Promise<{ path: string }> {
-	const path = join(workDirectory, "chapters.mp4")
-	await downloadPodcastEpisodeFile({ key: chaptersKey, filePath: path, signal })
-	return { path }
+	const filePath = join(workDirectory, "chapters.mp4")
+	await downloadPodcastEpisodeFile({ key: chaptersKey, filePath, signal })
+	return { path: filePath }
 }

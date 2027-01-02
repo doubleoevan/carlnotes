@@ -146,14 +146,14 @@ export const teamsRoute = new Hono<AppEnv>()
 		return topicPostCards ? context.json(topicPostCards) : context.json({ error: "not found" }, 404)
 	})
 	.get("/teams/:id/topic-cards", zValidator("query", topicCardsPageQuery), async (context) => {
-		// one later page of the team's topic cards, of one topic kind if the read names one, as the reader may see them,
-		// and a 404 for a team they may not open
-		const { page, topicKind } = context.req.valid("query")
+		// one later page of the team's topic cards, of the kinds of Topic that the read names, if any, as the reader may
+		// see them, and a 404 for a team they may not open
+		const { page, topicKind: topicFeedKindsQuery } = context.req.valid("query")
 		const topicCards = await readTeamTopicCards({
 			userId: currentUser(context),
 			teamId: context.req.param("id"),
 			page,
-			topicKind,
+			topicFeedKindsQuery,
 		})
 		return topicCards ? context.json(topicCards) : context.json({ error: "not found" }, 404)
 	})
@@ -301,18 +301,19 @@ export const teamsRoute = new Hono<AppEnv>()
 			return context.json({ error: "unauthorized" }, 401)
 		}
 		// attach, rejecting a topic this team already holds with a message naming the conflict
-		const attached = await addTopicToTeam(userId, context.req.param("id"), context.req.valid("json").topicId)
-		if (attached === "added") {
+		const { topicId } = context.req.valid("json")
+		const addTopicResult = await addTopicToTeam(userId, context.req.param("id"), topicId)
+		if (addTopicResult === "added") {
 			trackEvent("team_topic_added", userId, {
 				...toAnalyticsProperties(context),
 				teamId: context.req.param("id"),
-				topicId: context.req.valid("json").topicId,
+				topicId,
 			})
 			return context.json({ ok: true })
 		}
 
 		// many teams may have one topic, so the conflict is this team having it already, never another team
-		return attached === "alreadyAdded"
+		return addTopicResult === "alreadyAdded"
 			? context.json({ error: "This team already has that topic." }, 409)
 			: context.json({ error: "That topic isn't yours to add." }, 404)
 	})

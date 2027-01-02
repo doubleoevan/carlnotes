@@ -1,6 +1,7 @@
 // the access checks for a topic's findings: who may see a finding, and who may rate and bookmark one, alone or for
 // many topics at once
 
+import { toTopicKindDefinition } from "@carlnotes/contracts/topicKinds"
 import { eq, inArray } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { hasUnconvertedPersonalSources, loadUnconvertedPersonalSourcesTopicIds } from "./personalSourcesAuthority"
@@ -16,16 +17,23 @@ import {
 	subscriptionActivatedAtByTopicId,
 } from "./topicSubscriptions"
 
+// the topic columns that decide who may rate the topic
+type TopicRatingColumns = Pick<typeof topics.$inferSelect, "id" | "visibility" | "topicKind">
+
 /**
- * Whether the user may rate a topic. The owner always may, and a non-owner only as a subscriber.
+ * Returns whether the user may rate a topic: an owner, a team member, or a subscriber may.
+ * If only admins rate the topic's kind, only an admin may.
  */
 export async function canRateTopic(
 	userId: string | null,
-	topic: Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId">,
+	topic: TopicRatingColumns & Pick<typeof topics.$inferSelect, "ownerId" | "teamId">,
 ): Promise<boolean> {
 	// a signed-out visitor has no account to rate as
 	if (!userId) {
 		return false
+	}
+	if (toTopicKindDefinition(topic).areFindingsRatedByAdminsOnly) {
+		return isUserAdmin(userId)
 	}
 
 	// the owner and every team member may rate, whatever the topic's visibility
@@ -35,6 +43,31 @@ export async function canRateTopic(
 
 	// anyone else may rate only as a subscriber
 	return isSubscriberRatable(topic.visibility) && hasSubscription(userId, topic.id)
+}
+
+/**
+ * Returns whether a signed-in user may rate a topic, by the rule of canRateTopic and from values that are loaded.
+ */
+export function isTopicRatable(
+	topic: TopicRatingColumns,
+	{ hasRole, isSubscribed, isAdmin }: { hasRole: boolean; isSubscribed: boolean; isAdmin: boolean },
+): boolean {
+	return toTopicKindDefinition(topic).areFindingsRatedByAdminsOnly
+		? isAdmin
+		: hasRole || (isSubscriberRatable(topic.visibility) && isSubscribed)
+}
+
+/**
+ * Returns whether the user is an admin and one of the topics is of a kind that only admins rate.
+ * It reads the user's role only if there is such a topic.
+ */
+export async function canRateAdminRatedTopics(
+	userId: string,
+	topicRows: Pick<typeof topics.$inferSelect, "topicKind">[],
+): Promise<boolean> {
+	return (
+		topicRows.some((topicRow) => toTopicKindDefinition(topicRow).areFindingsRatedByAdminsOnly) && isUserAdmin(userId)
+	)
 }
 
 /**
@@ -56,26 +89,31 @@ export async function canRateTopicMemories(
  */
 export async function loadTopicFindingPermissions(
 	userId: string | null,
-	topicRows: Pick<typeof topics.$inferSelect, "id" | "visibility">[],
+	topicRows: TopicRatingColumns[],
 ): Promise<Map<string, { canRate: boolean; canBookmark: boolean }>> {
 	// a visitor may do neither
 	if (!userId || topicRows.length === 0) {
 		return new Map(topicRows.map((topicRow) => [topicRow.id, { canRate: false, canBookmark: false }]))
 	}
 
-	// the topics the user has a role on, and the ones they subscribe to
+	// the topics the user has a role on, the topics they subscribe to, and whether they rate as an admin
 	const topicIds = topicRows.map((topicRow) => topicRow.id)
-	const [roleTopicIds, subscribedTopicIds] = await Promise.all([
+	const [roleTopicIds, subscribedTopicIds, isAdmin] = await Promise.all([
 		loadRoleTopicIds(userId, topicIds),
 		loadSubscribedTopicIds(userId, topicIds),
+		canRateAdminRatedTopics(userId, topicRows),
 	])
 
 	// a role allows both, and a subscription allows rating on a topic whose subscribers may rate
+	// only admins rate a topic of some kinds, whatever the user's role on the topic
 	return new Map(
 		topicRows.map((topicRow) => {
 			const hasRole = roleTopicIds.has(topicRow.id)
-			const isRatableAsSubscriber = isSubscriberRatable(topicRow.visibility) && subscribedTopicIds.has(topicRow.id)
-			return [topicRow.id, { canRate: hasRole || isRatableAsSubscriber, canBookmark: hasRole }]
+			const isSubscribed = subscribedTopicIds.has(topicRow.id)
+			return [
+				topicRow.id,
+				{ canRate: isTopicRatable(topicRow, { hasRole, isSubscribed, isAdmin }), canBookmark: hasRole },
+			]
 		}),
 	)
 }
@@ -233,7 +271,7 @@ async function isUserAdmin(userId: string | null): Promise<boolean> {
 }
 
 // a topic finding's topic by its access columns, plus its scan's start time
-type FindingTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> & {
+type FindingTopic = Pick<typeof topics.$inferSelect, keyof typeof gatedTopicColumns> & {
 	findingId: string
 	scanStartedAt: (typeof scans.$inferSelect)["startedAt"]
 }

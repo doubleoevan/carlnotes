@@ -1,5 +1,5 @@
 import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { assertPersonalSourcesConverted } from "@carlnotes/db/personalSourcesLocks"
+import { assertPersonalSourcesConverted, lockTopics } from "@carlnotes/db/personalSourcesLocks"
 import { canCreateTeamToday } from "@carlnotes/db/quotas"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
@@ -9,6 +9,7 @@ import { rebuildTopicDashboardsById } from "@carlnotes/pipeline/dashboardRebuild
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, or } from "drizzle-orm"
 import { toTopicAccessFilter } from "../topic/permissions"
+import { saveSkillTeamLanguage } from "../topic/skillTeam"
 import { saveTeamTopicSubscriptions } from "./members"
 
 /**
@@ -27,6 +28,9 @@ export async function createTeam(
 			if (!(await canCreateTeamToday(userId, transaction))) {
 				return false
 			}
+
+			// Lock the Topics before the first write, because a takeover locks them first too.
+			await lockTopics(transaction, payload.topicIds)
 			await transaction.insert(teams).values({
 				id: teamId,
 				name: payload.name,
@@ -49,6 +53,9 @@ export async function createTeam(
 		throw error
 	}
 
+	// store the Skill's language on the new Team, if one of the Topics is a Skill
+	void saveSkillTeamLanguage(userId, ...payload.topicIds)
+
 	// drop the visitors' copies of each attached topic's page, which names its teams, and rebuild the Dashboards of the
 	// topics the team now owns
 	await Promise.all([
@@ -68,7 +75,8 @@ async function attachInitialTeamTopics(
 		return
 	}
 
-	// Lock in the same stable order as individual attaches. Never share another owner's private topic.
+	// Read the locked Topics, because a takeover can have ended the creator's access. Never share another owner's private
+	// topic.
 	const attachableTopics = await transaction
 		.select()
 		.from(topics)
@@ -83,7 +91,6 @@ async function attachInitialTeamTopics(
 			),
 		)
 		.orderBy(topics.id)
-		.for("no key update")
 	if (!attachableTopics.length) {
 		return
 	}

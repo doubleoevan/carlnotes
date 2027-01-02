@@ -18,6 +18,7 @@ export type PinnedInspectionRow = {
 	stopRequestedAt?: Date | null
 	pinnedInspectionModel?: typeof inspections.$inferSelect.pinnedInspectionModel
 	inspectionPayer?: "platform" | "customer"
+	providerModelId?: string | null
 	cost: string
 	hasReadEvidence?: boolean
 	readMode?: "full" | "incremental"
@@ -26,7 +27,7 @@ export type PinnedInspectionRow = {
 	// pin the work to the original Inspection and Topic
 	inspectionId: string
 	topicId: string
-	ownerId: string
+	billedUserId: string
 	inspectionKind: InspectionKind
 	// the pinned commit, the module paths it reads, and when it started
 	commitSha: string
@@ -51,7 +52,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 	const [pinnedInspectionRow] = await db
 		.select({
 			topicId: inspections.topicId,
-			ownerId: inspections.ownerId,
+			billedUserId: inspections.billedUserId,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
 			modulePaths: pinnedModulePaths,
@@ -71,6 +72,7 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			progressRevision: inspections.progressRevision,
 			findingBudgetCents: inspections.findingBudgetCents,
 			stopRequestedAt: inspections.stopRequestedAt,
+			providerModelId: inspections.providerModelId,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
@@ -136,11 +138,19 @@ export async function readInspectionCommit(
  * Returns the pinned Inspection's checkpoint store, whose writes charge it against the cents its start reserved.
  */
 export function toPinnedCheckpointStore(
-	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind, progressRevision }: PinnedInspectionRow,
+	{
+		inspectionId,
+		billedUserId,
+		topicId,
+		commitSha,
+		modulePaths,
+		inspectionKind,
+		progressRevision,
+	}: PinnedInspectionRow,
 	reservedCents: number,
 	reportCheckpointStep?: (checkpointStep: number) => void,
 ): InspectionCheckpointStore {
-	const inspectionCharge = { inspectionId, ownerId, reservedCents }
+	const inspectionCharge = { inspectionId, billedUserId, reservedCents }
 	return createStoredCheckpointStore({
 		progressRevision,
 		inspectionKind,

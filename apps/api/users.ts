@@ -33,6 +33,7 @@ import { cancelUserSubscription } from "./billing"
 import { type AnalyticsProperties, type AppEnv, currentUser, toAnalyticsProperties } from "./currentUser"
 import { deleteRevenueCatCustomer } from "./storeBilling"
 import { deleteTeamRow, purgeDeletedTeamsAtEdge } from "./team/deleteTeam"
+import { lockTeam } from "./team/members"
 
 // the error that both close routes send with a 503 while Redis is unreachable
 const ACCOUNT_CLOSE_UNAVAILABLE_TEXT = "closing an account is unavailable for a moment. try again"
@@ -101,7 +102,10 @@ async function setNewTeamLeaders(userId: string): Promise<void> {
 	// transaction records its avatar and chat room attachment keys as pending, and the sweep deletes those objects
 	const deletedTeamIds = onlyLeaderTeamRows.map((row) => row.teamId).filter((teamId) => !promoted.has(teamId))
 	for (const teamId of deletedTeamIds) {
-		await db.transaction((transaction) => deleteTeamRow(transaction, teamId))
+		await db.transaction(async (transaction) => {
+			await lockTeam(transaction, teamId)
+			return deleteTeamRow(transaction, teamId)
+		})
 	}
 
 	// purge every deleted team's avatar, page, and Team Dashboard from the edge at once

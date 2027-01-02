@@ -61,17 +61,20 @@ export async function inspectNextCommit(
 		toReply,
 		readMode = "incremental",
 		commitSha = new Bun.CryptoHasher("sha1").update(JSON.stringify([...snapshotFiles])).digest("hex"),
+		isReadStoredAsBaseline = true,
 	}: {
 		toReply?: (request: FileRequest) => TestReply
 		readMode?: InspectionRow["readMode"]
 		commitSha?: string
+		// whether the next Inspection compares with this read
+		isReadStoredAsBaseline?: boolean
 	} = {},
 ): Promise<{ nextInspection: InspectionRow; requestNames: string[] }> {
 	const inspectionId = crypto.randomUUID()
 	await db.insert(inspections).values({
 		id: inspectionId,
 		topicId: options.topicId,
-		ownerId: options.charge.ownerId,
+		billedUserId: options.charge.billedUserId,
 		inspectionKind: options.inspectionKind ?? "performance",
 		githubOwner: "sample",
 		repositoryVisibility: "public",
@@ -85,9 +88,10 @@ export async function inspectNextCommit(
 	const { requests } = stubSharedReadServices(snapshotFiles, (request) => toReply?.(request) ?? toCheckReply(request))
 	const nextInspection = await finishInspection(inspectionId)
 
-	// expect a read whose commit is the next baseline
+	// expect the read mode, and the commit as the next baseline only if the read is stored
 	expect(nextInspection.readMode).toBe(readMode)
-	expect((await loadInspectionRepositoryBaseline(options.topicId)).inspectedCommitSha).toBe(commitSha)
+	const { inspectedCommitSha } = await loadInspectionRepositoryBaseline(options.topicId)
+	expect(inspectedCommitSha === commitSha).toBe(isReadStoredAsBaseline)
 	return { nextInspection, requestNames: requests.map((request) => `${toRequestName(request)} ${request.file}`) }
 }
 

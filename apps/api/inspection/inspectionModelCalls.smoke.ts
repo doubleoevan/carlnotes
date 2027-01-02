@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { evaluationVersion, inspectionRoles } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
+import { loadInspectionBillingPin } from "@carlnotes/db/inspectionBillingPin"
 import {
 	loadCustomerChat,
 	reserveInspectionChatAttempt,
@@ -10,7 +11,6 @@ import {
 import {
 	customerCommittedCents,
 	inspectionGrant,
-	loadInspectionBillingPin,
 	pauseInspectionProvider,
 	reserveInspectionModels,
 } from "@carlnotes/db/inspectionExecution"
@@ -75,7 +75,7 @@ async function verifyCustomerHolds(ownerId: string, receipt: InspectionModelAtte
 			await db.insert(inspections).values({
 				...inspectionBillingPin,
 				id,
-				ownerId,
+				billedUserId: ownerId,
 				inspectionKind: "performance",
 				trigger: "manual",
 				repositoryVisibility: "public",
@@ -163,7 +163,7 @@ test("two deliveries of one receipt count once, while a billed retry counts sepa
 	try {
 		await db.insert(inspections).values({
 			id: inspectionId,
-			ownerId,
+			billedUserId: ownerId,
 			inspectionKind: "performance",
 			trigger: "manual",
 			repositoryVisibility: "public",
@@ -228,7 +228,13 @@ test("two deliveries of one receipt count once, while a billed retry counts sepa
 
 // race a chat against another chat and a running Inspection under the same owner's budget
 async function verifyChatHolds(ownerId: string): Promise<void> {
-	const topic = { id: crypto.randomUUID(), ownerId, inspectionKind: "performance" as const, name: "Billing smoke" }
+	const topic = {
+		id: crypto.randomUUID(),
+		ownerId,
+		topicKind: "inspection" as const,
+		inspectionKind: "performance" as const,
+		name: "Billing smoke",
+	}
 	await db.insert(topics).values(topic)
 	// load the tested selection before any report is published
 	const customerChat = await loadCustomerChat(topic)
@@ -292,7 +298,7 @@ async function verifyChatHolds(ownerId: string): Promise<void> {
 		await db.insert(inspections).values({
 			...inspectionBillingPin,
 			id: inspectionId,
-			ownerId,
+			billedUserId: ownerId,
 			topicId: topic.id,
 			inspectionKind: "performance",
 			trigger: "manual",

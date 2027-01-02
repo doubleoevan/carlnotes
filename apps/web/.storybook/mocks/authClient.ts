@@ -24,6 +24,7 @@ export const authClientStub = {
 	signIn: { social: fn(async () => ({ error: null })), email: fn(async () => ({ error: null })) },
 	signUp: { email: fn(async () => ({ error: null })) },
 	signOut: fn(async () => ({ data: null, error: null })).mockName("authClient.signOut"),
+	sendVerificationEmail: fn(async () => ({ error: null })),
 }
 
 /**

@@ -11,7 +11,8 @@ import {
 	isCustomerInspectionModelAllowed,
 	isSecurityInspectionModelId,
 } from "@carlnotes/contracts/inspectionProviders"
-import { customerInspectionGrant, inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant } from "@carlnotes/db/inspectionBillingPin"
+import { inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
 import { countInspectionMetric, inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
@@ -192,17 +193,14 @@ async function loadAlternateInspectionGrant(
 	scope: InspectionCallContext,
 	requiresOpus55: boolean,
 ): Promise<typeof pinned | null> {
-	const alternate = await customerInspectionGrant(
-		pinned.ownerId,
-		undefined,
-		scope.inspectionKind,
-		pinned.modelId,
+	const alternateGrant = await customerInspectionGrant(pinned.ownerId, undefined, scope.inspectionKind, {
+		excludedAiModelId: pinned.modelId,
 		requiresOpus55,
-	)
-	return alternate?.ownerId === pinned.ownerId &&
-		alternate.credential.provider === pinned.credential.provider &&
-		alternate.version === pinned.version
-		? alternate
+	})
+	return alternateGrant?.ownerId === pinned.ownerId &&
+		alternateGrant.credential.provider === pinned.credential.provider &&
+		alternateGrant.version === pinned.version
+		? alternateGrant
 		: null
 }
 

@@ -31,10 +31,10 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 	async () => {
 		await withInspectionFixture("performance", async (checkpointOptions) => {
 			// Restart a funded Inspection under its original workflow id.
-			const { inspectionId, ownerId } = checkpointOptions.charge
+			const { inspectionId, billedUserId } = checkpointOptions.charge
 			const restartInput = {
 				inspectionId,
-				ownerId,
+				billedUserId,
 				inspectionKind: "performance" as const,
 				stage: "finding" as const,
 				cost: "0",
@@ -158,7 +158,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const readSnapshot = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(currentFiles)
 			// capture the planned work without using historical prices
 			const loadInspectionEstimateCentsSpy = spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
-			const readPreviewInput = { topicId, userId: charge.ownerId, includeFullInspection: false }
+			const readPreviewInput = { topicId, userId: charge.billedUserId, includeFullInspection: false }
 			expect((await previewInspectionReadHere({ ...readPreviewInput, ownerFull: false }))?.quote).toMatchObject({
 				mode: "incremental",
 				changedBytes: 0,
@@ -217,12 +217,12 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const runOnWorker = spyOn(temporal, "runInspectionReadPreviewWorkflow").mockResolvedValue(workerQuotes)
 			const previewInput = {
 				topicId,
-				userId: charge.ownerId,
+				userId: charge.billedUserId,
 				ownerFull: false,
 				includeFullInspection: true,
 				isSmallSelection: true,
 			}
-			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toBe(workerQuotes.quote)
+			expect(await previewInspectionRead(topicId, charge.billedUserId, false)).toBe(workerQuotes.quote)
 			const previewKey = runOnWorker.mock.calls[0]?.[0].previewKey
 			expect(previewKey).toMatch(/^[0-9a-f]{64}$/)
 			expect(runOnWorker).toHaveBeenCalledWith({ ...previewInput, previewKey, draft: undefined }, 4_000)

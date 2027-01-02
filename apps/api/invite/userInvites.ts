@@ -6,7 +6,7 @@ import { userInvitePayload } from "@carlnotes/contracts/payloads"
 import { toNormalizedUsername } from "@carlnotes/contracts/usernames"
 import { type DbHandle, db } from "@carlnotes/db"
 import { canCreateInvitesToday } from "@carlnotes/db/inviteLimits"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { assertPersonalSourcesConverted, lockTopicWithSameOwner } from "@carlnotes/db/personalSourcesLocks"
 import { invites } from "@carlnotes/db/schema/invites"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -37,8 +37,9 @@ export async function createUserInvite(
 	inviteTarget: InviteTarget,
 	address: UserInvitePayload,
 ): Promise<Invite | UserInviteRejection> {
-	// the sender's permission to invite to the target
-	if (!(await canInviteToTarget(senderUserId, inviteTarget))) {
+	// check that the sender may invite, and keep the Topic that the check read
+	const invitableTopic = await loadInvitableTopic(senderUserId, inviteTarget)
+	if (invitableTopic === "forbidden") {
 		return "forbidden"
 	}
 
@@ -66,10 +67,10 @@ export async function createUserInvite(
 	// save the invite: a pending invite is a no-op, a declined one reopens, a new one inserts
 	const inviteRecipientEmail = address.email ?? null
 	const inviteStatus = await db.transaction(async (transaction) => {
-		// serialize Topic invitations with private confirmation
-		if ("topicId" in inviteTarget) {
-			await lockPersonalSourcesTopic(transaction, inviteTarget.topicId)
-			await assertPersonalSourcesConverted(transaction, inviteTarget.topicId)
+		// lock the topic against a confirmation of Personal sources, and stop if a takeover changed the owner
+		if (invitableTopic) {
+			await lockTopicWithSameOwner(transaction, invitableTopic)
+			await assertPersonalSourcesConverted(transaction, invitableTopic.id)
 		}
 		return await upsertUserInvite(transaction, inviteTarget, senderUserId, {
 			recipientUserId: inviteRecipient?.id ?? null,
@@ -157,19 +158,22 @@ async function upsertUserInvite(
 	return existingInvite ? { invite: toInvite(existingInvite), isCreated: false } : "forbidden"
 }
 
-// whether the sender may invite to this target: edit authority on the topic, membership on the team
-async function canInviteToTarget(senderUserId: string, target: InviteTarget): Promise<boolean> {
-	if ("teamId" in target) {
-		return (await toTeamRole(senderUserId, target.teamId)) !== null
+// the Topic that the sender may invite to, null for a Team that the sender is in, or "forbidden"
+async function loadInvitableTopic(
+	senderUserId: string,
+	inviteTarget: InviteTarget,
+): Promise<typeof topics.$inferSelect | null | "forbidden"> {
+	if ("teamId" in inviteTarget) {
+		return (await toTeamRole(senderUserId, inviteTarget.teamId)) === null ? "forbidden" : null
 	}
 
 	// the topic path mirrors the link-invite authority
-	const [topic] = await db.select().from(topics).where(eq(topics.id, target.topicId))
-	return Boolean(
+	const [topic] = await db.select().from(topics).where(eq(topics.id, inviteTarget.topicId))
+	const canInviteToTopic =
 		topic &&
-			(await isAllowed(senderUserId, "topic:edit", topic)) &&
-			(await isAllowed(senderUserId, "topic:invite", topic)),
-	)
+		(await isAllowed(senderUserId, "topic:edit", topic)) &&
+		(await isAllowed(senderUserId, "topic:invite", topic))
+	return canInviteToTopic ? topic : "forbidden"
 }
 
 // the account an email address names, or null if nobody has it yet

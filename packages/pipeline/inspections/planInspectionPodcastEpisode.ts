@@ -158,10 +158,10 @@ export async function planInspectionPodcastEpisode(
 		riskPlaces: pinned.inspectionKind === "upgrades" ? [] : (checkpoint?.architecture?.read.riskPlaces ?? []),
 	})
 
-	// the row, billed to the Topic's owner, on the Flex tier for a scheduled Inspection
+	// write the row for the Inspection's billed user. a scheduled Inspection gets the Flex tier
 	const podcastEpisodeId = await writeInspectionPodcastEpisodeRow(pinned)
 	const speechTier = toInspectionSpeechTier(inspectionRow?.trigger ?? "manual")
-	return { podcastEpisodeId, topicId: pinned.topicId, billedUserId: pinned.ownerId, speechTier, plan }
+	return { podcastEpisodeId, topicId: pinned.topicId, billedUserId: pinned.billedUserId, speechTier, plan }
 }
 
 // the speech tier of an Inspection's podcast episode: Flex for a scheduled Inspection and standard for a creation or a
@@ -327,7 +327,7 @@ async function loadLeftOutModulePaths({
 async function writeInspectionPodcastEpisodeRow({
 	inspectionId,
 	topicId,
-	ownerId,
+	billedUserId,
 }: PinnedInspectionRow): Promise<string> {
 	// the speech model, which an Inspection's start checked
 	const model = podcastEpisodeSpeechModel()
@@ -338,7 +338,7 @@ async function writeInspectionPodcastEpisodeRow({
 	// insert the row
 	const [insertedRow] = await db
 		.insert(podcastEpisodes)
-		.values({ topicId, ownerId, kind: "inspection", inspectionId, model, isShort: false })
+		.values({ topicId, billedUserId, kind: "inspection", inspectionId, model, isShort: false })
 		.onConflictDoNothing({ target: podcastEpisodes.inspectionId })
 		.returning({ id: podcastEpisodes.id })
 	if (insertedRow) {

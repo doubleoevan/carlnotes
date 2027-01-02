@@ -52,7 +52,7 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 		await db.insert(inspections).values({
 			id,
 			topicId,
-			ownerId,
+			billedUserId: ownerId,
 			inspectionKind: "performance",
 			trigger: "manual",
 			repositoryVisibility: "public",
@@ -67,7 +67,6 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 			current: sourceRead.map,
 			first: true,
 			selection,
-			alias: aiModelAlias,
 			isAncestor: false,
 			rules: "snapshot-v1/notes-v1",
 			now: new Date(),
@@ -118,6 +117,7 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 			id: topicId,
 			ownerId,
 			name: "Private inspection",
+			topicKind: "inspection",
 			inspectionKind: "performance",
 			visibility: "private",
 			frequency: "weekly",
@@ -269,8 +269,8 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 	const topicId = crypto.randomUUID()
 	const teamId = crypto.randomUUID()
 	const id = crypto.randomUUID()
-	const path = "src/orders.ts"
-	const repositoryMap = readTestMap(new Map([[path, 'import { page } from "page-kit"\npage()']]))
+	const filePath = "src/orders.ts"
+	const repositoryMap = readTestMap(new Map([[filePath, 'import { page } from "page-kit"\npage()']]))
 	const row: InspectionPackageChange = {
 		packageName: "page-kit",
 		installedPackageVersion: "1.0.0",
@@ -279,7 +279,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 		packageVersionPublishedAt: "2026-11-01",
 		declaringWorkspacePaths: ["."],
 		packageChangeKinds: ["New features"],
-		packageCallSites: [{ filePath: path, line: 2, api: "page", symbolName: "page" }],
+		packageCallSites: [{ filePath, line: 2, api: "page", symbolName: "page" }],
 		packageChangeSummary: "Stream results",
 		packageChangeReason: "Read orders in batches.",
 		packageEvidenceUrl: "https://github.com/example/page-kit/releases/tag/v1.1.0",
@@ -304,6 +304,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			id: topicId,
 			ownerId,
 			name: "Order pages",
+			topicKind: "inspection",
 			inspectionKind: "upgrades",
 			visibility: "private",
 			frequency: "weekly",
@@ -321,7 +322,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 		})
 		const snapshot = {
 			topicId,
-			ownerId,
+			billedUserId: ownerId,
 			inspectionKind: "upgrades" as const,
 			trigger: "scheduled" as const,
 			repositoryVisibility: "public" as const,
@@ -337,7 +338,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			topicId,
 			fingerprint: "order-pages",
 			findingType: "adoptPackageFeature",
-			filePath: path,
+			filePath,
 			symbolName: "page",
 			startLine: 2,
 			endLine: 2,
@@ -362,6 +363,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			id: performanceId,
 			ownerId,
 			name: "Export timing",
+			topicKind: "inspection",
 			inspectionKind: "performance",
 			visibility: "private",
 			frequency: "weekly",
@@ -392,7 +394,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 				topicId: performanceId,
 				fingerprint: "batch-time",
 				findingType: "synchronousIoOnHotPath",
-				filePath: path,
+				filePath,
 				symbolName: "page",
 				startLine: 2,
 				endLine: 2,
@@ -407,7 +409,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			})
 			// A different owner, commit, visibility or Team cannot reuse the evidence.
 			const sites = (): ReturnType<typeof performanceSites> => performanceSites(topicId, ownerId, snapshot.commitSha)
-			expect(await sites()).toEqual([{ filePath: path, line: 2 }])
+			expect(await sites()).toEqual([{ filePath, line: 2 }])
 			expect(await performanceSites(topicId, "unrelated", snapshot.commitSha)).toEqual([])
 			expect(await performanceSites(topicId, ownerId, "2222222")).toEqual([])
 			// exclude team and public topics

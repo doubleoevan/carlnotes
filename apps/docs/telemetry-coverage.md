@@ -522,7 +522,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Inspection • report shown in dialog, sheet or info, subject/filter/order change | +`visit_inspection_report_card_viewed` +`visit_inspection_filter_changed` | Both | kind, subject, action |
 | Inspection • Follow a public Skill from the report card | +`visit_inspection_skill_opened` | Both | inspection kind only |
 | Inspection • Inspection log, Inspection Finding detail, Binder and Repository Memory opened | +`visit_inspection_detail_opened` | Both | detail kind, count |
-| Inspection • Fix Prompt shown, copy single, Rule, Sweep or export, save text on web or share on mobile | +`visit_fix_prompt_opened` +`visit_fix_prompt_copied` +`visit_fix_prompt_exported` | Both | format, part, action, fix group count |
+| Inspection • Fix Prompt shown, copy single, Rule, Sweep or export, download or share the export | +`visit_fix_prompt_opened` +`visit_fix_prompt_copied` +`visit_fix_prompt_exported` | Both | format, part, action, fix group count |
 | Inspection • README copy and attributed Topic arrival | +`visit_inspection_badge_copied` +`visit_inspection_badge_clicked` | Both | format, kind |
 | Topic Widget • copy selected snippet | +`visit_topic_widget_copied` | Both | format |
 | Widget • in-frame Finding, title and player links | ~`visit_finding_clicked` +`visit_topic_widget_link_clicked` | Web | link kind |
@@ -547,6 +547,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Docs • `/docs/account/` `add-to-ai`, `carls-calendar`, `notifications`, `plans-and-limits`, `reporting-and-blocking`, `specials` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/feed/` `chat`, `coffee-break`, `editing-a-topic-in-chat`, `hot-takes`, `making-a-topic-in-chat`, `open-mic`, `reading-your-feed`, `searching`, `tasting-notes` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/` `get-the-app`, `index`, `quickstart` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/inspections/` `costs-models-and-schedule`, `issues-and-fix-prompts`, `languages`, `private-repositories`, `report-card-and-readme-badge`, `take-over-an-inspection`, `what-carl-checks` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/teams/` `group-chat`, `teaming-up` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/topics/` `adding-sources`, `attachments`, `brew-diary`, `email-carl`, `health-code-inspections`, `personal-sources`, `security-faq`, `send-ai-chats-to-carlnotes`, `skills`, `topic-and-podcast-visions`, `topic-widget`, `writing-a-prompt` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | `DELETE /api/admin/fix-prompt-model-recommendations/:id` · `POST /api/admin/fix-prompt-model-recommendations` · `PUT /api/admin/fix-prompt-model-recommendations/:id` | +`fix_prompt_recommendation_changed` | API | operation |
@@ -667,12 +668,18 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `POST /api/topic-findings/:id/consume` | =`finding_read` =`finding_unread` | API | count |
 | `POST /api/topic-findings/:id/feedback` | =`finding_feedback_sent` | API | count |
 | `POST /api/topic-findings/:id/rating` | ~`finding_rated` +`finding_rating_cleared` | API | rating |
+| `POST /api/topic-findings/:id/skill` | =`topic_created` ~`skill_save_rejected` | API | Topic kind, the missing field |
 | `POST /api/topic-findings/:id/view` | ~`finding_opened` +`finding_view_recorded` | API | view kind |
 | `POST /api/topics/:id/scan` | =`scan_requested` =`scan_quota_reached` | API | trigger, reason |
 | `POST /api/topics/:id/scan/stop` | =`scan_stopped` | API | outcome |
 | `POST /api/topics/:id/schedule-changes` · `DELETE /api/topics/:id/schedule-changes/:scheduleChangeId` | +`schedule_change_saved` +`schedule_change_undone` | API | kind |
 | `PATCH /api/topics/:id/schedule` | +`topic_schedule_updated` | API | frequency, isSchedulePaused |
 | `DELETE /api/topics/:id/invite` | +`topic_invite_revoked` | API | kind |
+| `POST /api/topics/:id/transfer` | +`topic_transfer_offered` +`topic_transfer_refused` | API | count of Inspections, account or address, step, reason |
+| `DELETE /api/topics/:id/transfer` | +`topic_transfer_withdrawn` | API | none |
+| `POST /api/topic-transfers/:token/estimates` | +`inspection_estimate_prepared` | API | price only |
+| `POST /api/topic-transfers/:token/accept` | +`topic_transfer_accepted` +`topic_transfer_refused` | API | count of Inspections, step, reason |
+| `POST /api/topic-transfers/:token/decline` | +`topic_transfer_declined` +`topic_transfer_refused` | API | step, reason |
 | `DELETE /api/topics/:id/subscription` | =`topic_unsubscribed` | API | source |
 | `POST /api/topics/:id/subscription` | =`topic_subscribed` =`topic_unsubscribed` | API | source |
 | `POST /api/topics/:id/subscription-email` | =`email_digest_toggled` | API | enabled |
@@ -729,7 +736,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | GET page, preview card, sitemap, llms files • recognized bot | =`crawler_fetched` =`link_unfurled` | API | route kind, status |
 | /mcp and /mcp/t/:topicId • transport, resource and session lifecycle | +`mcp_request_completed` | API | method kind, outcome |
 | MCP UI resource read • search, topic, findings, suggest-topics, updates, scan, news, topic-posts, topic-post, dashboard, note, team, profile, activity, account, topics, topic-memories | +`mcp_view_served` | Tool | view kind, bytes |
-| Email • verification, password-reset, email-change, topic-invite, team-invite | +`email_delivery` | Delivery | kind, accepted count |
+| Email • verification, password-reset, email-change, topic-invite, team-invite, topic-transfer | +`email_delivery` | Delivery | kind, accepted count |
 | Email • topic-scan, manual-scan, inspection, inspection-notice, notifications, flag-content, personal-sources | +`email_delivery` | Delivery | kind, accepted and rejected counts |
 | Push • Expo accepted ticket, receipt and invalid device cleanup | +`push_sent` +`push_receipt_checked` +`push_delivery_failed` | Delivery | kind, ticket and receipt counts |
 | Mobile • permission grant or loss, notification response from cold or warm app | +`visit_push_enabled` +`visit_push_disabled` +`visit_push_opened` | Mobile | notification kind, open ms |
@@ -987,7 +994,21 @@ Never send notes, paths, reader replies, search terms or rejection evidence in a
 
 Compare each installed Skill against the checked folder, including linked details, Topic ID, entry ranges and guide links. An edit to the index or a detail page must fail the required check. Confirm that presentation changes reuse the current guide receipts and that the public Topic only shows entries confirmed on main. The existing publisher monitor and Topic page views cover the path without recording example text.
 
-On web and mobile, check that Skill discoveries appears before Skill. Close and reopen Skill and Episode transcript. The AI chip follows Skill, Copy stays available, and Read more keeps its state. These local controls require no server request, trace or new event. Check for rendering errors in the existing client reports. Opening Specs, Configuration, Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends `visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0 updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and error handling.
+On web and mobile, check that New discoveries appears before Skill. Close and reopen Skill and Episode transcript. The
+AI chip follows Skill, Copy stays available, and Read more keeps its state. These local controls require no server
+request, trace or new event. Check for rendering errors in the existing client reports. Opening Specs, Configuration,
+Checkpoints or Skill notes preserves the underlying Topic section names in events. Check that Notebook still sends
+`visit_journal_opened` with `journal` and uses the same pagination events. Compare the short counts in Checkpoints (0
+updates · 2 notes) with the title inside Notebook (2 Release notes 💻). Update uses the same manual Scan and stop
+requests, quota checks, server outcomes and error handling as Brew. Check the running label on each kind of page and in
+the calendar. The Skill headings use the existing Topic assignment and add no request, log or measurement. Check a
+published Skill on both clients. Check `visit_skill_action` with `source` for each Markdown guide link, `folder` beside
+the package name and `copy` only after a successful write from either the Copy or Copy install command button. Check
+that Copied install command appears for 1.5 seconds at 640 pixels and wider and Copied appears on narrower screens for
+the same time. Check that a failed copy leaves the button unchanged and sends no event. Keep ranges, commands and
+destinations out of the event. Reading more or less uses the existing Topic response without a server request. Check
+short content, scrolling, keyboard focus and copy failure. The Topic read keeps its existing status, duration, logs and
+error handling.
 
 Check the CpuAi icon in the Skill menu and filters on both clients. Topic rows and page headers keep the accessible name
 and show only the icon. Brews News, search and calendar thumbnails stay clear. A Skill without a published guide shows

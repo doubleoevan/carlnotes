@@ -36,7 +36,10 @@ async function claimFileNote(scope: FileNoteScope, key: string, deadline: Date) 
 const digest = Bun.SHA256.hash("masked example", "hex")
 const deadline = () => new Date(Date.now() + 60000)
 
-function firstKind({ charge: { ownerId, inspectionId }, topicId }: StoredCheckpointOptions): FileNoteScope {
+function firstKind({
+	charge: { billedUserId: ownerId, inspectionId },
+	topicId,
+}: StoredCheckpointOptions): FileNoteScope {
 	return { ownerId, topicId, inspectionId, githubRepositoryId: 42, snapshot: digest, expiresAt: deadline() }
 }
 
@@ -51,9 +54,14 @@ async function secondKind(ownerId: string): Promise<FileNoteScope> {
 		githubOwner: "transferred",
 		repositoryVisibility: "public",
 	}
-	await db
-		.insert(topics)
-		.values({ id: topicId, ownerId, name: "Quality", inspectionKind: "quality", visibility: "private" })
+	await db.insert(topics).values({
+		id: topicId,
+		ownerId,
+		name: "Quality",
+		topicKind: "inspection",
+		inspectionKind: "quality",
+		visibility: "private",
+	})
 	await db.insert(inspectionRepositories).values({
 		...identity,
 		githubRepositoryId: 42,
@@ -61,7 +69,7 @@ async function secondKind(ownerId: string): Promise<FileNoteScope> {
 		defaultBranch: "main",
 		inspectableBytes: 100,
 	})
-	await db.insert(inspections).values({ ...identity, id: inspectionId, trigger: "manual" })
+	await db.insert(inspections).values({ ...identity, id: inspectionId, billedUserId: ownerId, trigger: "manual" })
 	return { ownerId, topicId, inspectionId, githubRepositoryId: 42, snapshot: digest, expiresAt: deadline() }
 }
 

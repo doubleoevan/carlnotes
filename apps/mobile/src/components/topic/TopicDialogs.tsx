@@ -1,5 +1,5 @@
-// the sheets a Topic screen's actions menu opens: Edit topic, Edit film, Edit podcast, Team Up, Share, and the
-// profile's featured topics, as the web's dialogs of the Topic page
+// the sheets a Topic screen's actions menu opens: Edit topic, Edit film, Edit podcast, Team Up, Share, the profile's
+// featured topics, and an admin's Transfer inspection, as the web's dialogs of the Topic page
 import { showClientError } from "@carlnotes/client/apiClient"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -12,15 +12,23 @@ import { ShareTopicSheet } from "@/components/share/ShareTopic"
 import { AddTopicToTeamDialog } from "@/components/team/AddTopicToTeamDialog"
 import { EditImageDialog } from "./EditImageDialog"
 import { EditTopicDialog } from "./TopicEditorChoiceSheet"
+import { TopicTransferDialog } from "./TopicTransferDialog"
 
 /**
  * The sheets the Topic's actions menu opens, one at a time.
  */
-export type TopicDialog = "edit" | "edit-film" | "edit-podcast" | "add-topic-to-team" | "share" | "rank-profile"
+export type TopicDialog =
+	| "edit"
+	| "edit-film"
+	| "edit-podcast"
+	| "add-topic-to-team"
+	| "share"
+	| "rank-profile"
+	| "transfer"
 
 /**
  * Keeps the chosen sheet mounted independently of the menu that opened it: Edit topic, Edit film, Edit podcast, Team
- * Up, Share, and the profile's featured topics.
+ * Up, Share, the profile's featured topics, and Transfer inspection.
  */
 export function TopicDialogs({
 	topic,
@@ -74,6 +82,7 @@ export function TopicDialogs({
 					onClose={() => onClose()}
 				/>
 			)}
+			{dialog === "transfer" && <TopicTransferDialog topicId={topic.id} onClose={() => onClose()} />}
 		</>
 	)
 }

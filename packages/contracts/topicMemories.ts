@@ -1,6 +1,7 @@
 // the paginated Journal and the feedback a Topic owner or team lead can submit
 import { z } from "zod"
 import { CONTROL_CHARACTER_PATTERN } from "./socialText"
+import { toUtcDateText } from "./time"
 
 export const topicMemoryKinds = ["fact", "correction"] as const
 export const topicMemoryStatuses = ["active", "outdated", "rejected"] as const
@@ -119,7 +120,6 @@ const APPROXIMATE_MONTH = new RegExp(TOPIC_MEMORY_APPROXIMATE_MONTH_PATTERN, "i"
 // format month and day labels consistently
 const MONTH_NAMES = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
 const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
-const FULL_DATE = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
 
 /** Preserves the precision of a job start stated in the claim. */
 export function toTopicMemoryFactDate(text: string, factDate: string | null): string | null {
@@ -145,7 +145,7 @@ function toTopicMemoryDateLabel(factDate: string): string {
 	if (factDate.length === 7) {
 		return MONTH_AND_YEAR.format(new Date(`${factDate}-01T00:00:00Z`))
 	}
-	return FULL_DATE.format(new Date(`${factDate}T00:00:00Z`))
+	return toUtcDateText(new Date(`${factDate}T00:00:00Z`))
 }
 
 /** Includes the event date when the claim text does not already give it. */

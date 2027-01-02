@@ -14,6 +14,9 @@ export { preloadShareTopic, ShareTopic } from "@/components/share/ShareTopic"
 export const { Dialog: EditImageDialog } = lazyDialog(
 	async () => (await import("@/components/topic/EditImageDialog")).EditImageDialog,
 )
+export const { Dialog: TopicTransferDialog } = lazyDialog(
+	async () => (await import("@/components/topic/TopicTransferDialog")).TopicTransferDialog,
+)
 export const { Dialog: ConfirmDialog, preload: preloadConfirmDialog } = lazyDialog(
 	async () => (await import("@/components/common/ConfirmDialog")).ConfirmDialog,
 )

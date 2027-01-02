@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
-import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { hasSharedReadDeployments, readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
@@ -18,7 +18,6 @@ import {
 	type InspectionPriorRead,
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
-	needsSyntaxBaseline,
 } from "./inspectionReadHistory"
 import { type InspectionRepositoryMap, type StoredInspectionMap, toMapFileHashes } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
@@ -26,6 +25,7 @@ import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { readInspectionSource } from "./inspectionSourceReader"
+import { needsSyntaxBaseline } from "./inspectionSyntaxLanguages"
 import { expandQualityReadPaths } from "./qualityReader"
 import { readAvailableSource } from "./readAvailableSource"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
@@ -39,10 +39,12 @@ type InspectionReadPlanInput = {
 	signal?: AbortSignal
 	timeLimitMs?: number
 	memoryLimitBytes?: number
-	inspectionId?: string
-	modelChanged?: boolean
 	pinnedInspectionModel?: typeof inspectionRepositories.$inferSelect.inspectionModel | null
 	inspectionPayer?: "platform" | "customer"
+	// the model on the customer's key that a running Inspection started with
+	providerModelId?: string | null
+	// the user who pays for the read. it is the Topic's owner unless the read is estimated for a next owner
+	billedUserId?: string
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
@@ -59,10 +61,15 @@ type InspectionReadPlanInput = {
 }
 
 /**
- * Derives a comparison key without exposing private provider details.
+ * Derives a comparison key without exposing private provider details. A running Inspection passes the model that it
+ * started with. Without this model, the key names the billed user's selected model.
  */
-export async function customerModelIdentity(ownerId: string, inspectionKind: InspectionKind): Promise<string> {
-	const grant = await customerInspectionGrant(ownerId, db, inspectionKind)
+export async function customerModelIdentity(
+	billedUserId: string,
+	inspectionKind: InspectionKind,
+	pinnedModelId?: string | null,
+): Promise<string> {
+	const grant = await customerInspectionGrant(billedUserId, db, inspectionKind, { pinnedModelId })
 	if (!grant) {
 		throw new Error("Inspection model unavailable")
 	}
@@ -160,8 +167,8 @@ export function shouldUseFileNotes(
 	return !!plan.canUseFileNotes && (mode === "full" || plan.prior?.fileNoteVersion === 1)
 }
 
-// Keep the notes of a confirmed small read even if the model proxy can't tell its deployments. A deployment that did
-// change has another alias, and the plan then asks for a full read.
+// Keep the notes of a confirmed small read even if the model proxy can't name its deployments. If a deployment changed,
+// the read leaves alone the unselected files that the earlier deployment read.
 async function canPlanFileNotes(
 	{ readMode, inspectionKind }: InspectionReadPlanInput,
 	inspectionModel: InspectionRepositoryWithBaseline["inspectionModel"],
@@ -214,13 +221,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const inspectionRepository = await loadInspectionRepositoryWithBaseline(readPlanInput)
 
 	// use the last read only if it is usable on this map version and read the last inspected commit
-	const { decodedBaseline } = inspectionRepository
+	const { decodedBaseline, billedUserId } = inspectionRepository
 	const matchingEvidence =
 		decodedBaseline.evidence?.commitSha === inspectionRepository.inspectedCommitSha
 			? decodedBaseline.evidence
 			: undefined
 	// Check model eligibility independently of map compatibility.
-	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(inspectionRepository.ownerId))
+	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(billedUserId))
 	const canUseFileNotes = await canPlanFileNotes(readPlanInput, inspectionRepository.inspectionModel, inspectionPayer)
 	// Keep the Topic's prior map when a qualified deployment becomes available.
 	const previousReadEvidence =
@@ -235,7 +242,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	// the model identity and the commits since the last read
 	const aiModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(inspectionRepository.ownerId, inspectionKind)
+			? await customerModelIdentity(billedUserId, inspectionKind, readPlanInput.providerModelId)
 			: await readInspectionAliasIdentity(inspectionKind, inspectionRepository.inspectionModel)
 	const comparison =
 		previousReadEvidence && previousReadEvidence.commitSha !== commitSha && repositoryReader.compareCommits
@@ -257,16 +264,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const readDecision = decideInspectionRead({
 		usesFileNotes,
 		isFullForCoverage: isConfirmedForCoverage(readPlanInput),
-		modelChanged: decodedBaseline.state === "modelChanged",
 		previous: previousReadEvidence,
-		previousAlias: matchingEvidence?.alias,
 		policyAdditions,
 		current: sourceRead.map,
 		unreadPaths,
 		first: !inspectionRepository.inspectedCommitSha,
 		ownerFull,
 		selection: modulePathsHash,
-		alias: aiModelAlias,
 		rules: readRulesIdentity,
 		isAncestor: previousReadEvidence?.commitSha === commitSha || comparison?.isAncestor === true,
 		now: new Date(),
@@ -275,6 +279,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	readDecision.paths = readDecision.paths.filter((filePath) => !policyAdditions.has(filePath))
 	await expandIncrementalReadPaths({
 		usesFileNotes,
+		hasFileNotes: !!previousReadEvidence?.fileNoteVersion,
 		decision: readDecision,
 		inspectionKind,
 		snapshotFiles,
@@ -297,11 +302,12 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	}
 }
 
-// the repository's owner, last inspected commit and chosen model, with its stored baseline decoded
+// the repository's owner, last inspected commit and chosen model, with the billed user and the decoded baseline
 type InspectionRepositoryWithBaseline = Pick<
 	typeof inspectionRepositories.$inferSelect,
 	"ownerId" | "inspectedCommitSha" | "inspectionModel"
 > & {
+	billedUserId: string
 	decodedBaseline: DecodedReadEvidence
 }
 
@@ -309,14 +315,13 @@ type InspectionRepositoryWithBaseline = Pick<
  * Loads the repository with its stored baseline decoded. A value that fails to decode never fails the read, and the
  * value as stored stays inside this function, so planning keeps only the decoded baseline in memory.
  */
-export async function loadInspectionRepositoryWithBaseline({
+async function loadInspectionRepositoryWithBaseline({
 	topicId,
 	pinnedInspectionModel,
-	inspectionId,
-	modelChanged,
+	billedUserId,
 }: Pick<
 	InspectionReadPlanInput,
-	"topicId" | "pinnedInspectionModel" | "inspectionId" | "modelChanged"
+	"topicId" | "pinnedInspectionModel" | "billedUserId"
 >): Promise<InspectionRepositoryWithBaseline> {
 	// load the repository's row with its baseline as stored
 	const [inspectionRepository] = await db
@@ -336,7 +341,8 @@ export async function loadInspectionRepositoryWithBaseline({
 	return {
 		...repositoryFields,
 		inspectionModel: pinnedInspectionModel ?? repositoryFields.inspectionModel,
-		decodedBaseline: modelChanged ? { state: "modelChanged" } : decodeReadEvidence(readBaseline, topicId, inspectionId),
+		billedUserId: billedUserId ?? repositoryFields.ownerId,
+		decodedBaseline: decodeReadEvidence(readBaseline, topicId),
 	}
 }
 
@@ -365,10 +371,12 @@ export function toUnreadInspectionPaths(
 
 /**
  * Expands incremental evidence in the priced allowance or selects Full when it cannot fit. A read with the notes of
- * every file expands nothing, because its judges find the linked files themselves.
+ * every file expands nothing, because its judges find the linked files themselves. After such a read, a read on a model
+ * without notes never becomes a full one here.
  */
 export async function expandIncrementalReadPaths({
 	usesFileNotes,
+	hasFileNotes,
 	previous,
 	decision,
 	inspectionKind,
@@ -377,6 +385,7 @@ export async function expandIncrementalReadPaths({
 	policyAdditions,
 }: {
 	usesFileNotes?: boolean
+	hasFileNotes?: boolean
 	policyAdditions?: ReadonlySet<string>
 	previous?: StoredInspectionMap
 	decision: InspectionReadPlan["decision"]
@@ -413,7 +422,7 @@ export async function expandIncrementalReadPaths({
 	// require a Full read when the remaining allowance cannot cover the evidence
 	if (expandedPaths) {
 		decision.paths = expandedPaths
-	} else if (expandedPaths === null) {
+	} else if (expandedPaths === null && !hasFileNotes) {
 		decision.mode = "full"
 		decision.reasons.push("coverage")
 		decision.paths = [...snapshotFiles.keys()]

@@ -20,11 +20,9 @@ export function toInspectionReadmeBadgeFormats(
 	// reuse the Markdown verbatim in the prompt
 	const badgeUrl = SITE_URL + toInspectionReadmeBadgePath(topic.id)
 	// leave restricted links unchanged and attribute public badges by kind
-	const inspectionKind =
-		topic.visibility === "public" && topic.inspectionKind && toInspectionReadmeBadgeLabel(topic.inspectionKind)
-			? topic.inspectionKind
-			: null
-	const topicUrl = `${SITE_URL + toTopicPath(topic)}?ref=inspection-badge${inspectionKind ? `&badgeKind=${inspectionKind}` : ""}`
+	const isBadgeKindInTopicUrl =
+		topic.visibility === "public" && toInspectionReadmeBadgeLabel(topic.inspectionKind) !== null
+	const topicUrl = `${SITE_URL + toTopicPath(topic)}?ref=inspection-badge${isBadgeKindInTopicUrl ? `&badgeKind=${topic.inspectionKind}` : ""}`
 	const badgeMarkdown = `[![${readmeBadgeLabel}](${badgeUrl})](${topicUrl})`
 	return {
 		Markdown: badgeMarkdown,

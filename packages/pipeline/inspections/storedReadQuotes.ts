@@ -3,7 +3,7 @@
 
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { MINUTE_MS } from "@carlnotes/contracts/time"
-import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionBillingPin"
 import { inspectionCatalogVersion } from "@carlnotes/db/packageSkills"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
@@ -22,14 +22,14 @@ type ReadBillingIdentity = { inspectionPayer: InspectionPayer; inspectionModelAl
  * Loads who pays for a repository's next read and which model the read runs on.
  */
 export async function loadReadBillingIdentity({
-	ownerId,
+	billedUserId,
 	inspectionKind,
 	inspectionModel,
-}: Pick<PreviewRepository, "ownerId" | "inspectionKind" | "inspectionModel">): Promise<ReadBillingIdentity> {
-	const inspectionPayer = await loadInspectionPayer(ownerId)
+}: Pick<PreviewRepository, "billedUserId" | "inspectionKind" | "inspectionModel">): Promise<ReadBillingIdentity> {
+	const inspectionPayer = await loadInspectionPayer(billedUserId)
 	const inspectionModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(ownerId, inspectionKind)
+			? await customerModelIdentity(billedUserId, inspectionKind)
 			: await readInspectionAliasIdentity(inspectionKind, inspectionModel)
 	return { inspectionPayer, inspectionModelAlias }
 }
@@ -58,6 +58,8 @@ export async function toReadQuotesKey(
 				!!previewRepository.isDraft,
 				inspectionPayer,
 				inspectionModelAlias,
+				// keep a next owner's quotes apart from the quotes of the Topic's owner
+				...(previewRepository.nextOwner ? [previewRepository.nextOwner] : []),
 			]),
 		)
 		.digest("hex")

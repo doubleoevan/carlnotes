@@ -1,17 +1,24 @@
 // read_activity: the topic and team invites waiting for the caller come back with the ids respond_to_invite takes,
 // fenced, and a visitor is asked to connect an account
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { ActivityResponse } from "@carlnotes/contracts/activity"
 import { MCP_VIEW_META_KEY } from "@carlnotes/contracts/mcpViews"
+import { SITE_URL } from "@carlnotes/contracts/site"
 import type { TeamsPageResponse } from "@carlnotes/contracts/teams"
 import { UNTRUSTED_DATA_TAG } from "@carlnotes/models/prompts/write"
 import type { SubscriptionRowFields } from "../activity"
 import * as activity from "../activity"
 import * as receivedInvites from "../invite/receivedInvites"
 import * as teamsPage from "../team/teamsPage"
+import * as transferNotices from "../topicTransfer/transferNotices"
 import * as mcpViewData from "./mcpViewData"
 import { CONNECT_ACCOUNT_TEXT } from "./results"
 import { toResultText, toToolHandler, VISITOR } from "./toolTestFixtures"
+
+// no offer of an Inspection, unless a test lists one
+beforeEach(() => {
+	spyOn(transferNotices, "loadUserTransferOffers").mockResolvedValue({ listedOffers: [], offerCount: 0 })
+})
 
 // put the spies back after each test
 afterEach(() => {
@@ -98,14 +105,10 @@ test("a table argument reads that table's page, and the totals count every row",
 	})
 })
 
-test("an owned inspection topic is listed with how often its inspections run", async () => {
-	// a scan topic, and an inspection topic whose own frequency is an unused default
-	const ownerTopics = [
-		{ id: "topic-1", name: "Espresso", frequency: "weekly" },
-		{ id: "topic-2", name: "Timer inspection", frequency: "daily", inspectionFrequency: "monthly" },
-	]
+// an activity with the owned Topics alone: no follows, no invites and no Teams
+function stubActivityWithOwnedTopics(ownedTopics: object[]): void {
 	spyOn(activity, "loadActivity").mockResolvedValue({
-		topics: ownerTopics,
+		topics: ownedTopics,
 		subscriptions: [],
 		invites: [],
 	} as unknown as ActivityResponse)
@@ -115,6 +118,15 @@ test("an owned inspection topic is listed with how often its inspections run", a
 		sentInvites: [],
 	} as unknown as TeamsPageResponse)
 	spyOn(mcpViewData, "loadMcpViewSession").mockResolvedValue(null)
+}
+
+test("an owned inspection topic is listed with how often its inspections run", async () => {
+	// a scan topic, and an inspection topic whose own frequency is an unused default
+	const ownedTopics = [
+		{ id: "topic-1", name: "Espresso", frequency: "weekly" },
+		{ id: "topic-2", name: "Timer inspection", frequency: "daily", inspectionFrequency: "monthly" },
+	]
+	stubActivityWithOwnedTopics(ownedTopics)
 	expect((await toToolHandler("read_activity")({})).structuredContent).toMatchObject({
 		ownedTopics: {
 			items: [
@@ -123,6 +135,47 @@ test("an owned inspection topic is listed with how often its inspections run", a
 			],
 		},
 	})
+})
+
+test("an offer of an inspection comes with its state and its page, and its names are fenced", async () => {
+	stubActivityWithOwnedTopics([])
+
+	// an open offer and a declined offer, and a count above what the list holds
+	const transferOfferFields = {
+		offerToken: "transfer-1",
+		isSentByUser: false,
+		otherPersonName: "evan",
+		offerExpiresAt: "2027-01-30T09:00:00.000Z",
+	}
+	spyOn(transferNotices, "loadUserTransferOffers").mockResolvedValue({
+		listedOffers: [
+			{ ...transferOfferFields, repositoryName: "acme/shop", inspectionKinds: ["performance"], offerOutcome: null },
+			{
+				...transferOfferFields,
+				repositoryName: null,
+				inspectionKinds: ["quality"],
+				offerOutcome: "declined",
+				isSentByUser: true,
+			},
+		],
+		offerCount: 25,
+	})
+	const { structuredContent } = await toToolHandler("read_activity")({})
+	const { inspectionOffers } = structuredContent as {
+		inspectionOffers: { items: Record<string, unknown>[]; totalCount: number }
+	}
+	expect(inspectionOffers.totalCount).toBe(25)
+	expect(inspectionOffers.items).toMatchObject([
+		{
+			status: "open",
+			isSentByCaller: false,
+			expiresAt: transferOfferFields.offerExpiresAt,
+			url: `${SITE_URL}/invite/transfer-1`,
+		},
+		{ status: "declined", isSentByCaller: true, repositoryName: null },
+	])
+	expect(inspectionOffers.items[0]?.repositoryName).toContain(UNTRUSTED_DATA_TAG)
+	expect(inspectionOffers.items[0]?.otherPersonName).toContain(UNTRUSTED_DATA_TAG)
 })
 
 test("a visitor is asked to connect an account", async () => {

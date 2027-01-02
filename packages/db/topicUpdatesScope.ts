@@ -3,7 +3,7 @@
 import { and } from "drizzle-orm"
 import { db } from "./index"
 import { toTeamTopicFilter } from "./memberTeamTopics"
-import { loadProfileReadAccess } from "./profileReadAccess"
+import { loadProfileReadAccess, type ProfileReadAccess } from "./profileReadAccess"
 import { topics } from "./schema/topics"
 import { loadTeamPageAccess } from "./teamPageAccess"
 import { toTopicViewFilter } from "./topicPermissions"
@@ -12,7 +12,13 @@ import { loadTopicIdsByUpdatesGroup, type TopicIdsByUpdatesGroup } from "./topic
 export type TopicUpdatesTarget =
 	| { profileUserId: string; teamId?: never; place?: "home" }
 	| { teamId: string; profileUserId?: never; place?: never }
-type TopicUpdatesScope = { topicIds: TopicIdsByUpdatesGroup; readerUserId: string | null }
+
+// the Topics of each group, the reader, and the reader's access to the profile, null for a Team's updates
+type TopicUpdatesScope = {
+	topicIds: TopicIdsByUpdatesGroup
+	readerUserId: string | null
+	profileReadAccess: ProfileReadAccess | null
+}
 
 /** Resolves the target's held Topics under the reader's current membership and permissions. */
 export async function loadTopicUpdatesScope(
@@ -31,12 +37,13 @@ export async function loadTopicUpdatesScope(
 			.where(
 				and(toTeamTopicFilter({ teamIds: [target.teamId], isPublicOnly: !access.role }), toTopicViewFilter(userId)),
 			)
-		return { topicIds: { own: [], team: rows.map(({ id }) => id), subscribed: [] }, readerUserId: userId }
+		const topicIds = { own: [], team: rows.map(({ id }) => id), subscribed: [] }
+		return { topicIds, readerUserId: userId, profileReadAccess: null }
 	}
 
 	// a person's own, team and subscribed groups retain their profile audience
 	const profileUserId = target.profileUserId
 	const profileReadAccess = await loadProfileReadAccess(profileUserId, userId)
 	const topicIds = await loadTopicIdsByUpdatesGroup({ profileUserId, profileReadAccess })
-	return { topicIds, readerUserId: profileReadAccess === "public" ? userId : profileUserId }
+	return { topicIds, readerUserId: profileReadAccess === "public" ? userId : profileUserId, profileReadAccess }
 }

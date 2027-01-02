@@ -7,6 +7,7 @@ import { toPodcastEpisodeViewFilter } from "@carlnotes/db/podcastEpisodeFilters"
 import { loadUserAccess } from "@carlnotes/db/quotas"
 import { podcastEpisodeListens, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { toFindableTopicFilter } from "@carlnotes/db/topicPermissions"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, desc, eq, exists, isNull, ne, or, sql } from "drizzle-orm"
 import { countPodcastEpisodeListen } from "../counts/viewerCounts"
@@ -141,7 +142,10 @@ export async function loadNextUnplayedPodcastEpisode({
 		.where(
 			and(
 				isNull(podcastEpisodeListens.id),
-				isAdmin ? undefined : toPodcastEpisodeViewFilter(userId, eq(topics.visibility, "public")),
+				toFindableTopicFilter({
+					isAdmin,
+					viewFilter: toPodcastEpisodeViewFilter(userId, eq(topics.visibility, "public")),
+				}),
 			),
 		)
 		.orderBy(desc(podcastEpisodes.publishedAt))

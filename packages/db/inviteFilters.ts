@@ -1,5 +1,6 @@
 // the invitation filters: the invitations addressed to a user, and the topic invitations still waiting for their answer
 import { and, eq, gt, isNotNull, isNull, notInArray, or, type SQL, type SQLWrapper } from "drizzle-orm"
+import type { AnyPgColumn } from "drizzle-orm/pg-core"
 import { toNotUserBlockedAuthorFilter } from "./contentFilters"
 import { db } from "./index"
 import { invites } from "./schema/invites"
@@ -22,7 +23,7 @@ export async function loadUserEmail(userId: string): Promise<UserEmail | undefin
 
 // the user an invitation may address, by id or by a verified address. a read of many users at once names the joined
 // user's own columns
-type InviteAddressedToUserOptions =
+export type UserWithEmail =
 	| ({ userId: string } & UserEmail)
 	| { userId: SQLWrapper; email: SQLWrapper; isEmailVerified: SQLWrapper }
 
@@ -31,32 +32,39 @@ export const JOINED_USER_INVITE_ADDRESS = {
 	userId: users.id,
 	email: users.email,
 	isEmailVerified: users.emailVerified,
-} satisfies InviteAddressedToUserOptions
+} satisfies UserWithEmail
 
 /**
- * The filter for the invitations addressed to a user. A username invitation matches by the invited user id, and an
- * email invitation matches by its address only for a verified user.
+ * Returns the filter for the rows whose recipient is the user.
+ * A row without an email address matches by its account. A row with an address matches a verified user's address.
  */
-export function toInviteAddressedToUserFilter({
-	userId,
-	email,
-	isEmailVerified,
-}: InviteAddressedToUserOptions): SQL | undefined {
-	// a username invitation names the account outright
-	const usernameInviteFilter = and(isNull(invites.email), eq(invites.invitedUserId, userId))
+export function toRecipientFilter(
+	recipientColumns: { userId: AnyPgColumn; email: AnyPgColumn },
+	{ userId, email, isEmailVerified }: UserWithEmail,
+): SQL | undefined {
+	// match a row without an email address by its account
+	const accountFilter = and(isNull(recipientColumns.email), eq(recipientColumns.userId, userId))
 
 	// a loaded user's verification is known here, and a joined user's is read from its own column
 	if (typeof isEmailVerified !== "boolean") {
-		return or(usernameInviteFilter, and(eq(isEmailVerified, true), eq(invites.email, email)))
+		return or(accountFilter, and(eq(isEmailVerified, true), eq(recipientColumns.email, email)))
 	}
-	return isEmailVerified ? or(usernameInviteFilter, eq(invites.email, email)) : usernameInviteFilter
+	return isEmailVerified ? or(accountFilter, eq(recipientColumns.email, email)) : accountFilter
+}
+
+/**
+ * Returns the filter for the invitations addressed to a user.
+ * A username invitation matches by the invited user's id, and an email invitation by the user's verified address.
+ */
+export function toInviteAddressedToUserFilter(userWithEmail: UserWithEmail): SQL | undefined {
+	return toRecipientFilter({ userId: invites.invitedUserId, email: invites.email }, userWithEmail)
 }
 
 /**
  * The filter for the topic invitations waiting for a user's answer: addressed to the user, with no spent use, no
  * decline, and no passed expiry, for a topic the user does not subscribe to yet, from a person the user has not blocked.
  */
-export function toPendingTopicInviteFilter(options: InviteAddressedToUserOptions): SQL | undefined {
+export function toPendingTopicInviteFilter(options: UserWithEmail): SQL | undefined {
 	// the topics the user already subscribes to
 	const subscribedTopicIdQuery = db
 		.select({ topicId: subscriptions.topicId })

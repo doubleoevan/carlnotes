@@ -109,24 +109,12 @@ export async function answerChatTurn(
 		history: chatHistory,
 		chatAttachments: resolvedChatAttachments.chatAttachments,
 	})
-	const customerChat = await loadCustomerChat(
-		chatPage.topicId && chatAuthorization.inspectionOwnerId && chatAuthorization.inspectionKind
-			? {
-					id: chatPage.topicId,
-					ownerId: chatAuthorization.inspectionOwnerId,
-					inspectionKind: chatAuthorization.inspectionKind,
-				}
-			: null,
-	)
-	const securityChatPrices = customerChat ? null : await readSecurityChatPrices(chatAuthorization.inspectionKind)
+	const { inspectionTopic } = chatAuthorization
+	const customerChat = await loadCustomerChat(inspectionTopic ?? null)
+	const securityChatPrices = customerChat ? null : await readSecurityChatPrices(inspectionTopic?.inspectionKind)
 	// limit recall to ordinary Topic chat
 	const shouldReadTopicMemories =
-		!!chatPage.topicId &&
-		!chatPage.teamId &&
-		!podcastEpisodeChapter &&
-		!topicPost &&
-		!chatAuthorization.inspectionKind &&
-		!customerChat
+		!!chatPage.topicId && !chatPage.teamId && !podcastEpisodeChapter && !topicPost && !inspectionTopic && !customerChat
 	// price agreement only when an editor can reconstruct the last preview
 	const canCheckAgreement = canAnswerTopicEdit({
 		page: chatPage,
@@ -134,7 +122,7 @@ export async function answerChatTurn(
 		history: chatHistory,
 	})
 	const chatTurnHoldDollars = maxChatTurnDollars({
-		writer: chatWritingTask({ ...chatPage, topicPost, podcastEpisodeChapter }, chatAuthorization.inspectionKind),
+		writer: chatWritingTask({ ...chatPage, topicPost, podcastEpisodeChapter }, inspectionTopic),
 		canCheckAgreement,
 		shouldReadTopicMemories,
 		messageChars: chatMessageChars,
@@ -270,7 +258,7 @@ export async function answerChatTurn(
 		litellmApiKey,
 		topicDraft,
 		reservation: chatTurnReservation,
-		inspectionKind: chatAuthorization.inspectionKind,
+		inspectionKind: inspectionTopic?.inspectionKind,
 		// the turns before this one that the suggested reply reads
 		recentChatTurns: chatHistory
 			.slice(-2)

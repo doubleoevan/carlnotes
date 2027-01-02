@@ -8,6 +8,8 @@ import ManualScanEmail, { renderManualScanEmail } from "./manual-scan-email"
 import TeamInviteEmail, { renderTeamInviteEmail } from "./team-invite-email"
 import TopicInviteEmail, { renderTopicInviteEmail } from "./topic-invite-email"
 import TopicScanEmail, { renderTopicScanEmail } from "./topic-scan-email"
+import TransferAcceptedEmail, { renderTransferAcceptedEmail } from "./transfer-accepted-email"
+import TransferOfferEmail, { renderTransferOfferEmail } from "./transfer-offer-email"
 
 // a six-digit hex color in the html
 const HEX_COLOR_PATTERN = /#[0-9a-f]{6}\b/gi
@@ -20,6 +22,8 @@ const TEMPLATE_RENDERS: [string, () => Promise<string>][] = [
 	["auth-email", () => renderAuthEmail(AuthEmail.PreviewProps)],
 	["team-invite-email", () => renderTeamInviteEmail(TeamInviteEmail.PreviewProps)],
 	["topic-invite-email", () => renderTopicInviteEmail(TopicInviteEmail.PreviewProps)],
+	["transfer-offer-email", () => renderTransferOfferEmail(TransferOfferEmail.PreviewProps)],
+	["transfer-accepted-email", () => renderTransferAcceptedEmail(TransferAcceptedEmail.PreviewProps)],
 	["topic-scan-email", () => renderTopicScanEmail(TopicScanEmail.PreviewProps)],
 	["manual-scan-email", () => renderManualScanEmail(ManualScanEmail.PreviewProps)],
 	[

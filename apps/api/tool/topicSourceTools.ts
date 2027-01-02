@@ -1,4 +1,4 @@
-import { lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { lockPersonalSourcesTopic, lockTopics } from "@carlnotes/db/personalSourcesLocks"
 import { assertFetchedSourceCapacity } from "@carlnotes/db/topicSourceCapacity"
 // the topic source tools: adding and removing a source, and what one more source costs
 
@@ -10,7 +10,7 @@ import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { loadRecentScanCostDollars } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { scans } from "@carlnotes/db/schema/scans"
-import { sources, topics } from "@carlnotes/db/schema/topics"
+import { sources, type topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
 import { EXA_COST_PER_SEARCH, X_COST_PER_POST_READ, X_COST_PER_USER_READ } from "@carlnotes/models/budget"
 import { MAX_TWEETS_PER_SOURCE } from "@carlnotes/pipeline/ingest/x"
@@ -87,8 +87,8 @@ export async function addTopicSource({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<AddTopicSourceResult> {
-	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, which has no Sources
-	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
+	// ask the gate whether the user may edit the topic, and refuse a topic whose Sources are fixed
+	const editableTopic = await loadEditableTopic(userId, topicId, ["sources"])
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -184,8 +184,8 @@ export async function removeTopicSource({
 	origin: PromptVersionOrigin
 	analyticsProperties?: AnalyticsProperties
 }): Promise<RemoveTopicSourceResult> {
-	// ask the gate whether the user may edit the topic, and refuse an inspection Topic, which has no Sources
-	const editableTopic = await loadEditableTopic(userId, topicId, { isScanEdit: true })
+	// ask the gate whether the user may edit the topic, and refuse a topic whose Sources are fixed
+	const editableTopic = await loadEditableTopic(userId, topicId, ["sources"])
 	if (editableTopic.status !== "ok") {
 		return editableTopic
 	}
@@ -210,7 +210,7 @@ export async function removeTopicSource({
 
 	// lock the topic row while counting its sources, so two removals at once never leave the topic with none
 	const removal = await db.transaction(async (transaction): Promise<"removed" | "gone" | "lastSource"> => {
-		await transaction.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId)).for("no key update")
+		await lockTopics(transaction, [topicId])
 
 		// a removal that ran at the same time may already have deleted the row
 		const [lockedSourceRow] = await transaction

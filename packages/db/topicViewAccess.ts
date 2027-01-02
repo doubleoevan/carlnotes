@@ -1,10 +1,12 @@
-import { and, eq, inArray, isNotNull, isNull, ne, not, notExists, or, type SQL } from "drizzle-orm"
+import { isInspectionTopic } from "@carlnotes/contracts/topicKinds"
+import { and, eq, inArray, isNull, ne, not, notExists, or, type SQL } from "drizzle-orm"
 import { db } from "./index"
 import { toClosedRepositoryFilter } from "./inspectionMetadata"
 import { toConvertedPersonalSourcesFilter } from "./personalSourcesAuthority"
 import { loadUserAccess } from "./quotas"
 import { githubRepositoryGrants, inspectionRepositories } from "./schema/inspections"
 import { topics } from "./schema/topics"
+import { inspectionTopicFilter, scanTopicFilter } from "./topicKindFilters"
 import { toTopicAccessFilter } from "./topicPermissions"
 
 type GatedTopic = Pick<typeof topics.$inferSelect, "id" | "visibility">
@@ -60,17 +62,17 @@ export function toInspectionRepositoryGrantFilter(): SQL {
  * Include recovery links only in the owner's own list, never in ordinary content queries.
  */
 export function toTopicListingFilter(userId: string, isAdmin = false): SQL | undefined {
-	return or(toReadableTopicFilter(userId, isAdmin), and(eq(topics.ownerId, userId), isNotNull(topics.inspectionKind)))
+	return or(toReadableTopicFilter(userId, isAdmin), and(eq(topics.ownerId, userId), inspectionTopicFilter))
 }
 
 /**
  * Returns the Topic IDs whose owner cards must omit private content.
  */
 export async function loadClosedInspectionTopicIds(
-	topicRows: Pick<typeof topics.$inferSelect, "id" | "inspectionKind">[],
+	topicRows: Pick<typeof topics.$inferSelect, "id" | "topicKind">[],
 ): Promise<Set<string>> {
 	// Check only the Inspections on this page.
-	const inspectionTopicIds = topicRows.filter((topicRow) => topicRow.inspectionKind).map((topicRow) => topicRow.id)
+	const inspectionTopicIds = topicRows.filter(isInspectionTopic).map((topicRow) => topicRow.id)
 	if (!inspectionTopicIds.length) {
 		return new Set()
 	}
@@ -88,9 +90,9 @@ export function toReadableTopicFilter(userId: string | null, isAdmin = false): S
 		? or(eq(topics.visibility, "public"), toTopicAccessFilter(userId))
 		: eq(topics.visibility, "public")
 	return or(
-		and(isNotNull(topics.inspectionKind), access, toInspectionRepositoryGrantFilter()),
+		and(inspectionTopicFilter, access, toInspectionRepositoryGrantFilter()),
 		and(
-			isNull(topics.inspectionKind),
+			scanTopicFilter,
 			isAdmin ? undefined : access,
 			or(
 				ne(topics.visibility, "private"),

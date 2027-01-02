@@ -129,7 +129,7 @@ testOnDatabase("end at the authorized limit with every open answer saved", async
 
 testOnDatabase("read each file once for two kinds that run at the same time", async (options) => {
 	// start both kinds of one owner's repository
-	const qualityOptions = await seedInspectionRecoveryFixture("quality", options.charge.ownerId)
+	const qualityOptions = await seedInspectionRecoveryFixture("quality", options.charge.billedUserId)
 	const inspectionIds = [options.charge.inspectionId, qualityOptions.charge.inspectionId]
 	await seedSharedRead(options, ORDER_FILES)
 	await seedSharedRead(qualityOptions, ORDER_FILES)
@@ -151,7 +151,7 @@ testOnDatabase("read each file once for two kinds that run at the same time", as
 })
 
 testOnDatabase("read what a stopped kind left for the kind that waits beside it", async (options) => {
-	const qualityOptions = await seedInspectionRecoveryFixture("quality", options.charge.ownerId)
+	const qualityOptions = await seedInspectionRecoveryFixture("quality", options.charge.billedUserId)
 	await seedSharedRead(options, ORDER_FILES)
 	await seedSharedRead(qualityOptions, ORDER_FILES)
 	// start the second kind while the first one holds every claim

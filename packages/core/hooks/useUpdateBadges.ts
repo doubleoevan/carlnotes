@@ -9,12 +9,12 @@ import { beginCommentMentionsRead, setCommentMentions } from "../stores/commentM
 import { resetNoteBadges } from "../stores/noteBadgeStore"
 import { setOpenReportCount } from "../stores/openReportStore"
 import { beginTopicInviteBadgeRead, setTopicInviteBadges } from "../stores/topicInviteStore"
+import { setTransferNotices } from "../stores/transferNoticeStore"
 import { beginNoteBadgeRead } from "./useNoteBadges"
 
 /**
- * Polls the chat mention count, the waiting topic invitations, and an admin's open report count for the signed-in
- * account, using Query's browser or native foreground and connectivity adapters, and reloads the chat rooms when the
- * mention count changes.
+ * Polls the signed-in account's chat mentions, topic invitations, Transfer Offers and, for an admin, open reports.
+ * Reloads the chat rooms when the mention count changes.
  */
 export function useUpdateBadges(userId: string | null | undefined, reloadChatRooms: () => void): void {
 	useEffect(() => {
@@ -22,7 +22,10 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 		resetNoteBadges(userId ?? null)
 		setCommentMentions([])
 		setTopicInviteBadges([])
+		setTransferNotices([])
 		setOpenReportCount(0)
+
+		// poll for a signed-in account only
 		if (!userId) {
 			return
 		}
@@ -42,6 +45,7 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 					applyNotes(badges.notes.badges)
 					applyMentions(badges.mentions.commentMentions)
 					applyInvites(badges.topicInvites)
+					setTransferNotices(badges.transferNotices ?? [])
 					setOpenReportCount(badges.reports?.openReportCount ?? 0)
 				}
 			},

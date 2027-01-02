@@ -110,7 +110,7 @@ export async function checkTopicPagePodcast(): Promise<void> {
 	const recordingPodcastEpisodeId = `${runId}-recording-episode`
 	await db
 		.insert(podcastEpisodes)
-		.values({ id: recordingPodcastEpisodeId, topicId: publicTopicId, ownerId, title: "Still recording" })
+		.values({ id: recordingPodcastEpisodeId, topicId: publicTopicId, billedUserId: ownerId, title: "Still recording" })
 	const recordingTopicPage = await loadTopicPage(ownerId, publicTopicId)
 	check(
 		"the topic page has the episode that is recording",

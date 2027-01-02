@@ -13,10 +13,11 @@ import { useCommentMentions, usePageCommentMentions } from "../stores/commentMen
 import { useAllNoteBadges, usePageNoteBadges } from "../stores/noteBadgeStore"
 import { useOpenReportCount } from "../stores/openReportStore"
 import { useTopicInviteBadges } from "../stores/topicInviteStore"
+import { useTransferNotices } from "../stores/transferNoticeStore"
 
 /**
- * Reads every unread chat mention, unseen Comment Mention, note change, topic invitation, and open report, for a menu
- * trigger's one badge.
+ * Reads every unread chat mention, unseen Comment Mention, note change, topic invitation, Transfer Offer, and open
+ * report, for a menu trigger's one badge.
  */
 export function useAllUpdateBadges(): UpdateBadges {
 	return {
@@ -24,6 +25,7 @@ export function useAllUpdateBadges(): UpdateBadges {
 		commentMentions: useCommentMentions(),
 		noteBadges: useAllNoteBadges(),
 		invites: useTopicInviteBadges(),
+		transferNotices: useTransferNotices(),
 		openReportCount: useOpenReportCount(),
 	}
 }
@@ -32,8 +34,8 @@ export function useAllUpdateBadges(): UpdateBadges {
 export type UserMenuBadgeLabel = "Profile" | "Teams" | "Activity" | "Admin"
 
 /**
- * Reads what each user menu row sums into its badge: the Profile row the topics' chats and notes, the Teams row the
- * teams' own, the Activity row the topic invitations waiting for an answer, and the Admin row the open reports.
+ * Reads what each user menu row sums into its badge. Profile has the topics' chats and notes, and Teams the teams' own.
+ * Activity has the waiting topic invitations and Transfer Offers, and Admin the open reports.
  */
 export function useUserMenuUpdateBadges(): Record<UserMenuBadgeLabel, UpdateBadges> {
 	// what the last poll read, split into the topics' and the teams' own
@@ -41,6 +43,7 @@ export function useUserMenuUpdateBadges(): Record<UserMenuBadgeLabel, UpdateBadg
 	const teamChatMentions = useAllTeamChatMentions()
 	const noteBadges = useAllNoteBadges()
 	const topicInviteBadges = useTopicInviteBadges()
+	const transferNotices = useTransferNotices()
 	const openReportCount = useOpenReportCount()
 	return {
 		Profile: {
@@ -53,7 +56,7 @@ export function useUserMenuUpdateBadges(): Record<UserMenuBadgeLabel, UpdateBadg
 			noteBadges: noteBadges.filter((noteBadge) => noteBadge.teamId !== null),
 			invites: [],
 		},
-		Activity: { chatMentions: [], noteBadges: [], invites: topicInviteBadges },
+		Activity: { chatMentions: [], noteBadges: [], invites: topicInviteBadges, transferNotices },
 		Admin: { chatMentions: [], noteBadges: [], invites: [], openReportCount },
 	}
 }

@@ -2,7 +2,12 @@
 // nonce, authentication tag, and ciphertext, with the marker as additional data, so a changed key id fails. a value
 // from before key ids is enc1:, which key 1 encrypted with no additional data
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
-import { findEncryptionKey, MAX_ENCRYPTION_KEY_ID_LENGTH, requireCurrentEncryptionKey } from "./encryptionKeys"
+import {
+	findEncryptionKey,
+	MAX_ENCRYPTION_KEY_ID_LENGTH,
+	readEncryptionKeyRing,
+	requireCurrentEncryptionKey,
+} from "./encryptionKeys"
 import { reportError } from "./monitoring"
 
 // the marker of a value from before key ids, and the start of every newer value's marker
@@ -28,6 +33,22 @@ export function encryptPrivateText(plainText: string): string {
 	const { id, key } = requireCurrentEncryptionKey()
 	const marker = toPrivateMarker(id)
 	return marker + sealPrivateBytes(key, Buffer.from(plainText, "utf8"), Buffer.from(marker)).toString("base64")
+}
+
+/**
+ * Encrypts one chat turn's text for storage with AES-256-GCM under the key ring's first key.
+ * Without a configured key, the text is stored as plaintext.
+ */
+export function encryptChatText(plainText: string): string {
+	// a self-host without a key stores plaintext. a deployed environment without a key throws an error
+	if (!readEncryptionKeyRing().currentKey) {
+		if (Bun.env.DOPPLER_ENVIRONMENT && Bun.env.DOPPLER_ENVIRONMENT !== "dev") {
+			throw new Error("ENCRYPTION_KEYS must be set outside dev, or chat text would be stored as plaintext")
+		}
+		return plainText
+	}
+
+	return encryptPrivateText(plainText)
 }
 
 /**

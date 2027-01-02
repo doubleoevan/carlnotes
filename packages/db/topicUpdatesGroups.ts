@@ -1,9 +1,9 @@
 // Topic updates group the Topics a reader can open by ownership, Team membership, then subscription.
 
-import { and, eq, ne } from "drizzle-orm"
+import { and, eq, ne, type SQL } from "drizzle-orm"
 import { db } from "./index"
 import { toMemberTeamIdsQuery, toTeamTopicFilter } from "./memberTeamTopics"
-import { type ProfileReadAccess, toOwnTopicFilter } from "./profileReadAccess"
+import { type ProfileReadAccess, toAdminReadFilter, toOwnTopicFilter } from "./profileReadAccess"
 import { subscriptions, topics } from "./schema/topics"
 
 // The cursor stores the count for each group in this order.
@@ -17,13 +17,15 @@ export type TopicIdsByUpdatesGroup = Record<TopicUpdatesGroup, string[]>
 // The profile and the access used to read its Topic updates.
 type LoadTopicIdsByUpdatesGroupOptions = { profileUserId: string; profileReadAccess: ProfileReadAccess }
 
-// whose Teams, and whether the reader sees public Topics of public Teams that show the membership alone
-type LoadTeamTopicRowsOptions = { profileUserId: string; isPublicOnly: boolean }
+// whose Teams, whether the reader sees only public Topics of public Teams that show the membership, and the filter
+// of an admin's read
+type LoadTeamTopicRowsOptions = { profileUserId: string; isPublicOnly: boolean; adminReadFilter: SQL | undefined }
 
 /**
- * Loads the Topic ids for each group on Home and profiles. The owner can read every group. An admin can read the
- * same groups except for private Topics with unconverted Personal sources text. The public view includes the person's
- * public Topics and those of public Teams that show their membership. It omits the person's subscriptions.
+ * Loads the Topic ids for each group on Home and profiles. The owner can read every group.
+ * An admin's read leaves out inspections that aren't public and Topics with unconverted Personal sources text.
+ * The public view has the person's public Topics and those of public Teams that show the membership.
+ * It omits the subscriptions.
  */
 export async function loadTopicIdsByUpdatesGroup({
 	profileUserId,
@@ -31,10 +33,14 @@ export async function loadTopicIdsByUpdatesGroup({
 }: LoadTopicIdsByUpdatesGroupOptions): Promise<TopicIdsByUpdatesGroup> {
 	// Public profile reads omit subscriptions and filter both remaining groups to public Topics.
 	const isPublicOnly = profileReadAccess === "public"
+	const adminReadFilter = toAdminReadFilter(profileReadAccess)
 	const [ownTopicRows, teamTopicRows, subscribedTopicRows] = await Promise.all([
-		db.select({ id: topics.id }).from(topics).where(toOwnTopicFilter(profileUserId, profileReadAccess)),
-		loadTeamTopicRows({ profileUserId, isPublicOnly }),
-		isPublicOnly ? [] : loadSubscribedTopicRows(profileUserId),
+		db
+			.select({ id: topics.id })
+			.from(topics)
+			.where(and(toOwnTopicFilter(profileUserId, profileReadAccess), adminReadFilter)),
+		loadTeamTopicRows({ profileUserId, isPublicOnly, adminReadFilter }),
+		isPublicOnly ? [] : loadSubscribedTopicRows(profileUserId, adminReadFilter),
 	])
 	return toTopicIdsByUpdatesGroup(
 		ownTopicRows.map((topicRow) => topicRow.id),
@@ -63,16 +69,20 @@ export function toTopicIdsByUpdatesGroup(
 
 // the Topics the person's active Teams own or hold through a share, narrowed if asked to public Topics of public
 // Teams that show the membership
-function loadTeamTopicRows({ profileUserId, isPublicOnly }: LoadTeamTopicRowsOptions): Promise<{ id: string }[]> {
+function loadTeamTopicRows({
+	profileUserId,
+	isPublicOnly,
+	adminReadFilter,
+}: LoadTeamTopicRowsOptions): Promise<{ id: string }[]> {
 	const memberTeamIds = toMemberTeamIdsQuery({ profileUserId, isLeaderOnly: false, isPublicOnly })
 	return db
 		.select({ id: topics.id })
 		.from(topics)
-		.where(toTeamTopicFilter({ teamIds: memberTeamIds, isPublicOnly }))
+		.where(and(toTeamTopicFilter({ teamIds: memberTeamIds, isPublicOnly }), adminReadFilter))
 }
 
 // the Topics the person actively subscribes to that have not turned private
-function loadSubscribedTopicRows(profileUserId: string): Promise<{ id: string }[]> {
+function loadSubscribedTopicRows(profileUserId: string, adminReadFilter: SQL | undefined): Promise<{ id: string }[]> {
 	return db
 		.select({ id: topics.id })
 		.from(subscriptions)
@@ -82,6 +92,7 @@ function loadSubscribedTopicRows(profileUserId: string): Promise<{ id: string }[
 				eq(subscriptions.subscriberUserId, profileUserId),
 				eq(subscriptions.isActive, true),
 				ne(topics.visibility, "private"),
+				adminReadFilter,
 			),
 		)
 }

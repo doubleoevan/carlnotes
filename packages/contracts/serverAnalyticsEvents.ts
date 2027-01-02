@@ -232,6 +232,13 @@ export type UserAnalyticsEvent =
 	| "user_unblocked"
 	| "username_changed"
 
+	// record each Transfer Offer and its outcome, without a repository, a name or an address
+	| "topic_transfer_offered"
+	| "topic_transfer_withdrawn"
+	| "topic_transfer_accepted"
+	| "topic_transfer_declined"
+	| "topic_transfer_refused"
+
 	// include account creation and checkout
 	| "voice_transcribed"
 	| "signup_completed"

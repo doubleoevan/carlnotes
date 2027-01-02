@@ -62,7 +62,7 @@ export const billingRoute = new Hono<AppEnv>()
 		}
 		// check access before saving the requested action
 		if (await isAllowed(userId, "inspection:create")) {
-			return c.redirect("/topics?inspect=connected")
+			return c.redirect("/topics?inspect=new")
 		}
 		setCookie(c, inspectionCookie, createPrivateInspectionIntent(userId), {
 			path: "/api",
@@ -71,7 +71,7 @@ export const billingRoute = new Hono<AppEnv>()
 			secure: appUrl().startsWith("https:"),
 			maxAge: 3600,
 		})
-		return c.redirect("/topics?inspect=connected")
+		return c.redirect("/topics?inspect=new")
 	})
 	.get("/inspection-return", async (c) => {
 		// read the returning user and inspection intent
@@ -88,7 +88,7 @@ export const billingRoute = new Hono<AppEnv>()
 			return c.redirect("/plans?inspection=pending")
 		}
 		deleteCookie(c, inspectionCookie, { path: "/api" })
-		return c.redirect("/topics?inspect=connected")
+		return c.redirect("/topics?inspect=new")
 	})
 	.get("/billing/offers", (c) => c.json({ offers: checkoutOptions() }))
 	.post("/billing/checkout", zValidator("json", checkoutPayload), async (context) => {

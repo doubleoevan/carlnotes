@@ -1,6 +1,6 @@
 // serialize received context and the writes that can broaden its topic's access
-import { eq } from "drizzle-orm"
-import type { DbTransaction } from "./index"
+import { eq, inArray } from "drizzle-orm"
+import type { DbHandle, DbTransaction } from "./index"
 import { hasUnconvertedPersonalSources } from "./personalSourcesAuthority"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
@@ -9,6 +9,13 @@ import { users } from "./schema/users"
 export class PersonalSourcesConversionError extends Error {
 	constructor() {
 		super("Personal sources are being upgraded. Try again after migration finishes.")
+	}
+}
+
+// the Topic got another owner after the person's rights were checked
+export class TopicOwnerChangedError extends Error {
+	constructor() {
+		super("This Topic has a new owner or is gone. Load the page again.")
 	}
 }
 
@@ -34,6 +41,30 @@ export async function lockPersonalSourcesTopic(
 	// competing Topic writes must wait, but a Scan may hold a foreign-key reference to this Topic
 	const [topic] = await transaction.select().from(topics).where(eq(topics.id, topicId)).for("no key update")
 	return topic
+}
+
+/**
+ * Locks a Topic before a write that a person was allowed to make.
+ * Throws an error if the Topic is gone or has another owner than at the check.
+ */
+export async function lockTopicWithSameOwner(
+	transaction: DbTransaction,
+	checkedTopic: Pick<typeof topics.$inferSelect, "id" | "ownerId">,
+): Promise<void> {
+	const lockedTopic = await lockPersonalSourcesTopic(transaction, checkedTopic.id)
+	if (lockedTopic?.ownerId !== checkedTopic.ownerId) {
+		throw new TopicOwnerChangedError()
+	}
+}
+
+/**
+ * Locks Topics in the order of their ids, because two writers with different orders could deadlock.
+ */
+export async function lockTopics(handle: DbHandle, topicIds: string[]): Promise<void> {
+	if (topicIds.length > 0) {
+		const topicQuery = handle.select({ id: topics.id }).from(topics).where(inArray(topics.id, topicIds))
+		await topicQuery.orderBy(topics.id).for("no key update")
+	}
 }
 
 /**

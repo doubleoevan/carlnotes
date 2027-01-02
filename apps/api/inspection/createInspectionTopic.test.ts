@@ -2,7 +2,7 @@
 // create writes the Topic, its Inspection Repository, and its first Inspection, then starts it
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
-import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
+import * as inspectionBillingPin from "@carlnotes/db/inspectionBillingPin"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -110,7 +110,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 
 	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
 	expect(stubbedInspectionTopicCreate.startCheckSpy).toHaveBeenLastCalledWith({
-		ownerId: stubbedInspectionTopicCreate.userId,
+		billedUserId: stubbedInspectionTopicCreate.userId,
 		inspectionPayer: "platform",
 		trigger: "creation",
 		isPreview: true,
@@ -174,7 +174,7 @@ test("a default of Claude Opus estimates and stores Opus for an omitted model, a
 
 test("a connected owner keeps their own model even when the first preview is over budget", async () => {
 	// The model sent by a platform client cannot override the connected provider.
-	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
+	spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue("customer")
 	const request = { modulePaths: ["apps/api"], inspectionModel: "openaiStandard" }
 	const [, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 	expect(preview).toMatchObject({ isUsingCustomerModel: true, estimateCents: 9081 })
@@ -195,7 +195,7 @@ test("a different payer requires a new preview even when the estimate stays the 
 	expect(hasWrittenInspectionTopic()).toBe(false)
 
 	// A switch during creation must also stop before the first write.
-	spyOn(inspectionExecution, "loadInspectionBillingPin").mockResolvedValue({ inspectionPayer: "customer" })
+	spyOn(inspectionBillingPin, "loadInspectionBillingPin").mockResolvedValue({ inspectionPayer: "customer" })
 	expect(
 		(await postInspectionTopic("/inspection-topics", { ...inspectionRequest, expectedInspectionPayer: "platform" }))[0],
 	).toBe(503)
@@ -345,11 +345,13 @@ test("a create writes the Topic, its Inspection Repository, and its first Inspec
 	expect(status).toBe(200)
 	expect(body).toEqual({ topicId: expect.any(String), inspectionId: "inspection-1" })
 
-	// the invite-only Topic, its podcast on, the default name, and the inspection kind
+	// the invite-only Topic, its podcast on, the default name, its kind, and the inspection kind
 	const topicInsert = stubbedInspectionTopicCreate.sentQueries.find((sentQuery) =>
 		sentQuery.text.startsWith('insert into "topics"'),
 	)
-	expect(topicInsert?.values).toEqual(expect.arrayContaining(["Shop Performance inspection", "invite", "performance"]))
+	expect(topicInsert?.values).toEqual(
+		expect.arrayContaining(["Shop Performance inspection", "invite", "inspection", "performance"]),
+	)
 	expect(topicInsert?.values).toContain(
 		"A Performance inspection of the GitHub repository acme/shop. The repository describes itself as: A shop",
 	)
@@ -372,7 +374,7 @@ test("a create writes the Topic, its Inspection Repository, and its first Inspec
 	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith({
 		inspectionId: "inspection-1",
 		topicId: (body as { topicId: string }).topicId,
-		ownerId: stubbedInspectionTopicCreate.userId,
+		billedUserId: stubbedInspectionTopicCreate.userId,
 		inspectionKind: "performance",
 		estimateCents: 43948,
 	})
@@ -395,8 +397,8 @@ test.each(["platform", "customer"] as const)(
 	"refuse an unavailable Security model before a %s read or reservation",
 	async (inspectionPayer) => {
 		// Refuse even when the owner has an eligible connected model.
-		spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue(inspectionPayer)
-		const customerInspectionGrantSpy = spyOn(inspectionExecution, "customerInspectionGrant")
+		spyOn(inspectionBillingPin, "loadInspectionPayer").mockResolvedValue(inspectionPayer)
+		const customerInspectionGrantSpy = spyOn(inspectionBillingPin, "customerInspectionGrant")
 		for (const inspectionModel of [
 			"anthropicPremium",
 			"openaiPremium",

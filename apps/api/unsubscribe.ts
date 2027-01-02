@@ -4,6 +4,7 @@
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { DeviceProperties } from "@carlnotes/contracts/userAgent"
 import { db } from "@carlnotes/db"
+import { lockTopics } from "@carlnotes/db/personalSourcesLocks"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { verifyUnsubscribeToken } from "@carlnotes/emails/unsubscribe"
 import { emailColors } from "@carlnotes/nightshift/email"
@@ -65,7 +66,9 @@ export async function unsubscribe(
 	}
 
 	// deactivate the subscription and turn its emails off, keeping the row, then update the denormalized subscriber
+	// counter. a takeover locks the topic before its first write too
 	await db.transaction(async (transaction) => {
+		await lockTopics(transaction, [unsubscribePayload.topicId])
 		await transaction
 			.update(subscriptions)
 			.set({ isActive: false, isEmailEnabled: false })

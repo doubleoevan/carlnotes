@@ -176,7 +176,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   `tableClasses.ts`, the chat panel's in `chatClasses.ts`, and the page headers', a topic header's and the avatar
   header's, in `pageHeaderClasses.ts`. `tableActionLabel.tsx` builds a table row control's tooltip and accessible name.
 - `components/session/` — the login and signup pages' layout and their sign-in pieces. `SessionLayout.tsx` opens the
-  Google, GitHub, and Apple sign-ins and says so if one does not open. `VerifyEmailNotice.tsx` is the
+  Google, GitHub, and Apple sign-ins and says so if one does not open. `SessionLogo.tsx` is its logo, which the takeover
+  page shows too. `VerifyEmailNotice.tsx` is the
   notice the signup page shows after a password signup, with a button straight into the app.
   The links between the two pages and the verification email keep the page to come back to.
   `TermsAcceptanceDialog.tsx` renders core's `TermsAcceptanceNotice` in a dialog the layout mounts, for a signed-in
@@ -222,8 +223,12 @@ the browser bundle and renders pages through the server build, behind its own ro
 - `components/team/` — the team page's header, gate, menu, dialogs, and buttons, and the team modal. `TeamHeader.tsx`
   adapts core's `TeamHeader` under the page's button row, and `TeamSections.tsx` adapts core's `TeamSections` inside
   the page's accordion, with the members table, the topics table and a leader's remove, and the notes section.
+- `components/topicTransfer/` — the pieces of the takeover page of an offered Inspection, `pages/TopicTransferPage.tsx`,
+  which the invite route shows for the token of an offer: `OfferedInspectionCard.tsx`, what each reader can do in
+  `TransferOfferActions.tsx`, and `OwnInspectionLinks.tsx`. `hooks/useTransferPage.ts` reads the page and its
+  estimates and sends the two answers, and `lib/topicTransferPage.ts` holds the page's words for each reader.
 - `components/activity/` — `ActivitySections.tsx`, the Activity page's sections over core's `ActivitySections`, with
-  the subscriptions and sent invites tables. `saveTeam.ts` is
+  the offers of an Inspection and the subscriptions and sent invites tables. `saveTeam.ts` is
   the team save flow the team modal and the topic modal's teams field share: `createTeam`, `createTeamForInviteLink`,
   `saveTeam`, and `TEAM_REJECTION_REASONS`, the sentence for each team rejection.
 - `components/share/` — the share menus for a topic and a team, over the options they both use. `ShareTopic` takes
@@ -280,7 +285,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   last saved; `EstimatedMonthlySpend.tsx`, the card's table of the worst case
   monthly spend at each daily signup rate, limited by the highest cutoff beside the month without cutoffs, over the most
   this month and the past days slider, and its table of how long after midnight UTC each cutoff is passed over a slider
-  for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins. The Inspections section holds
+  for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins through
+  `components/common/UserSearchMenu.tsx`, which `components/topic/TopicTransferDialog.tsx` finds a new owner with. The
+  Inspections section holds
   `InspectionWeeksTable.tsx`, each inspection kind's UTC week of the latest 12 with its Inspections started, cost, and
   false positive and confirmed fixed shares. A dash marks a week with no findings to count. The count opens
   `InspectionWeekDetails.tsx` with weekly measurements, sample counts and sortable starts and costs. Selecting
@@ -384,7 +391,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   prompts. The Topics feed and inspection page share the Report button.
   The report's Fix all and Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Download saves the prompt through `downloadTextFile` in `lib/utils.ts`.
   `InspectionReportCard.tsx` is the Inspection report button, which reads Report, in the top right corner of a graded
-  inspection Topic's issues card, which opens core's report card in a browser dialog, each row with its score in an `InspectionScoreBadge`.
+  inspection Topic's issues card, which opens core's report card in a browser dialog. `InspectionReportCardRow.tsx` is
+  one row of it with its score badge. The takeover page shows that row too, and loads none of the report's dialogs for
+  it.
   Its `InspectionReportCardInfoSection` shows the same rows in the topic info popover, which ends on `TopicInfo.tsx`'s
   `TopicVisibilityCostRow`, the visibility with this month's cost at its right that the Clipboard card shows too.
 - `components/social/` — the web's adapters of the shared reaction row and comment thread. `socialElements.tsx` is the

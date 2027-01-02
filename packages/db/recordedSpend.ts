@@ -24,7 +24,7 @@ export type RecordedSpend = {
 	podcastEpisodeDollars: number
 	personalSourcesDollars: number
 	topicImageDollars: number
-	// the Inspections billed to the Topic's owner, whoever started them
+	// the Inspections that bill the user, whoever started them and whoever owns their Topics now
 	inspectionDollars: number
 	// other paid calls billed to a user, and every call billed to the platform
 	otherDollars: number
@@ -65,17 +65,17 @@ const CHAT_TURN_COST_OPTIONS: SumCostSinceOptions = {
 	userColumn: chatTurns.userId,
 	timeColumn: chatTurns.createdAt,
 }
-// an Inspection bills the Topic's owner and keeps its row after the Topic is deleted
+// an Inspection bills the person who owned its Topic at its start, and its row stays after the Topic is deleted
 const INSPECTION_COST_OPTIONS: SumCostSinceOptions = {
 	table: inspections,
-	userColumn: inspections.ownerId,
+	userColumn: inspections.billedUserId,
 	timeColumn: inspections.startedAt,
 }
 // the other tables that bill a user: the podcast episodes, the Personal sources summaries, the topic image renders,
 // which bill the user that asked for them, and the Topic Post Discussions, which bill the user that started them
 const PODCAST_EPISODE_COST_OPTIONS: SumCostSinceOptions = {
 	table: podcastEpisodes,
-	userColumn: podcastEpisodes.ownerId,
+	userColumn: podcastEpisodes.billedUserId,
 	timeColumn: podcastEpisodes.createdAt,
 }
 const PERSONAL_SOURCES_COST_OPTIONS: SumCostSinceOptions = {
@@ -149,7 +149,7 @@ export async function loadSpendSince(
 			.where(
 				and(
 					toOwnerSpendFilter({
-						billedUserColumn: podcastEpisodes.ownerId,
+						billedUserColumn: podcastEpisodes.billedUserId,
 						isPlatformSponsored: toPlatformSponsoredPodcastEpisodeFilter(handle, podcastEpisodes.inspectionId),
 						billedUsers,
 					}),
@@ -157,7 +157,7 @@ export async function loadSpendSince(
 				),
 			),
 		sumCostSince({ ...INSPECTION_COST_OPTIONS, ...costSumScope }),
-		// split dated rows between the owner's other calls, the platform, and the owner's films
+		// split dated rows between the user's other calls, the platform, and the user's films
 		handle
 			.select({
 				userDollars: sql<string>`coalesce(sum(${spends.cost}) filter (where ${spends.userId} is not null and not (${isPodcastEpisodeSpend})), 0)`,
@@ -226,7 +226,7 @@ export function toSpendByUserQuery(spentSince: Date, userIds?: string[]) {
 	// a film's cost before its charges had spend rows
 	const filmCosts = db
 		.select({
-			userId: sql<string>`${podcastEpisodes.ownerId}`.as("billed_user_id"),
+			userId: sql<string>`${podcastEpisodes.billedUserId}`.as("billed_user_id"),
 			spendKind: toKindText("podcast_episode").as("spend_kind"),
 			cost: sql<string>`${topicVideos.cost} - ${topicVideos.costInSpendRows}`.as("cost"),
 		})
@@ -234,8 +234,8 @@ export function toSpendByUserQuery(spentSince: Date, userIds?: string[]) {
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))
 		.where(
 			and(
-				isNotNull(podcastEpisodes.ownerId),
-				toBilledUserFilter(podcastEpisodes.ownerId, { userIds }),
+				isNotNull(podcastEpisodes.billedUserId),
+				toBilledUserFilter(podcastEpisodes.billedUserId, { userIds }),
 				gte(topicVideos.createdAt, spentSince),
 				not(toPlatformSponsoredPodcastEpisodeFilter(db, podcastEpisodes.inspectionId)),
 			),

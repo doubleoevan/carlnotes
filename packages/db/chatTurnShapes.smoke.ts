@@ -134,7 +134,7 @@ async function checkChatTurnShapes(transaction: Transaction): Promise<void> {
 	await transaction.insert(teams).values({ id: teamId, name: runId })
 	await transaction
 		.insert(podcastEpisodes)
-		.values({ id: podcastEpisodeId, topicId, ownerId: userId, status: "published" })
+		.values({ id: podcastEpisodeId, topicId, billedUserId: userId, status: "published" })
 
 	// the topic post a topic post row names
 	await transaction.insert(topicPosts).values({ id: topicPostId, topicId, authorUserId: userId })

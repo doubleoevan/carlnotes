@@ -49,7 +49,7 @@ export async function pinInspectionCommit({
 	const [pinRow] = await db
 		.select({
 			topicId: inspectionRepositories.topicId,
-			ownerId: inspections.ownerId,
+			billedUserId: inspections.billedUserId,
 			inspectionKind: inspections.inspectionKind,
 			commitSha: inspections.commitSha,
 			inspectionModulePaths: pinnedModulePaths,
@@ -89,7 +89,10 @@ export async function pinInspectionCommit({
 			boundary: "reservation",
 			operation: "release",
 			run: () =>
-				releaseUserSpendReservation({ userId: pinRow.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+				releaseUserSpendReservation({
+					userId: pinRow.billedUserId,
+					reservationId: toInspectionWorkflowId(inspectionId),
+				}),
 		})
 		return { status: "paused", pauseReason }
 	}

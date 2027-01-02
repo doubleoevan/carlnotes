@@ -123,7 +123,7 @@ assertPlan(
 )
 const topicSearchPlan = await readPlan(
 	() =>
-		toTopicSearchQuery({ userId: null, query: "agent", isAdmin: false, limit: SEARCH_KIND_LIMIT, isInspection: false }),
+		toTopicSearchQuery({ userId: null, query: "agent", isAdmin: false, limit: SEARCH_KIND_LIMIT, topicKind: "topic" }),
 	["enable_seqscan"],
 )
 assertPlan(
